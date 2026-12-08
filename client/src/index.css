@@ -1,1 +1,51 @@
 @import "tailwindcss";
+
+@theme {
+  --font-display: "Abril Fatface", Georgia, serif;
+  --font-sans: "Plus Jakarta Sans", Inter, system-ui, sans-serif;
+
+  --color-terracotta: #B85F38;
+  --color-deep-brown: #3A2016;
+  --color-warm-bg: #F6E8DF;
+  --color-surface: #FCF4EE;
+  --color-peach: #E9B68F;
+  --color-peach-soft: #F2D9C9;
+  --color-ink: #2B1A12;
+  --color-secondary-text: #8A6A5C;
+  --color-warm-border: #EBD4C6;
+  --color-accent: #C26A3F;
+  --color-error: #A8382A;
+}
+
+:root {
+  --hridaya-terracotta: #B85F38;
+  --hridaya-deep-brown: #3A2016;
+  --hridaya-warm-bg: #F6E8DF;
+  --hridaya-surface: #FCF4EE;
+  --hridaya-peach: #E9B68F;
+  --hridaya-peach-soft: #F2D9C9;
+  --hridaya-ink: #2B1A12;
+  --hridaya-secondary: #8A6A5C;
+  --hridaya-border: #EBD4C6;
+  --hridaya-accent: #C26A3F;
+  --hridaya-error: #A8382A;
+  --hridaya-shadow: 0 2px 10px rgba(80, 40, 20, 0.08);
+}
+
+html {
+  scroll-padding-top: 5rem;
+}
+
+body {
+  background-color: var(--hridaya-warm-bg);
+  color: var(--hridaya-ink);
+  font-family: var(--font-sans);
+  overflow-x: hidden;
+}
+
+h1,
+h2,
+h3.font-display {
+  font-family: var(--font-display);
+  font-weight: 400;
+}
