@@ -2,11 +2,13 @@
 node_modules/
 **/node_modules/
 
-# Production builds
+# Production builds and Vite cache
 dist/
 build/
 **/dist/
 **/build/
+.vite/
+**/.vite/
 
 # Environment variables and secrets
 .env
