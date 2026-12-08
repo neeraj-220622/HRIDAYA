@@ -60,9 +60,31 @@ export function errorHandler(
     return;
   }
 
+  if (isDuplicateKeyError(err)) {
+    const isEmailConflict = err.keyPattern && 'email' in err.keyPattern;
+    res.status(409).json({
+      success: false,
+      message: isEmailConflict
+        ? 'An account with this email already exists'
+        : 'Resource already exists',
+    });
+    return;
+  }
+
   console.error('[Server Error] Unhandled request error');
   res.status(500).json({
     success: false,
     message: 'Internal server error',
   });
+}
+
+function isDuplicateKeyError(
+  err: unknown
+): err is { code: number; keyPattern?: Record<string, unknown> } {
+  return (
+    typeof err === 'object' &&
+    err !== null &&
+    'code' in err &&
+    (err as { code: unknown }).code === 11000
+  );
 }
