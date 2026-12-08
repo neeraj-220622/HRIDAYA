@@ -19,6 +19,15 @@ const envSchema = z.object({
     .trim()
     .url('FRONTEND_URL must be a valid URL')
     .default('http://localhost:5173'),
+  JWT_SECRET: z
+    .string({ required_error: 'JWT_SECRET is required' })
+    .trim()
+    .min(32, 'JWT_SECRET must be at least 32 characters long'),
+  JWT_EXPIRES_IN: z
+    .string()
+    .trim()
+    .min(1, 'JWT_EXPIRES_IN cannot be empty')
+    .default('1d'),
 });
 
 const parsed = envSchema.safeParse(process.env);

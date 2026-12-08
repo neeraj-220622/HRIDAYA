@@ -2,6 +2,7 @@ import cors from 'cors';
 import express, { Application } from 'express';
 import { env } from './config/env';
 import { errorHandler, notFoundHandler } from './middleware/error.middleware';
+import authRoutes from './routes/auth.routes';
 import healthRoutes from './routes/health.routes';
 
 export function createApp(): Application {
@@ -25,6 +26,7 @@ export function createApp(): Application {
   app.use(express.json());
 
   app.use('/api/health', healthRoutes);
+  app.use('/api/auth', authRoutes);
 
   app.use(notFoundHandler);
   app.use(errorHandler);
