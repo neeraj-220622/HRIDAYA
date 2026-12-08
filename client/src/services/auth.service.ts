@@ -1,0 +1,163 @@
+import axios from 'axios';
+import api from './api';
+import type {
+  ApiErrorPayload,
+  AuthApiResponse,
+  AuthSuccessData,
+  AuthUser,
+  CurrentUserApiResponse,
+  LoginRequest,
+  RegisterRequest,
+} from '../types/auth';
+
+export interface AuthServiceError {
+  message: string;
+  status?: number;
+}
+
+function isAuthUser(value: unknown): value is AuthUser {
+  if (typeof value !== 'object' || value === null) {
+    return false;
+  }
+  const candidate = value as Record<string, unknown>;
+  return (
+    typeof candidate.id === 'string' &&
+    typeof candidate.name === 'string' &&
+    typeof candidate.email === 'string' &&
+    typeof candidate.role === 'string'
+  );
+}
+
+function isAuthSuccessData(value: unknown): value is AuthSuccessData {
+  if (typeof value !== 'object' || value === null) {
+    return false;
+  }
+  const candidate = value as Record<string, unknown>;
+  return isAuthUser(candidate.user) && typeof candidate.token === 'string' && candidate.token.length > 0;
+}
+
+export function setApiAuthToken(token: string | null): void {
+  if (token) {
+    api.defaults.headers.common.Authorization = `Bearer ${token}`;
+  } else {
+    delete api.defaults.headers.common.Authorization;
+  }
+}
+
+export function parseAuthServiceError(
+  error: unknown,
+  fallbackMessage = 'Unable to complete authentication request.'
+): AuthServiceError {
+  if (!axios.isAxiosError(error)) {
+    if (error instanceof Error && error.message) {
+      return { message: error.message };
+    }
+    return { message: fallbackMessage };
+  }
+
+  if (!error.response) {
+    return {
+      message: 'Unable to reach HRIDAYA authentication server. Please verify the backend is running.',
+    };
+  }
+
+  const { status, data } = error.response;
+  const payload = (typeof data === 'object' && data !== null ? data : {}) as ApiErrorPayload;
+  const detailText = Array.isArray(payload.errors) && payload.errors.length > 0
+    ? payload.errors.map((item) => item.message).filter(Boolean).join(' ')
+    : '';
+
+  if (status === 400) {
+    return {
+      status,
+      message: detailText || payload.message || 'Please check the submitted details and try again.',
+    };
+  }
+
+  if (status === 401) {
+    return {
+      status,
+      message: payload.message || 'Invalid email or password, or your session has expired.',
+    };
+  }
+
+  if (status === 403) {
+    return {
+      status,
+      message: payload.message || 'You do not have permission to perform this action.',
+    };
+  }
+
+  if (status === 404) {
+    return {
+      status,
+      message:
+        'Authentication endpoint is not available on the backend yet (HTTP 404).',
+    };
+  }
+
+  if (status === 409) {
+    return {
+      status,
+      message: payload.message || 'This email address is already registered.',
+    };
+  }
+
+  if (status >= 500) {
+    return {
+      status,
+      message: payload.message || 'Server error while processing authentication. Please try again shortly.',
+    };
+  }
+
+  return {
+    status,
+    message: detailText || payload.message || fallbackMessage,
+  };
+}
+
+export async function loginUser(payload: LoginRequest): Promise<AuthSuccessData> {
+  const response = await api.post<AuthApiResponse>('/auth/login', payload);
+  const body = response.data;
+
+  if (!body?.success || !isAuthSuccessData(body.data)) {
+    throw new Error(body?.message || 'Unexpected login response from HRIDAYA API.');
+  }
+
+  return body.data;
+}
+
+export async function registerUser(payload: RegisterRequest): Promise<AuthSuccessData> {
+  const response = await api.post<AuthApiResponse>('/auth/register', payload);
+  const body = response.data;
+
+  if (!body?.success || !isAuthSuccessData(body.data)) {
+    throw new Error(body?.message || 'Unexpected registration response from HRIDAYA API.');
+  }
+
+  return body.data;
+}
+
+export async function getCurrentUser(token: string): Promise<AuthUser> {
+  const response = await api.get<CurrentUserApiResponse>('/auth/me', {
+    headers: {
+      Authorization: `Bearer ${token}`,
+    },
+  });
+
+  const body = response.data;
+  if (!body?.success || !body.data) {
+    throw new Error(body?.message || 'Unable to verify current user session.');
+  }
+
+  const candidateUser =
+    typeof body.data === 'object' && 'user' in body.data
+      ? body.data.user
+      : body.data;
+
+  if (!isAuthUser(candidateUser)) {
+    throw new Error('Invalid user profile returned by /api/auth/me.');
+  }
+
+  return candidateUser;
+}

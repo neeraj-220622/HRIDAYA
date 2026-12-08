@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ArrowRight, HeartHandshake, Menu, X } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
 import { Button } from '../common/Button';
 
 export interface NavItem {
@@ -23,6 +24,7 @@ export function scrollToSection(sectionId: string): void {
 }
 
 export function Navbar() {
+  const navigate = useNavigate();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [activeSection, setActiveSection] = useState('home');
 
@@ -67,6 +69,11 @@ export function Navbar() {
     setActiveSection(sectionId);
     setMobileMenuOpen(false);
     scrollToSection(sectionId);
+  };
+
+  const handleExploreClick = () => {
+    setMobileMenuOpen(false);
+    navigate('/register');
   };
 
   return (
@@ -124,7 +131,7 @@ export function Navbar() {
           <Button
             variant="primary"
             icon={ArrowRight}
-            onClick={() => handleNavClick('how-it-works')}
+            onClick={handleExploreClick}
             className="px-5 py-2.5 text-sm min-h-[42px]"
           >
             Explore HRIDAYA
@@ -178,7 +185,7 @@ export function Navbar() {
               <Button
                 variant="primary"
                 icon={ArrowRight}
-                onClick={() => handleNavClick('how-it-works')}
+                onClick={handleExploreClick}
                 className="w-full"
               >
                 Explore HRIDAYA
