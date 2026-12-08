@@ -7,12 +7,18 @@ import type {
   AuthUser,
   CurrentUserApiResponse,
   LoginRequest,
+  RegisterApiResponse,
   RegisterRequest,
 } from '../types/auth';
 
 export interface AuthServiceError {
   message: string;
   status?: number;
+}
+
+export interface RegisterResult {
+  user: AuthUser;
+  message: string;
 }
 
 function isAuthUser(value: unknown): value is AuthUser {
@@ -33,7 +39,11 @@ function isAuthSuccessData(value: unknown): value is AuthSuccessData {
     return false;
   }
   const candidate = value as Record<string, unknown>;
-  return isAuthUser(candidate.user) && typeof candidate.token === 'string' && candidate.token.length > 0;
+  return (
+    isAuthUser(candidate.user) &&
+    typeof candidate.token === 'string' &&
+    candidate.token.length > 0
+  );
 }
 
 export function setApiAuthToken(token: string | null): void {
@@ -57,34 +67,47 @@ export function parseAuthServiceError(
 
   if (!error.response) {
     return {
-      message: 'Unable to reach HRIDAYA authentication server. Please verify the backend is running.',
+      message:
+        'Unable to reach HRIDAYA authentication server. Please verify the backend is running.',
     };
   }
 
   const { status, data } = error.response;
-  const payload = (typeof data === 'object' && data !== null ? data : {}) as ApiErrorPayload;
-  const detailText = Array.isArray(payload.errors) && payload.errors.length > 0
-    ? payload.errors.map((item) => item.message).filter(Boolean).join(' ')
-    : '';
+  const payload = (
+    typeof data === 'object' && data !== null ? data : {}
+  ) as ApiErrorPayload;
+  const detailText =
+    Array.isArray(payload.errors) && payload.errors.length > 0
+      ? payload.errors
+          .map((item) => item.message)
+          .filter(Boolean)
+          .join(' ')
+      : '';
 
   if (status === 400) {
     return {
       status,
-      message: detailText || payload.message || 'Please check the submitted details and try again.',
+      message:
+        detailText ||
+        payload.message ||
+        'Please check the submitted details and try again.',
     };
   }
 
   if (status === 401) {
     return {
       status,
-      message: payload.message || 'Invalid email or password, or your session has expired.',
+      message:
+        payload.message ||
+        'Invalid email or password, or your session has expired.',
     };
   }
 
   if (status === 403) {
     return {
       status,
-      message: payload.message || 'You do not have permission to perform this action.',
+      message:
+        payload.message || 'You do not have permission to perform this action.',
     };
   }
 
@@ -106,7 +129,9 @@ export function parseAuthServiceError(
   if (status >= 500) {
     return {
       status,
-      message: payload.message || 'Server error while processing authentication. Please try again shortly.',
+      message:
+        payload.message ||
+        'Server error while processing authentication. Please try again shortly.',
     };
   }
 
@@ -121,21 +146,30 @@ export async function loginUser(payload: LoginRequest): Promise<AuthSuccessData>
   const body = response.data;
 
   if (!body?.success || !isAuthSuccessData(body.data)) {
-    throw new Error(body?.message || 'Unexpected login response from HRIDAYA API.');
+    throw new Error(
+      body?.message || 'Unexpected login response from HRIDAYA API.'
+    );
   }
 
   return body.data;
 }
 
-export async function registerUser(payload: RegisterRequest): Promise<AuthSuccessData> {
-  const response = await api.post<AuthApiResponse>('/auth/register', payload);
+export async function registerUser(
+  payload: RegisterRequest
+): Promise<RegisterResult> {
+  const response = await api.post<RegisterApiResponse>('/auth/register', payload);
   const body = response.data;
 
-  if (!body?.success || !isAuthSuccessData(body.data)) {
-    throw new Error(body?.message || 'Unexpected registration response from HRIDAYA API.');
+  if (!body?.success || !body.data || !isAuthUser(body.data.user)) {
+    throw new Error(
+      body?.message || 'Unexpected registration response from HRIDAYA API.'
+    );
   }
 
-  return body.data;
+  return {
+    user: body.data.user,
+    message: body.message || 'Registration successful',
+  };
 }
 
 export async function getCurrentUser(token: string): Promise<AuthUser> {

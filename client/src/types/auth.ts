@@ -1,8 +1,11 @@
-export type UserRole =
+export type PublicUserRole =
   | 'DONOR'
-  | 'INSTITUTION_REPRESENTATIVE'
-  | 'RESTAURANT_REPRESENTATIVE'
   | 'COMMUNITY_REPRESENTATIVE'
+  | 'RESTAURANT_REPRESENTATIVE'
+  | 'INSTITUTION_REPRESENTATIVE';
+
+export type UserRole =
+  | PublicUserRole
   | 'ADMIN'
   | 'VERIFICATION_OFFICER';
 
@@ -23,7 +26,7 @@ export interface RegisterRequest {
   email: string;
   phone: string;
   password: string;
-  role: UserRole;
+  role: PublicUserRole;
 }
 
 export interface AuthSuccessData {
@@ -35,6 +38,16 @@ export interface AuthApiResponse {
   success: boolean;
   message: string;
   data?: AuthSuccessData;
+}
+
+export interface RegisterSuccessData {
+  user: AuthUser;
+}
+
+export interface RegisterApiResponse {
+  success: boolean;
+  message: string;
+  data?: RegisterSuccessData;
 }
 
 export interface CurrentUserApiResponse {

@@ -188,7 +188,11 @@ export function AuthPanel({
           </div>
 
           <div key={`panel-${mode}`} className="auth-copy-transition mt-5">
-            {mode === 'register' ? <RegisterForm /> : <LoginForm />}
+            {mode === 'register' ? (
+              <RegisterForm onGoToLogin={() => handleTabSelect('login')} />
+            ) : (
+              <LoginForm />
+            )}
           </div>
         </>
       )}

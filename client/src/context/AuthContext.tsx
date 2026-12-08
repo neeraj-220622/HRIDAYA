@@ -12,12 +12,14 @@ import {
   parseAuthServiceError,
   registerUser,
   setApiAuthToken,
+  type RegisterResult,
 } from '../services/auth.service';
 import type { AuthUser, LoginRequest, RegisterRequest } from '../types/auth';
 
 /**
  * Day 3 Token Strategy (approved by Developer 3):
  * Tokens and authenticated user state are stored strictly in React memory only.
+ * Browser refresh loses the in-memory session by design until persistence is approved.
  * No localStorage, sessionStorage, or client-side cookies are used.
  * Passwords are never persisted in browser storage or context state.
  */
@@ -28,7 +30,7 @@ interface AuthContextValue {
   isLoading: boolean;
   authError: string | null;
   login: (payload: LoginRequest) => Promise<boolean>;
-  register: (payload: RegisterRequest) => Promise<boolean>;
+  register: (payload: RegisterRequest) => Promise<RegisterResult | null>;
   logout: () => void;
   refreshCurrentUser: () => Promise<AuthUser | null>;
   clearAuthError: () => void;
@@ -75,27 +77,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const register = useCallback(async (payload: RegisterRequest): Promise<boolean> => {
-    setIsLoading(true);
-    setAuthError(null);
+  const register = useCallback(
+    async (payload: RegisterRequest): Promise<RegisterResult | null> => {
+      setIsLoading(true);
+      setAuthError(null);
 
-    try {
-      const data = await registerUser(payload);
-      setApiAuthToken(data.token);
-      setToken(data.token);
-      setUser(data.user);
-      return true;
-    } catch (error: unknown) {
-      setApiAuthToken(null);
-      setToken(null);
-      setUser(null);
-      const parsed = parseAuthServiceError(error, 'Unable to create account.');
-      setAuthError(parsed.message);
-      return false;
-    } finally {
-      setIsLoading(false);
-    }
-  }, []);
+      try {
+        // Registration does not issue a JWT; keep user unauthenticated until login.
+        return await registerUser(payload);
+      } catch (error: unknown) {
+        const parsed = parseAuthServiceError(error, 'Unable to create account.');
+        setAuthError(parsed.message);
+        return null;
+      } finally {
+        setIsLoading(false);
+      }
+    },
+    []
+  );
 
   const refreshCurrentUser = useCallback(async (): Promise<AuthUser | null> => {
     if (!token) {
@@ -112,7 +111,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return currentUser;
     } catch (error: unknown) {
       const parsed = parseAuthServiceError(error, 'Session is no longer valid.');
-      if (parsed.status === 401 || parsed.status === 403) {
+      // HTTP 401 clears invalid/expired session; HTTP 403 preserves session and surfaces permission error.
+      if (parsed.status === 401) {
         setApiAuthToken(null);
         setToken(null);
         setUser(null);
