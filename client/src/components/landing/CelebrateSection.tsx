@@ -1,16 +1,26 @@
 import { ArrowRight, Cake, Gift, Heart } from 'lucide-react';
 import { Button } from '../common/Button';
 import { scrollToSection } from '../layout/Navbar';
+import { createBubbleHoverHandlers } from '../../utils/bubbleFloat';
 
 export function CelebrateSection() {
+  const bubbleHandlers = createBubbleHoverHandlers();
+
   return (
     <section
       id="celebrate-with-purpose"
       className="bg-[#F6E8DF] py-16 sm:py-20 lg:py-24 border-b border-[#EBD4C6]"
     >
       <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
-        <div className="relative overflow-hidden rounded-[28px] border border-[#EBD4C6] bg-[#FCF4EE] p-7 shadow-[0_2px_10px_rgba(80,40,20,0.08)] sm:p-10 lg:p-12">
+        <div
+          {...bubbleHandlers}
+          className="hridaya-card-interactive relative overflow-hidden rounded-[28px] border border-[#EBD4C6] bg-[#FCF4EE] p-7 shadow-[0_2px_10px_rgba(80,40,20,0.08)] sm:p-10 lg:p-12"
+        >
           <div
+            data-bubble
+            data-bubble-x="-10"
+            data-bubble-y="9"
+            data-bubble-duration="4200"
             aria-hidden="true"
             className="pointer-events-none absolute -top-14 -right-14 h-48 w-48 rounded-[46%_54%_50%_50%] bg-[#F2D9C9]/70"
           />
@@ -45,7 +55,7 @@ export function CelebrateSection() {
             </div>
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:col-span-5 lg:grid-cols-1">
-              <div className="flex items-start gap-3.5 rounded-2xl border border-[#EBD4C6] bg-[#F6E8DF] p-4">
+              <div className="hridaya-card-interactive flex items-start gap-3.5 rounded-2xl border border-[#EBD4C6] bg-[#F6E8DF] p-4 shadow-[0_2px_10px_rgba(80,40,20,0.06)]">
                 <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[44%_56%_50%_50%] bg-[#E9B68F] text-[#3A2016]">
                   <Gift className="h-5 w-5" aria-hidden="true" />
                 </span>
@@ -60,7 +70,7 @@ export function CelebrateSection() {
                 </div>
               </div>
 
-              <div className="flex items-start gap-3.5 rounded-2xl border border-[#EBD4C6] bg-[#F6E8DF] p-4">
+              <div className="hridaya-card-interactive flex items-start gap-3.5 rounded-2xl border border-[#EBD4C6] bg-[#F6E8DF] p-4 shadow-[0_2px_10px_rgba(80,40,20,0.06)]">
                 <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[44%_56%_50%_50%] bg-[#E9B68F] text-[#3A2016]">
                   <Heart className="h-5 w-5" aria-hidden="true" />
                 </span>

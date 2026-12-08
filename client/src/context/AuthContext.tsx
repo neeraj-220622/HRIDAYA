@@ -1,0 +1,162 @@
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useMemo,
+  useState,
+  type ReactNode,
+} from 'react';
+import {
+  getCurrentUser,
+  loginUser,
+  parseAuthServiceError,
+  registerUser,
+  setApiAuthToken,
+  type RegisterResult,
+} from '../services/auth.service';
+import type { AuthUser, LoginRequest, RegisterRequest } from '../types/auth';
+
+/**
+ * Day 3 Token Strategy (approved by Developer 3):
+ * Tokens and authenticated user state are stored strictly in React memory only.
+ * Browser refresh loses the in-memory session by design until persistence is approved.
+ * No localStorage, sessionStorage, or client-side cookies are used.
+ * Passwords are never persisted in browser storage or context state.
+ */
+interface AuthContextValue {
+  user: AuthUser | null;
+  token: string | null;
+  isAuthenticated: boolean;
+  isLoading: boolean;
+  authError: string | null;
+  login: (payload: LoginRequest) => Promise<boolean>;
+  register: (payload: RegisterRequest) => Promise<RegisterResult | null>;
+  logout: () => void;
+  refreshCurrentUser: () => Promise<AuthUser | null>;
+  clearAuthError: () => void;
+}
+
+const AuthContext = createContext<AuthContextValue | undefined>(undefined);
+
+export function AuthProvider({ children }: { children: ReactNode }) {
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [token, setToken] = useState<string | null>(null);
+  const [isLoading, setIsLoading] = useState<boolean>(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+
+  const clearAuthError = useCallback(() => {
+    setAuthError(null);
+  }, []);
+
+  const logout = useCallback(() => {
+    setApiAuthToken(null);
+    setToken(null);
+    setUser(null);
+    setAuthError(null);
+  }, []);
+
+  const login = useCallback(async (payload: LoginRequest): Promise<boolean> => {
+    setIsLoading(true);
+    setAuthError(null);
+
+    try {
+      const data = await loginUser(payload);
+      setApiAuthToken(data.token);
+      setToken(data.token);
+      setUser(data.user);
+      return true;
+    } catch (error: unknown) {
+      setApiAuthToken(null);
+      setToken(null);
+      setUser(null);
+      const parsed = parseAuthServiceError(error, 'Unable to sign in.');
+      setAuthError(parsed.message);
+      return false;
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
+
+  const register = useCallback(
+    async (payload: RegisterRequest): Promise<RegisterResult | null> => {
+      setIsLoading(true);
+      setAuthError(null);
+
+      try {
+        // Registration does not issue a JWT; keep user unauthenticated until login.
+        return await registerUser(payload);
+      } catch (error: unknown) {
+        const parsed = parseAuthServiceError(error, 'Unable to create account.');
+        setAuthError(parsed.message);
+        return null;
+      } finally {
+        setIsLoading(false);
+      }
+    },
+    []
+  );
+
+  const refreshCurrentUser = useCallback(async (): Promise<AuthUser | null> => {
+    if (!token) {
+      logout();
+      return null;
+    }
+
+    setIsLoading(true);
+    setAuthError(null);
+
+    try {
+      const currentUser = await getCurrentUser(token);
+      setUser(currentUser);
+      return currentUser;
+    } catch (error: unknown) {
+      const parsed = parseAuthServiceError(error, 'Session is no longer valid.');
+      // HTTP 401 clears invalid/expired session; HTTP 403 preserves session and surfaces permission error.
+      if (parsed.status === 401) {
+        setApiAuthToken(null);
+        setToken(null);
+        setUser(null);
+      }
+      setAuthError(parsed.message);
+      return null;
+    } finally {
+      setIsLoading(false);
+    }
+  }, [logout, token]);
+
+  const value = useMemo<AuthContextValue>(
+    () => ({
+      user,
+      token,
+      isAuthenticated: Boolean(user && token),
+      isLoading,
+      authError,
+      login,
+      register,
+      logout,
+      refreshCurrentUser,
+      clearAuthError,
+    }),
+    [
+      authError,
+      clearAuthError,
+      isLoading,
+      login,
+      logout,
+      refreshCurrentUser,
+      register,
+      token,
+      user,
+    ]
+  );
+
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+}
+
+export function useAuth(): AuthContextValue {
+  const context = useContext(AuthContext);
+  if (!context) {
+    throw new Error('useAuth must be used within an AuthProvider.');
+  }
+  return context;
+}
