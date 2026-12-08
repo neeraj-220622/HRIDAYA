@@ -44,7 +44,7 @@ export function InstitutionsSection() {
             to confirmed delivery.
           </p>
 
-          <div className="mt-6 flex items-start gap-3 rounded-2xl border border-[#EBD4C6] bg-[#F2D9C9]/70 p-4">
+          <div className="hridaya-card-interactive mt-6 flex items-start gap-3 rounded-2xl border border-[#EBD4C6] bg-[#F2D9C9]/70 p-4 shadow-[0_2px_10px_rgba(80,40,20,0.06)]">
             <ShieldCheck
               className="mt-0.5 h-5 w-5 shrink-0 text-[#B85F38]"
               aria-hidden="true"

@@ -27,6 +27,7 @@ interface ApiResponse<T = unknown> {
 let server: http.Server;
 let baseUrl: string;
 let jwtSecret: string;
+let authenticateFn: express.RequestHandler;
 let authorizeRolesFn: (...roles: UserRole[]) => express.RequestHandler;
 let errorHandlerFn: express.ErrorRequestHandler;
 
@@ -49,10 +50,11 @@ async function requestJson<T = unknown>(
 before(async () => {
   const { env } = await import('../src/config/env');
   const { createApp } = await import('../src/app');
-  const { authorizeRoles } = await import('../src/middleware/auth.middleware');
+  const { authenticate, authorizeRoles } = await import('../src/middleware/auth.middleware');
   const { errorHandler } = await import('../src/middleware/error.middleware');
 
   jwtSecret = env.JWT_SECRET;
+  authenticateFn = authenticate;
   authorizeRolesFn = authorizeRoles;
   errorHandlerFn = errorHandler;
 
@@ -532,5 +534,147 @@ describe('authorizeRoles middleware & existing health route', () => {
     assert.equal(status, 503);
     assert.equal(body.database, 'Disconnected');
     assert.equal(typeof body.timestamp, 'string');
+  });
+});
+
+describe('authenticate middleware DB active-user & current-role enforcement', () => {
+  async function withProtectedTestServer(
+    allowedRole: UserRole,
+    run: (url: string) => Promise<void>
+  ): Promise<void> {
+    const testApp = express();
+    testApp.get(
+      '/protected',
+      authenticateFn,
+      authorizeRolesFn(allowedRole),
+      (req, res) => {
+        res.status(200).json({ success: true, data: { user: req.user } });
+      }
+    );
+    testApp.use(errorHandlerFn);
+
+    const srv = await new Promise<http.Server>((resolve) => {
+      const s = testApp.listen(0, () => resolve(s));
+    });
+    const addr = srv.address();
+    assert.ok(addr && typeof addr === 'object');
+    try {
+      await run(`http://127.0.0.1:${addr.port}`);
+    } finally {
+      await new Promise<void>((resolve, reject) => {
+        srv.close((err) => (err ? reject(err) : resolve()));
+      });
+    }
+  }
+
+  test('passes existing active user using select(role isActive)', async () => {
+    const userId = new Types.ObjectId();
+    const token = jwt.sign({ role: 'DONOR' }, jwtSecret, {
+      subject: userId.toString(),
+      expiresIn: '1d',
+    });
+    let selectedFields = '';
+
+    mock.method(User, 'findById', () => ({
+      select: async (fields: string) => {
+        selectedFields = fields;
+        return { id: userId.toString(), role: 'DONOR' as UserRole, isActive: true };
+      },
+    }));
+
+    await withProtectedTestServer('DONOR', async (url) => {
+      const res = await fetch(`${url}/protected`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const body = (await res.json()) as ApiResponse<{ user: { id: string; role: UserRole } }>;
+      assert.equal(res.status, 200);
+      assert.equal(selectedFields, 'role isActive');
+      assert.deepEqual(body.data?.user, { id: userId.toString(), role: 'DONOR' });
+    });
+  });
+
+  test('rejects deleted and inactive users with HTTP 401', async () => {
+    const userId = new Types.ObjectId();
+    const token = jwt.sign({ role: 'ADMIN' }, jwtSecret, {
+      subject: userId.toString(),
+      expiresIn: '1d',
+    });
+
+    await withProtectedTestServer('ADMIN', async (url) => {
+      mock.method(User, 'findById', () => ({
+        select: async () => null,
+      }));
+      const deletedRes = await fetch(`${url}/protected`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      assert.equal(deletedRes.status, 401);
+
+      mock.restoreAll();
+
+      mock.method(User, 'findById', () => ({
+        select: async () => ({ id: userId.toString(), role: 'ADMIN' as UserRole, isActive: false }),
+      }));
+      const inactiveRes = await fetch(`${url}/protected`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      assert.equal(inactiveRes.status, 401);
+    });
+  });
+
+  test('uses current database role rather than stale JWT claim for authorization', async () => {
+    const userId = new Types.ObjectId();
+    // Stale token claims ADMIN, but DB role was downgraded to DONOR
+    const downgradedToken = jwt.sign({ role: 'ADMIN' }, jwtSecret, {
+      subject: userId.toString(),
+      expiresIn: '1d',
+    });
+    // Stale token claims DONOR, but DB role was upgraded to ADMIN
+    const upgradedToken = jwt.sign({ role: 'DONOR' }, jwtSecret, {
+      subject: userId.toString(),
+      expiresIn: '1d',
+    });
+
+    await withProtectedTestServer('ADMIN', async (url) => {
+      mock.method(User, 'findById', () => ({
+        select: async () => ({ id: userId.toString(), role: 'DONOR' as UserRole, isActive: true }),
+      }));
+      const downgradedRes = await fetch(`${url}/protected`, {
+        headers: { Authorization: `Bearer ${downgradedToken}` },
+      });
+      assert.equal(downgradedRes.status, 403);
+
+      mock.restoreAll();
+
+      mock.method(User, 'findById', () => ({
+        select: async () => ({ id: userId.toString(), role: 'ADMIN' as UserRole, isActive: true }),
+      }));
+      const upgradedRes = await fetch(`${url}/protected`, {
+        headers: { Authorization: `Bearer ${upgradedToken}` },
+      });
+      assert.equal(upgradedRes.status, 200);
+    });
+  });
+
+  test('still rejects invalid and expired tokens with HTTP 401 without trusting claims', async () => {
+    const userId = new Types.ObjectId();
+    const invalidToken = jwt.sign({ role: 'ADMIN' }, 'wrong-secret-key-at-least-32-characters', {
+      subject: userId.toString(),
+    });
+    const expiredToken = jwt.sign({ role: 'ADMIN' }, jwtSecret, {
+      subject: userId.toString(),
+      expiresIn: -5,
+    });
+
+    await withProtectedTestServer('ADMIN', async (url) => {
+      const rInvalid = await fetch(`${url}/protected`, {
+        headers: { Authorization: `Bearer ${invalidToken}` },
+      });
+      assert.equal(rInvalid.status, 401);
+
+      const rExpired = await fetch(`${url}/protected`, {
+        headers: { Authorization: `Bearer ${expiredToken}` },
+      });
+      assert.equal(rExpired.status, 401);
+    });
   });
 });

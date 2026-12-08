@@ -1,7 +1,32 @@
 # HRIDAYA — Core Workflows
 
-> **Document Status:** Day 1 Baseline  
-> **Important Note:** Exact status enums, state-machine transition guards, and error behaviors for each workflow **will be finalised and agreed upon by the team before implementation**.
+> **Document Status:** Day 3 Updated (Authentication Flow Added; Domain Workflows A–E Pending Implementation)  
+> **Important Note:** Exact status enums, state-machine transition guards, and error behaviors for domain workflows A–E **will be finalised and agreed upon by the team before implementation**.
+
+---
+
+## Authentication & Role Access Workflow (Day 3 Implemented)
+
+```mermaid
+flowchart LR
+    A["Visitor on / or /register"] --> B["Submit Registration (name, email, phone, password, public role)"]
+    B -->|201 Created (No JWT)| C["Proceed to /login"]
+    C --> D["Submit Login (email, password)"]
+    D -->|200 OK + JWT| E["In-Memory Auth Session (AuthContext)"]
+    E --> F["Protected Request (Bearer Token)"]
+    F --> G{"authenticate + DB Check (isActive, current role)"}
+    G -->|Deleted / Inactive / Invalid JWT -> 401| H["Clear Session & Redirect /login"]
+    G -->|Active User| I{"authorizeRoles Check"}
+    I -->|Role Forbidden -> 403| J["Preserve Session & Show Permission Error"]
+    I -->|Role Allowed -> 200| K["Access Granted"]
+```
+
+### Flow Steps & Rules
+
+1. **Public Registration (`POST /api/auth/register`):** Only `DONOR`, `COMMUNITY_REPRESENTATIVE`, `RESTAURANT_REPRESENTATIVE`, and `INSTITUTION_REPRESENTATIVE` are permitted; `ADMIN` and `VERIFICATION_OFFICER` are rejected (`400`). Registration creates the user with a `bcryptjs`-hashed password and returns safe user fields **without issuing a JWT**, guiding the user to log in.
+2. **Login (`POST /api/auth/login`):** Validates credentials and checks `isActive === true`. On success, issues a signed JWT (`sub` = user ID, `role` = current role) and returns `{ user, token }`.
+3. **In-Memory Session (`AuthContext`):** Frontend stores `user` and `token` strictly in React state (memory only) and attaches `Authorization: Bearer <token>` on Axios requests. Browser refresh resets the session by design for the current prototype.
+4. **Token & Role Verification (`authenticate` + `authorizeRoles`):** Protected backend routes verify the JWT signature/expiry **and** query MongoDB (`role`, `isActive`). Deleted or deactivated accounts are rejected with `401` (clearing frontend session), whereas insufficient current database roles return `403` (preserving frontend session).
 
 ---
 

@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, HeartHandshake, Menu, X } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
 import { Button } from '../common/Button';
 
 export interface NavItem {
@@ -22,9 +23,30 @@ export function scrollToSection(sectionId: string): void {
   }
 }
 
-export function Navbar() {
+export interface NavbarProps {
+  onExploreClick?: () => void;
+  isExploreDisabled?: boolean;
+  isHidden?: boolean;
+}
+
+export function Navbar({
+  onExploreClick,
+  isExploreDisabled = false,
+  isHidden = false,
+}: NavbarProps) {
+  const navigate = useNavigate();
+  const headerRef = useRef<HTMLElement>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [activeSection, setActiveSection] = useState('home');
+
+  useEffect(() => {
+    if (headerRef.current) {
+      headerRef.current.inert = isHidden;
+    }
+    if (isHidden) {
+      setMobileMenuOpen(false);
+    }
+  }, [isHidden]);
 
   useEffect(() => {
     const sections = LANDING_NAV_ITEMS.map((item) =>
@@ -69,8 +91,27 @@ export function Navbar() {
     scrollToSection(sectionId);
   };
 
+  const handleExploreClick = () => {
+    if (isExploreDisabled || isHidden) {
+      return;
+    }
+    setMobileMenuOpen(false);
+    if (onExploreClick) {
+      scrollToSection('home');
+      onExploreClick();
+      return;
+    }
+    navigate('/', { state: { openAuth: 'register' } });
+  };
+
   return (
-    <header className="sticky top-0 z-40 border-b border-[#EBD4C6] bg-[#FCF4EE]/95 backdrop-blur-sm">
+    <header
+      ref={headerRef}
+      aria-hidden={isHidden}
+      className={`navbar-shutter sticky top-0 z-40 border-b border-[#EBD4C6] bg-[#FCF4EE]/95 backdrop-blur-sm ${
+        isHidden ? 'is-hidden-shutter pointer-events-none' : ''
+      }`}
+    >
       <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3.5 sm:px-6 lg:px-8">
         <a
           href="#home"
@@ -124,7 +165,8 @@ export function Navbar() {
           <Button
             variant="primary"
             icon={ArrowRight}
-            onClick={() => handleNavClick('how-it-works')}
+            disabled={isExploreDisabled || isHidden}
+            onClick={handleExploreClick}
             className="px-5 py-2.5 text-sm min-h-[42px]"
           >
             Explore HRIDAYA
@@ -178,7 +220,8 @@ export function Navbar() {
               <Button
                 variant="primary"
                 icon={ArrowRight}
-                onClick={() => handleNavClick('how-it-works')}
+                disabled={isExploreDisabled || isHidden}
+                onClick={handleExploreClick}
                 className="w-full"
               >
                 Explore HRIDAYA
