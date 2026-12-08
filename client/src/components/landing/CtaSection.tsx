@@ -1,17 +1,31 @@
 import { ArrowRight, ArrowUp } from 'lucide-react';
 import { Button } from '../common/Button';
 import { scrollToSection } from '../layout/Navbar';
+import { createBubbleHoverHandlers } from '../../utils/bubbleFloat';
 
 export function CtaSection() {
+  const bubbleHandlers = createBubbleHoverHandlers();
+
   return (
     <section id="cta" className="bg-[#F6E8DF] py-16 sm:py-20">
       <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
-        <div className="relative overflow-hidden rounded-[28px] bg-[#3A2016] px-6 py-12 text-[#FCF4EE] shadow-[0_12px_32px_rgba(58,32,22,0.22)] sm:px-12 sm:py-16">
+        <div
+          {...bubbleHandlers}
+          className="hridaya-card-interactive hridaya-card-dark relative overflow-hidden rounded-[28px] bg-[#3A2016] px-6 py-12 text-[#FCF4EE] shadow-[0_12px_32px_rgba(58,32,22,0.22)] sm:px-12 sm:py-16"
+        >
           <div
+            data-bubble
+            data-bubble-x="-10"
+            data-bubble-y="11"
+            data-bubble-duration="3900"
             aria-hidden="true"
             className="pointer-events-none absolute -top-20 -right-16 h-60 w-60 rounded-[50%_40%_60%_45%] bg-[#B85F38]/30"
           />
           <div
+            data-bubble
+            data-bubble-x="11"
+            data-bubble-y="-9"
+            data-bubble-duration="4600"
             aria-hidden="true"
             className="pointer-events-none absolute -bottom-24 -left-16 h-56 w-56 rounded-[46%_54%_50%_50%] bg-[#C26A3F]/20"
           />

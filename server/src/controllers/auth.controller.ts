@@ -1,0 +1,49 @@
+import { Request, Response } from 'express';
+import { AppError } from '../middleware/error.middleware';
+import { getCurrentUser, loginUser, registerUser } from '../services/auth.service';
+import '../types/auth.types';
+import { asyncHandler } from '../utils/asyncHandler';
+import { loginSchema, registerSchema } from '../validators/auth.validator';
+
+export const register = asyncHandler(async (req: Request, res: Response): Promise<void> => {
+  const input = registerSchema.parse(req.body);
+  const user = await registerUser(input);
+
+  res.status(201).json({
+    success: true,
+    message: 'Registration successful',
+    data: {
+      user,
+    },
+  });
+});
+
+export const login = asyncHandler(async (req: Request, res: Response): Promise<void> => {
+  const input = loginSchema.parse(req.body);
+  const { user, token } = await loginUser(input);
+
+  res.status(200).json({
+    success: true,
+    message: 'Login successful',
+    data: {
+      user,
+      token,
+    },
+  });
+});
+
+export const getMe = asyncHandler(async (req: Request, res: Response): Promise<void> => {
+  if (!req.user) {
+    throw new AppError('Authentication required', 401);
+  }
+
+  const user = await getCurrentUser(req.user.id);
+
+  res.status(200).json({
+    success: true,
+    message: 'User fetched successfully',
+    data: {
+      user,
+    },
+  });
+});
