@@ -80,9 +80,283 @@ h3.font-display {
   animation: hridayaFadeCopy 240ms ease-out both;
 }
 
+/* Navbar Upward Shutter Transition */
+.navbar-shutter {
+  transform: translateY(0);
+  transition: transform 460ms cubic-bezier(0.4, 0, 0.2, 1);
+  will-change: transform;
+}
+
+.navbar-shutter.is-hidden-shutter {
+  transform: translateY(-105%);
+}
+
+/* Lower Landing Content Coordinated Fade */
+.landing-lower-content {
+  opacity: 1;
+  transform: translateY(0);
+  transition:
+    opacity 420ms cubic-bezier(0.22, 1, 0.36, 1) 100ms,
+    transform 420ms cubic-bezier(0.22, 1, 0.36, 1) 100ms;
+  will-change: opacity, transform;
+}
+
+.landing-lower-content.is-fading-out {
+  opacity: 0;
+  transform: translateY(18px);
+  transition-delay: 0ms;
+}
+
+.landing-lower-content.is-settled-hidden {
+  opacity: 0;
+  transform: translateY(18px);
+  max-height: 0;
+  overflow: hidden;
+  visibility: hidden;
+}
+
+/* Two-sided Hero 3D Card */
+.hero-card-perspective {
+  perspective: 1400px;
+}
+
+.hero-tilt-wrapper {
+  transform-style: preserve-3d;
+  will-change: transform;
+}
+
+.hero-tilt-wrapper.is-returning {
+  transition: transform 500ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.hero-bg-parallax {
+  will-change: transform;
+}
+
+.hero-bg-parallax.is-returning {
+  transition: transform 560ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.hero-flip-card {
+  display: grid;
+  transform-style: preserve-3d;
+  transition: transform 720ms cubic-bezier(0.22, 1, 0.36, 1) 70ms;
+  will-change: transform;
+}
+
+.hero-flip-card.is-flipped {
+  transform: rotateY(180deg);
+}
+
+.hero-flip-face {
+  grid-area: 1 / 1;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.hero-flip-face-front {
+  transform: rotateY(0deg);
+}
+
+.hero-flip-face-back {
+  transform: rotateY(180deg);
+}
+
+/* Dual-layer Left Hero Text Crossfade & Stagger */
+.hero-copy-layer {
+  grid-area: 1 / 1;
+}
+
+.hero-copy-layer .hero-stagger-1,
+.hero-copy-layer .hero-stagger-2,
+.hero-copy-layer .hero-stagger-3,
+.hero-copy-layer .hero-stagger-4 {
+  transition-property: opacity, transform;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.hero-copy-layer.is-active .hero-stagger-1 {
+  opacity: 1;
+  transform: translateY(0);
+  transition-duration: 360ms;
+  transition-delay: 140ms;
+}
+
+.hero-copy-layer.is-active .hero-stagger-2 {
+  opacity: 1;
+  transform: translateY(0);
+  transition-duration: 390ms;
+  transition-delay: 195ms;
+}
+
+.hero-copy-layer.is-active .hero-stagger-3 {
+  opacity: 1;
+  transform: translateY(0);
+  transition-duration: 410ms;
+  transition-delay: 250ms;
+}
+
+.hero-copy-layer.is-active .hero-stagger-4 {
+  opacity: 1;
+  transform: translateY(0);
+  transition-duration: 430ms;
+  transition-delay: 300ms;
+}
+
+.hero-copy-layer.is-inactive .hero-stagger-1,
+.hero-copy-layer.is-inactive .hero-stagger-2,
+.hero-copy-layer.is-inactive .hero-stagger-3,
+.hero-copy-layer.is-inactive .hero-stagger-4 {
+  opacity: 0;
+  transform: translateY(-10px);
+  transition-duration: 240ms;
+  transition-delay: 0ms;
+}
+
+@keyframes hridayaHeroMorph {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.hero-morph-1 {
+  animation: hridayaHeroMorph 320ms cubic-bezier(0.22, 1, 0.36, 1) 0ms both;
+}
+
+.hero-morph-2 {
+  animation: hridayaHeroMorph 360ms cubic-bezier(0.22, 1, 0.36, 1) 50ms both;
+}
+
+.hero-morph-3 {
+  animation: hridayaHeroMorph 390ms cubic-bezier(0.22, 1, 0.36, 1) 100ms both;
+}
+
+.hero-morph-4 {
+  animation: hridayaHeroMorph 410ms cubic-bezier(0.22, 1, 0.36, 1) 150ms both;
+}
+
+/* Simplified transition on mobile/tablet (< 1024px) */
+@media (max-width: 1023px) {
+  .hero-tilt-wrapper,
+  .hero-bg-parallax {
+    transform: none !important;
+    transition: none !important;
+  }
+
+  .hero-flip-card,
+  .hero-flip-card.is-flipped {
+    transform: none;
+    transition: none;
+  }
+
+  .hero-flip-face {
+    backface-visibility: visible;
+    -webkit-backface-visibility: visible;
+    transition:
+      opacity 380ms cubic-bezier(0.22, 1, 0.36, 1) 60ms,
+      transform 380ms cubic-bezier(0.22, 1, 0.36, 1) 60ms;
+  }
+
+  .hero-flip-face-front {
+    transform: scale(1);
+    opacity: 1;
+  }
+
+  .hero-flip-card.is-flipped .hero-flip-face-front {
+    opacity: 0;
+    transform: scale(0.985);
+  }
+
+  .hero-flip-face-back {
+    transform: scale(0.985);
+    opacity: 0;
+  }
+
+  .hero-flip-card.is-flipped .hero-flip-face-back {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+/* Shared Card Hover Elevation & Shadow */
+.hridaya-card-interactive {
+  transition:
+    transform 350ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 350ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.hridaya-card-shadow-only {
+  transition: box-shadow 350ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .hridaya-card-interactive:hover {
+    transform: translateY(-3px);
+    box-shadow: 0 14px 30px rgba(58, 32, 22, 0.16);
+  }
+
+  .hridaya-card-shadow-only:hover {
+    box-shadow: 0 16px 34px rgba(58, 32, 22, 0.16);
+  }
+
+  .hridaya-card-interactive.hridaya-card-dark:hover {
+    box-shadow: 0 20px 44px rgba(58, 32, 22, 0.32);
+  }
+}
+
+@media (hover: none), (pointer: coarse) {
+  .hero-tilt-wrapper,
+  .hero-bg-parallax {
+    transform: none !important;
+    transition: none !important;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .hridaya-card-interactive,
+  .hridaya-card-shadow-only,
+  .navbar-shutter,
+  .landing-lower-content,
   .auth-card-transition,
-  .auth-copy-transition {
-    animation: none;
+  .auth-copy-transition,
+  .hero-tilt-wrapper,
+  .hero-bg-parallax,
+  .hero-copy-layer .hero-stagger-1,
+  .hero-copy-layer .hero-stagger-2,
+  .hero-copy-layer .hero-stagger-3,
+  .hero-copy-layer .hero-stagger-4,
+  .hero-morph-1,
+  .hero-morph-2,
+  .hero-morph-3,
+  .hero-morph-4 {
+    transition: none !important;
+    animation: none !important;
+  }
+
+  .hero-flip-card,
+  .hero-flip-card.is-flipped {
+    transform: none !important;
+    transition: none !important;
+  }
+
+  .hero-flip-face {
+    backface-visibility: visible !important;
+    -webkit-backface-visibility: visible !important;
+    transition: none !important;
+    transform: none !important;
+  }
+
+  .hero-flip-card .hero-flip-face-back,
+  .hero-flip-card.is-flipped .hero-flip-face-front {
+    opacity: 0;
+  }
+
+  .hero-flip-card.is-flipped .hero-flip-face-back {
+    opacity: 1;
   }
 }

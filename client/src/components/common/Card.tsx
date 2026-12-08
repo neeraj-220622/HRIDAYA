@@ -15,7 +15,7 @@ export function Card({
 }: CardProps) {
   return (
     <div
-      className={`rounded-[20px] border border-[#EBD4C6] bg-[#FCF4EE] p-6 shadow-[0_2px_10px_rgba(80,40,20,0.08)] sm:p-7 ${className}`.trim()}
+      className={`hridaya-card-interactive rounded-[20px] border border-[#EBD4C6] bg-[#FCF4EE] p-6 shadow-[0_2px_10px_rgba(80,40,20,0.08)] sm:p-7 ${className}`.trim()}
     >
       {title && (
         <h3 className="font-display text-xl leading-snug text-[#2B1A12]">
