@@ -170,21 +170,20 @@ export function InstitutionMobileBottomNav({
       activeSection !== undefined
         ? activeSection === item.id
         : item.matches(pathname);
-    const className = `flex min-h-[60px] w-full cursor-pointer flex-col items-center justify-center gap-1 px-1 py-2 text-[11px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#B85F38] ${
-      active ? 'text-[#B85F38]' : 'text-[#8A6A5C] hover:text-[#3A2016]'
-    }`;
+    const className =
+      'flex min-h-[62px] w-full cursor-pointer items-center justify-center px-1 py-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#E9B68F]';
 
     const content = (
-      <>
-        <span
-          className={`flex h-7 w-10 items-center justify-center rounded-full transition-colors ${
-            active ? 'bg-[#F2D9C9]' : ''
-          }`}
-        >
-          <Icon className="h-4 w-4" aria-hidden="true" />
-        </span>
+      <span
+        className={`flex w-full max-w-[74px] flex-col items-center justify-center gap-1 rounded-2xl px-1.5 py-1.5 text-[11px] font-semibold transition-colors ${
+          active
+            ? 'bg-[#E9B68F] text-[#3A2016] shadow-xs'
+            : 'text-[#FCF4EE] hover:bg-white/10'
+        }`}
+      >
+        <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
         <span className="truncate leading-none">{item.label}</span>
-      </>
+      </span>
     );
 
     if (onSelectSection) {
@@ -213,13 +212,17 @@ export function InstitutionMobileBottomNav({
     );
   };
 
+  const mobileCreateButtonClass = `flex h-[52px] w-[52px] cursor-pointer items-center justify-center rounded-full bg-[#B85F38] text-white shadow-[0_4px_16px_rgba(184,95,56,0.45)] ring-2 transition-transform hover:scale-105 hover:bg-[#C26A3F] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FCF4EE] ${
+    isCreateActive ? 'ring-[#FCF4EE]' : 'ring-[#E9B68F]/75'
+  }`;
+
   return (
     <nav
       aria-label="Institution mobile navigation"
       style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
-      className="fixed inset-x-0 bottom-0 z-40 w-full border-t border-[#EBD4C6] bg-[#FCF4EE]/98 shadow-[0_-4px_20px_rgba(58,32,22,0.08)] backdrop-blur-md lg:hidden"
+      className="fixed inset-x-0 bottom-0 z-40 w-full border-t border-[#5A3526]/70 bg-[#3A2016] shadow-[0_-6px_24px_rgba(43,26,18,0.28)] lg:hidden"
     >
-      <div className="grid grid-cols-5 items-center">
+      <div className="grid grid-cols-5 items-center px-1">
         {leftItems.map(renderMobileItem)}
 
         <div className="flex items-center justify-center py-1">
@@ -228,18 +231,18 @@ export function InstitutionMobileBottomNav({
               type="button"
               onClick={() => onPreviewCreateAction?.()}
               aria-label="Create Request"
-              className="flex h-12 w-12 cursor-pointer items-center justify-center rounded-full bg-[#B85F38] text-[#FCF4EE] shadow-[0_4px_14px_rgba(184,95,56,0.38)] ring-2 ring-[#E9B68F]/60 transition-transform hover:scale-105 hover:bg-[#3A2016]"
+              className={mobileCreateButtonClass}
             >
-              <Plus className="h-5 w-5" strokeWidth={2.5} aria-hidden="true" />
+              <Plus className="h-6 w-6 text-white" strokeWidth={2.5} aria-hidden="true" />
             </button>
           ) : (
             <Link
               to={INSTITUTION_ROUTES.REQUEST_NEW}
               aria-label="Create Request"
               aria-current={isCreateActive ? 'page' : undefined}
-              className="flex h-12 w-12 items-center justify-center rounded-full bg-[#B85F38] text-[#FCF4EE] shadow-[0_4px_14px_rgba(184,95,56,0.38)] ring-2 ring-[#E9B68F]/60 transition-transform hover:scale-105 hover:bg-[#3A2016]"
+              className={mobileCreateButtonClass}
             >
-              <Plus className="h-5 w-5" strokeWidth={2.5} aria-hidden="true" />
+              <Plus className="h-6 w-6 text-white" strokeWidth={2.5} aria-hidden="true" />
             </Link>
           )}
         </div>
