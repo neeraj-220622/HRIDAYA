@@ -8,6 +8,13 @@ import {
   removeDocument,
   uploadDocument,
 } from './i-institution.controller';
+import {
+  closeNeedHandler,
+  createNeedHandler,
+  getNeedDetailHandler,
+  listNeedsHandler,
+  updateNeedHandler,
+} from './i-need.controller';
 
 const router = Router();
 
@@ -43,6 +50,32 @@ router.get(
   '/dashboard',
   authorizeRoles('INSTITUTION_REPRESENTATIVE'),
   getInstitutionDashboard
+);
+
+router.post(
+  '/needs',
+  authorizeRoles('INSTITUTION_REPRESENTATIVE'),
+  createNeedHandler
+);
+router.get(
+  '/needs',
+  authorizeRoles('INSTITUTION_REPRESENTATIVE'),
+  listNeedsHandler
+);
+router.get(
+  '/needs/:needId',
+  authorizeRoles('INSTITUTION_REPRESENTATIVE'),
+  getNeedDetailHandler
+);
+router.patch(
+  '/needs/:needId',
+  authorizeRoles('INSTITUTION_REPRESENTATIVE'),
+  updateNeedHandler
+);
+router.patch(
+  '/needs/:needId/close',
+  authorizeRoles('INSTITUTION_REPRESENTATIVE'),
+  closeNeedHandler
 );
 
 export default router;

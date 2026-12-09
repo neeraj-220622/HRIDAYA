@@ -8,6 +8,7 @@ import dotenv from 'dotenv';
 import jwt from 'jsonwebtoken';
 import { Types } from 'mongoose';
 import { InstitutionDocumentModel } from '../../src/features/institution/i-institution-document.model';
+import { NeedModel } from '../../src/features/institution/i-need.model';
 import { Institution } from '../../src/models/institution.model';
 import { User, UserRole } from '../../src/models/user.model';
 
@@ -1049,5 +1050,499 @@ describe('GET /api/institutions/dashboard', () => {
       headers: { Authorization: `Bearer ${donorToken}` },
     });
     assert.equal(forbidden.status, 403);
+  });
+});
+
+describe('Institutional Needs API (/api/institutions/needs)', () => {
+  function mockApprovedRep(
+    repId: Types.ObjectId,
+    institutionId: Types.ObjectId,
+    verificationStatus: 'APPROVED' | 'PENDING' = 'APPROVED'
+  ) {
+    mock.method(User, 'findById', async () => ({
+      _id: repId,
+      name: 'Priya Nair',
+      email: 'priya@ashakiran.org',
+      phone: '9845098450',
+      role: 'INSTITUTION_REPRESENTATIVE',
+      isActive: true,
+    }));
+
+    mock.method(Institution, 'findOne', async () => ({
+      _id: institutionId,
+      name: 'Asha Kiran Children Home',
+      institutionType: 'ORPHANAGE',
+      description: 'Care home',
+      contactEmail: 'office@ashakiran.org',
+      contactPhone: '9876543210',
+      address: {
+        street: '42 Main Road',
+        city: 'Bengaluru',
+        district: 'Bengaluru Urban',
+        state: 'Karnataka',
+        postalCode: '560004',
+        country: 'India',
+      },
+      verificationStatus,
+      isActive: true,
+    }));
+  }
+
+  function futureDateIso(daysAhead = 10): string {
+    const d = new Date(Date.now() + daysAhead * 86400 * 1000);
+    return d.toISOString().slice(0, 10);
+  }
+
+  test('approved institution creates a requirement with server-owned quantities and ACTIVE status', async () => {
+    const repId = new Types.ObjectId();
+    const institutionId = new Types.ObjectId();
+    const token = signTestJwt(repId.toString(), 'INSTITUTION_REPRESENTATIVE');
+    mockApprovedRep(repId, institutionId, 'APPROVED');
+
+    let capturedCreateArg: Record<string, unknown> | null = null;
+    const createdNeedId = new Types.ObjectId();
+
+    mock.method(NeedModel, 'create', async (doc: Record<string, unknown>) => {
+      capturedCreateArg = doc;
+      return {
+        _id: createdNeedId,
+        ...doc,
+        createdAt: new Date('2026-12-09T10:00:00.000Z'),
+        updatedAt: new Date('2026-12-09T10:00:00.000Z'),
+      };
+    });
+
+    const { status, body } = await requestJson<{
+      need: {
+        id: string;
+        institutionId: string;
+        title: string;
+        category: string;
+        itemName: string;
+        quantityRequired: number;
+        fulfilledQuantity: number;
+        remainingQuantity: number;
+        unit: string;
+        urgency: string;
+        status: string;
+      };
+    }>('/api/institutions/needs', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+      body: JSON.stringify({
+        title: 'Monthly Rice & Pulses Supply',
+        category: 'GROCERIES',
+        itemName: 'Sona Masoori Rice',
+        description: 'Essential staple grain requirement for 65 children for December.',
+        additionalDetails: '25 kg sealed sacks preferred before weekend.',
+        quantityRequired: 150,
+        unit: 'kg',
+        urgency: 'HIGH',
+        requiredByDate: futureDateIso(7),
+      }),
+    });
+
+    assert.equal(status, 201);
+    assert.equal(body.success, true);
+    assert.ok(capturedCreateArg);
+    assert.equal(String((capturedCreateArg as Record<string, unknown>).institutionId), institutionId.toString());
+    assert.equal(body.data?.need.institutionId, institutionId.toString());
+    assert.equal(body.data?.need.fulfilledQuantity, 0);
+    assert.equal(body.data?.need.remainingQuantity, 150);
+    assert.equal(body.data?.need.status, 'ACTIVE');
+    assert.equal(body.data?.need.urgency, 'HIGH');
+  });
+
+  test('pending institution is rejected when creating or listing requirements', async () => {
+    const repId = new Types.ObjectId();
+    const institutionId = new Types.ObjectId();
+    const token = signTestJwt(repId.toString(), 'INSTITUTION_REPRESENTATIVE');
+    mockApprovedRep(repId, institutionId, 'PENDING');
+
+    const createRes = await requestJson('/api/institutions/needs', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+      body: JSON.stringify({
+        title: 'Winter Blankets Drive',
+        category: 'CLOTHING',
+        itemName: 'Woollen Blankets',
+        description: 'Warm blankets required for elderly residents during winter nights.',
+        quantityRequired: 30,
+        unit: 'pieces',
+        urgency: 'MEDIUM',
+        requiredByDate: futureDateIso(12),
+      }),
+    });
+
+    assert.equal(createRes.status, 403);
+    assert.equal(createRes.body.code, 'INSTITUTION_NOT_APPROVED');
+
+    const listRes = await requestJson('/api/institutions/needs', {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+
+    assert.equal(listRes.status, 403);
+    assert.equal(listRes.body.code, 'INSTITUTION_NOT_APPROVED');
+  });
+
+  test('rejects invalid quantity, past required-by date, and server-controlled client fields with HTTP 400', async () => {
+    const repId = new Types.ObjectId();
+    const institutionId = new Types.ObjectId();
+    const token = signTestJwt(repId.toString(), 'INSTITUTION_REPRESENTATIVE');
+    mockApprovedRep(repId, institutionId, 'APPROVED');
+
+    const zeroQtyRes = await requestJson('/api/institutions/needs', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+      body: JSON.stringify({
+        title: 'Clean Drinking Water',
+        category: 'ESSENTIALS',
+        itemName: 'Water Cans',
+        description: 'Drinking water requirement for dining hall.',
+        quantityRequired: 0,
+        unit: 'litres',
+        urgency: 'HIGH',
+        requiredByDate: futureDateIso(5),
+      }),
+    });
+    assert.equal(zeroQtyRes.status, 400);
+
+    const pastDateRes = await requestJson('/api/institutions/needs', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+      body: JSON.stringify({
+        title: 'Notebook Bundles',
+        category: 'EDUCATION',
+        itemName: 'Ruled Notebooks',
+        description: 'School notebooks for upper primary students.',
+        quantityRequired: 40,
+        unit: 'sets',
+        urgency: 'LOW',
+        requiredByDate: '2020-01-15',
+      }),
+    });
+    assert.equal(pastDateRes.status, 400);
+
+    const tamperedRes = await requestJson('/api/institutions/needs', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+      body: JSON.stringify({
+        title: 'Tampered Ownership Request',
+        category: 'FOOD',
+        itemName: 'Prepared Meals',
+        description: 'Dinner packets for residents and caretakers.',
+        quantityRequired: 50,
+        fulfilledQuantity: 10,
+        institutionId: new Types.ObjectId().toString(),
+        unit: 'meals',
+        urgency: 'MEDIUM',
+        requiredByDate: futureDateIso(3),
+      }),
+    });
+    assert.equal(tamperedRes.status, 400);
+  });
+
+  test('lists institution-owned requirements with counts and filters', async () => {
+    const repId = new Types.ObjectId();
+    const institutionId = new Types.ObjectId();
+    const token = signTestJwt(repId.toString(), 'INSTITUTION_REPRESENTATIVE');
+    mockApprovedRep(repId, institutionId, 'APPROVED');
+
+    const stored = [
+      {
+        _id: new Types.ObjectId(),
+        institutionId,
+        title: 'Active Rice Request',
+        category: 'GROCERIES',
+        itemName: 'Rice',
+        description: 'Rice supply for kitchen.',
+        additionalDetails: '',
+        quantityRequired: 100,
+        fulfilledQuantity: 25,
+        remainingQuantity: 75,
+        unit: 'kg',
+        urgency: 'HIGH',
+        status: 'PARTIALLY_FULFILLED',
+        requiredByDate: new Date(futureDateIso(5)),
+        createdAt: new Date('2026-12-09T09:00:00.000Z'),
+        updatedAt: new Date('2026-12-09T09:00:00.000Z'),
+      },
+      {
+        _id: new Types.ObjectId(),
+        institutionId,
+        title: 'Completed Medicine Kit',
+        category: 'MEDICINE',
+        itemName: 'First Aid Kits',
+        description: 'Infirmary first aid restock.',
+        additionalDetails: '',
+        quantityRequired: 10,
+        fulfilledQuantity: 10,
+        remainingQuantity: 0,
+        unit: 'kits',
+        urgency: 'MEDIUM',
+        status: 'FULFILLED',
+        requiredByDate: new Date(futureDateIso(8)),
+        createdAt: new Date('2026-12-08T09:00:00.000Z'),
+        updatedAt: new Date('2026-12-08T09:00:00.000Z'),
+      },
+      {
+        _id: new Types.ObjectId(),
+        institutionId,
+        title: 'Closed Stationery Need',
+        category: 'EDUCATION',
+        itemName: 'Geometry Boxes',
+        description: 'Term 2 supplies no longer needed.',
+        additionalDetails: '',
+        quantityRequired: 20,
+        fulfilledQuantity: 0,
+        remainingQuantity: 20,
+        unit: 'sets',
+        urgency: 'LOW',
+        status: 'CLOSED',
+        requiredByDate: new Date(futureDateIso(14)),
+        closedAt: new Date('2026-12-08T11:00:00.000Z'),
+        closeReason: 'Received offline donation.',
+        createdAt: new Date('2026-12-07T09:00:00.000Z'),
+        updatedAt: new Date('2026-12-08T11:00:00.000Z'),
+      },
+    ];
+
+    mock.method(NeedModel, 'find', () => ({
+      sort: async () => stored,
+    }));
+
+    const { status, body } = await requestJson<{
+      needs: Array<{ id: string; status: string }>;
+      counts: { all: number; active: number; fulfilled: number; closed: number };
+    }>('/api/institutions/needs?status=FULFILLED', {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+
+    assert.equal(status, 200);
+    assert.deepEqual(body.data?.counts, {
+      all: 3,
+      active: 1,
+      fulfilled: 1,
+      closed: 1,
+    });
+    assert.equal(body.data?.needs.length, 1);
+    assert.equal(body.data?.needs[0].status, 'FULFILLED');
+  });
+
+  test('prevents another institution from reading, editing, or closing a requirement', async () => {
+    const repId = new Types.ObjectId();
+    const myInstitutionId = new Types.ObjectId();
+    const otherInstitutionId = new Types.ObjectId();
+    const targetNeedId = new Types.ObjectId();
+    const token = signTestJwt(repId.toString(), 'INSTITUTION_REPRESENTATIVE');
+    mockApprovedRep(repId, myInstitutionId, 'APPROVED');
+
+    mock.method(NeedModel, 'findById', async () => ({
+      _id: targetNeedId,
+      institutionId: otherInstitutionId,
+      title: 'Other Home Blankets',
+      category: 'CLOTHING',
+      itemName: 'Blankets',
+      description: 'Other institution blanket request.',
+      quantityRequired: 40,
+      fulfilledQuantity: 0,
+      remainingQuantity: 40,
+      unit: 'pieces',
+      urgency: 'HIGH',
+      status: 'ACTIVE',
+      requiredByDate: new Date(futureDateIso(6)),
+    }));
+
+    const readRes = await requestJson(`/api/institutions/needs/${targetNeedId.toString()}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    assert.equal(readRes.status, 403);
+    assert.equal(readRes.body.code, 'NEED_ACCESS_DENIED');
+
+    const editRes = await requestJson(`/api/institutions/needs/${targetNeedId.toString()}`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ urgency: 'LOW' }),
+    });
+    assert.equal(editRes.status, 403);
+    assert.equal(editRes.body.code, 'NEED_ACCESS_DENIED');
+
+    const closeRes = await requestJson(
+      `/api/institutions/needs/${targetNeedId.toString()}/close`,
+      {
+        method: 'PATCH',
+        headers: { Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ reason: 'Unauthorized attempt' }),
+      }
+    );
+    assert.equal(closeRes.status, 403);
+    assert.equal(closeRes.body.code, 'NEED_ACCESS_DENIED');
+  });
+
+  test('enforces fulfilledQuantity <= quantityRequired invariant and valid status transitions', async () => {
+    const repId = new Types.ObjectId();
+    const institutionId = new Types.ObjectId();
+    const partialNeedId = new Types.ObjectId();
+    const fulfilledNeedId = new Types.ObjectId();
+    const closedNeedId = new Types.ObjectId();
+    const token = signTestJwt(repId.toString(), 'INSTITUTION_REPRESENTATIVE');
+    mockApprovedRep(repId, institutionId, 'APPROVED');
+
+    const partialDoc: Record<string, unknown> = {
+      _id: partialNeedId,
+      institutionId,
+      title: 'Cooking Oil Supply',
+      category: 'GROCERIES',
+      itemName: 'Sunflower Oil',
+      description: 'Cooking oil pouches for monthly meal preparation.',
+      additionalDetails: '',
+      quantityRequired: 50,
+      fulfilledQuantity: 20,
+      remainingQuantity: 30,
+      unit: 'litres',
+      urgency: 'MEDIUM',
+      status: 'PARTIALLY_FULFILLED',
+      requiredByDate: new Date(futureDateIso(10)),
+      createdAt: new Date('2026-12-09T07:00:00.000Z'),
+      updatedAt: new Date('2026-12-09T08:00:00.000Z'),
+      save: async () => partialDoc,
+    };
+
+    const fulfilledDoc: Record<string, unknown> = {
+      _id: fulfilledNeedId,
+      institutionId,
+      title: 'Fulfilled Medicine Kits',
+      category: 'MEDICINE',
+      itemName: 'Kits',
+      description: 'Complete medical kit requirement.',
+      quantityRequired: 10,
+      fulfilledQuantity: 10,
+      remainingQuantity: 0,
+      unit: 'kits',
+      urgency: 'LOW',
+      status: 'FULFILLED',
+      requiredByDate: new Date(futureDateIso(10)),
+      save: async () => fulfilledDoc,
+    };
+
+    const closedDoc: Record<string, unknown> = {
+      _id: closedNeedId,
+      institutionId,
+      title: 'Already Closed Need',
+      category: 'HYGIENE',
+      itemName: 'Soap Bars',
+      description: 'Soap requirement closed earlier.',
+      quantityRequired: 100,
+      fulfilledQuantity: 0,
+      remainingQuantity: 100,
+      unit: 'pieces',
+      urgency: 'LOW',
+      status: 'CLOSED',
+      requiredByDate: new Date(futureDateIso(10)),
+      save: async () => closedDoc,
+    };
+
+    mock.method(NeedModel, 'findById', async (id: string) => {
+      if (id === partialNeedId.toString()) return partialDoc;
+      if (id === fulfilledNeedId.toString()) return fulfilledDoc;
+      if (id === closedNeedId.toString()) return closedDoc;
+      return null;
+    });
+
+    // Reject reducing quantityRequired below fulfilledQuantity (20)
+    const belowFulfilledRes = await requestJson(
+      `/api/institutions/needs/${partialNeedId.toString()}`,
+      {
+        method: 'PATCH',
+        headers: { Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ quantityRequired: 15 }),
+      }
+    );
+    assert.equal(belowFulfilledRes.status, 400);
+    assert.equal(belowFulfilledRes.body.code, 'QUANTITY_BELOW_FULFILLED');
+
+    // Allow reducing quantityRequired to match fulfilledQuantity (20 -> 0 remaining -> FULFILLED)
+    const matchFulfilledRes = await requestJson<{
+      need: { remainingQuantity: number; status: string };
+    }>(`/api/institutions/needs/${partialNeedId.toString()}`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ quantityRequired: 20, urgency: 'LOW' }),
+    });
+    assert.equal(matchFulfilledRes.status, 200);
+    assert.equal(matchFulfilledRes.body.data?.need.remainingQuantity, 0);
+    assert.equal(matchFulfilledRes.body.data?.need.status, 'FULFILLED');
+
+    // Reject editing a FULFILLED or CLOSED need
+    const editFulfilledRes = await requestJson(
+      `/api/institutions/needs/${fulfilledNeedId.toString()}`,
+      {
+        method: 'PATCH',
+        headers: { Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ title: 'Should Fail' }),
+      }
+    );
+    assert.equal(editFulfilledRes.status, 409);
+    assert.equal(editFulfilledRes.body.code, 'INVALID_NEED_STATUS_TRANSITION');
+
+    // Reject closing FULFILLED or already CLOSED need
+    const closeFulfilledRes = await requestJson(
+      `/api/institutions/needs/${fulfilledNeedId.toString()}/close`,
+      {
+        method: 'PATCH',
+        headers: { Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ reason: 'Cannot close fulfilled' }),
+      }
+    );
+    assert.equal(closeFulfilledRes.status, 409);
+    assert.equal(closeFulfilledRes.body.code, 'INVALID_NEED_STATUS_TRANSITION');
+
+    const closeClosedRes = await requestJson(
+      `/api/institutions/needs/${closedNeedId.toString()}/close`,
+      {
+        method: 'PATCH',
+        headers: { Authorization: `Bearer ${token}` },
+      }
+    );
+    assert.equal(closeClosedRes.status, 409);
+    assert.equal(closeClosedRes.body.code, 'INVALID_NEED_STATUS_TRANSITION');
+  });
+
+  test('Need schema computes remainingQuantity and rejects fulfilledQuantity > quantityRequired', async () => {
+    const needDoc = new NeedModel({
+      institutionId: new Types.ObjectId(),
+      createdByUserId: new Types.ObjectId(),
+      title: 'Schema Invariant Check',
+      category: 'FOOD',
+      itemName: 'Bread Loaves',
+      description: 'Fresh breakfast supply for 40 children.',
+      quantityRequired: 20,
+      fulfilledQuantity: 25,
+      remainingQuantity: 0,
+      unit: 'packets',
+      urgency: 'HIGH',
+      status: 'ACTIVE',
+      requiredByDate: new Date(futureDateIso(4)),
+    });
+
+    await assert.rejects(needDoc.validate(), /less than fulfilled quantity/);
+
+    const validDoc = new NeedModel({
+      institutionId: new Types.ObjectId(),
+      createdByUserId: new Types.ObjectId(),
+      title: 'Valid Schema Check',
+      category: 'FOOD',
+      itemName: 'Bread Loaves',
+      description: 'Fresh breakfast supply for 40 children.',
+      quantityRequired: 20,
+      fulfilledQuantity: 5,
+      unit: 'packets',
+      urgency: 'HIGH',
+      status: 'PARTIALLY_FULFILLED',
+      requiredByDate: new Date(futureDateIso(4)),
+    });
+
+    await validDoc.validate();
+    assert.equal(validDoc.remainingQuantity, 15);
   });
 });

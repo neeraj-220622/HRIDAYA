@@ -700,9 +700,22 @@ async function queryInstitutionOperationalData(
   };
 }
 
-export async function getInstitutionDashboardSummary(
+export interface ApprovedInstitutionContext {
+  representative: {
+    userId: string;
+    fullName: string;
+    email: string;
+    phone: string;
+  };
+  representativeObjectId: Types.ObjectId;
+  institution: InstitutionRecord;
+  institutionId: string;
+  institutionObjectId: Types.ObjectId;
+}
+
+export async function requireApprovedInstitutionContext(
   authenticatedUserId: string
-): Promise<InstitutionDashboardSummaryDto> {
+): Promise<ApprovedInstitutionContext> {
   const representative = await loadAuthorizedRepresentative(authenticatedUserId);
   const representativeObjectId = new Types.ObjectId(representative.userId);
 
@@ -713,7 +726,7 @@ export async function getInstitutionDashboardSummary(
 
   if (!institution) {
     throw new AppError(
-      'Complete institution onboarding before accessing the operational dashboard',
+      'Complete institution onboarding before accessing institutional operations',
       403,
       'INSTITUTION_NOT_ONBOARDED'
     );
@@ -721,16 +734,31 @@ export async function getInstitutionDashboardSummary(
 
   if (institution.verificationStatus !== 'APPROVED') {
     throw new AppError(
-      'Operational dashboard is restricted until your institution verification is APPROVED',
+      'Operational features are restricted until your institution verification is APPROVED',
       403,
       'INSTITUTION_NOT_APPROVED'
     );
   }
 
-  const institutionIdStr = resolveEntityId(institution);
-  const institutionObjectId = Types.ObjectId.isValid(institutionIdStr)
-    ? new Types.ObjectId(institutionIdStr)
+  const institutionId = resolveEntityId(institution);
+  const institutionObjectId = Types.ObjectId.isValid(institutionId)
+    ? new Types.ObjectId(institutionId)
     : representativeObjectId;
+
+  return {
+    representative,
+    representativeObjectId,
+    institution,
+    institutionId: institutionObjectId.toString(),
+    institutionObjectId,
+  };
+}
+
+export async function getInstitutionDashboardSummary(
+  authenticatedUserId: string
+): Promise<InstitutionDashboardSummaryDto> {
+  const { representative, institution, institutionObjectId } =
+    await requireApprovedInstitutionContext(authenticatedUserId);
 
   const operational = await queryInstitutionOperationalData(institutionObjectId);
 
