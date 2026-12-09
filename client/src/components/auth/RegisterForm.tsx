@@ -10,8 +10,10 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import {
   SIGNUP_ROLE_OPTIONS,
+  type AuthUser,
   type SignupRole,
 } from '../../types/auth';
+import { getPostAuthRoute } from '../../utils/authRedirect';
 import { Button } from '../common/Button';
 import { Input } from '../common/Input';
 import { GoogleButton } from './GoogleButton';
@@ -25,6 +27,7 @@ interface FieldErrors {
   phone?: string;
   role?: string;
   password?: string;
+  confirmPassword?: string;
 }
 
 export interface RegisterFormProps {
@@ -36,13 +39,20 @@ export function RegisterForm({ onGoToLogin }: RegisterFormProps) {
   const roleErrorId = `${roleSelectId}-error`;
   const navigate = useNavigate();
   const location = useLocation();
-  const { register, isLoading, authError, clearAuthError } = useAuth();
+  const {
+    register,
+    setPendingRestaurantSignup,
+    isLoading,
+    authError,
+    clearAuthError,
+  } = useAuth();
 
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
   const [role, setRole] = useState<SignupRole>('DONOR');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [errors, setErrors] = useState<FieldErrors>({});
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
@@ -88,6 +98,12 @@ export function RegisterForm({ onGoToLogin }: RegisterFormProps) {
         'Use at least 8 characters with uppercase, lowercase, and a number.';
     }
 
+    if (!confirmPassword) {
+      nextErrors.confirmPassword = 'Please confirm your password.';
+    } else if (confirmPassword !== password) {
+      nextErrors.confirmPassword = 'Passwords do not match.';
+    }
+
     setErrors(nextErrors);
     return Object.keys(nextErrors).length === 0;
   };
@@ -110,6 +126,17 @@ export function RegisterForm({ onGoToLogin }: RegisterFormProps) {
       return;
     }
 
+    if (role === 'RESTAURANT_REPRESENTATIVE') {
+      setPendingRestaurantSignup({
+        name: name.trim(),
+        email: email.trim().toLowerCase(),
+        phone: phone.trim(),
+        password,
+      });
+      navigate('/restaurant/onboarding');
+      return;
+    }
+
     const result = await register({
       name: name.trim(),
       email: email.trim().toLowerCase(),
@@ -126,17 +153,18 @@ export function RegisterForm({ onGoToLogin }: RegisterFormProps) {
     }
   };
 
-  const handleGoogleSuccess = () => {
+  const handleGoogleSuccess = (loggedInUser: AuthUser) => {
     const fromPath = (location.state as { from?: { pathname?: string } } | null)?.from
       ?.pathname;
-    if (fromPath && fromPath !== '/login' && fromPath !== '/register') {
-      navigate(fromPath, { replace: true });
+    const target = getPostAuthRoute(loggedInUser, fromPath);
+    if (target !== '/' || (fromPath && fromPath !== '/login' && fromPath !== '/register')) {
+      navigate(target, { replace: true });
     }
   };
 
   return (
     <div className="space-y-4">
-      <GoogleButton onSuccess={handleGoogleSuccess} />
+      <GoogleButton selectedRole={role} onSuccess={handleGoogleSuccess} />
 
       <div className="relative flex items-center py-0.5">
         <div className="grow border-t border-[#EBD4C6]" />
@@ -297,6 +325,21 @@ export function RegisterForm({ onGoToLogin }: RegisterFormProps) {
             }
           />
 
+          <Input
+            label="Confirm password"
+            type={showPassword ? 'text' : 'password'}
+            name="confirmPassword"
+            autoComplete="new-password"
+            placeholder="Re-enter your password"
+            value={confirmPassword}
+            disabled={isLoading}
+            error={errors.confirmPassword}
+            onChange={(e) => {
+              setConfirmPassword(e.target.value);
+              clearFieldError('confirmPassword');
+            }}
+          />
+
           {authError && (
             <div
               role="alert"
@@ -316,7 +359,11 @@ export function RegisterForm({ onGoToLogin }: RegisterFormProps) {
             disabled={isLoading}
             className="w-full"
           >
-            {isLoading ? 'Creating Account...' : 'Create Account'}
+            {isLoading
+              ? 'Creating Account...'
+              : role === 'RESTAURANT_REPRESENTATIVE'
+                ? 'Continue to Restaurant Registration'
+                : 'Create Account'}
           </Button>
         </form>
       )}

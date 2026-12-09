@@ -3,6 +3,7 @@ import jwt, { SignOptions } from 'jsonwebtoken';
 import { Types } from 'mongoose';
 import { env } from '../config/env';
 import { AppError } from '../middleware/error.middleware';
+import { Restaurant, RestaurantApplicationStatus } from '../models/restaurant.model';
 import { USER_ROLES, User, UserRole } from '../models/user.model';
 import { AuthenticatedUser, SafeUserDto } from '../types/auth.types';
 import { verifyGoogleIdToken } from '../utils/googleAuth';
@@ -24,6 +25,31 @@ export function toSafeUser(user: UserIdentityFields): SafeUserDto {
     name: user.name,
     email: user.email,
     role: user.role,
+  };
+}
+
+async function attachRestaurantStatus(safeUser: SafeUserDto): Promise<SafeUserDto> {
+  if (safeUser.role !== 'RESTAURANT_REPRESENTATIVE') {
+    return safeUser;
+  }
+
+  const query = Restaurant.findOne({ userId: safeUser.id });
+  const record =
+    query && typeof (query as unknown as { select?: unknown }).select === 'function'
+      ? await (
+          query as unknown as {
+            select: (fields: string) => Promise<{
+              applicationStatus?: RestaurantApplicationStatus;
+            } | null>;
+          }
+        ).select('applicationStatus')
+      : await (query as unknown as Promise<{
+          applicationStatus?: RestaurantApplicationStatus;
+        } | null>);
+
+  return {
+    ...safeUser,
+    restaurantApplicationStatus: record?.applicationStatus ?? null,
   };
 }
 
@@ -119,7 +145,7 @@ export async function loginUser(
   const token = signAuthToken(user._id.toString(), user.role);
 
   return {
-    user: toSafeUser(user),
+    user: await attachRestaurantStatus(toSafeUser(user)),
     token,
   };
 }
@@ -142,7 +168,7 @@ export async function authenticateWithGoogle(
 
     const token = signAuthToken(existingByGoogleId._id.toString(), existingByGoogleId.role);
     return {
-      user: toSafeUser(existingByGoogleId),
+      user: await attachRestaurantStatus(toSafeUser(existingByGoogleId)),
       token,
       isNewUser: false,
     };
@@ -186,7 +212,7 @@ export async function authenticateWithGoogle(
 
     const token = signAuthToken(createdUser._id.toString(), createdUser.role);
     return {
-      user: toSafeUser(createdUser),
+      user: await attachRestaurantStatus(toSafeUser(createdUser)),
       token,
       isNewUser: true,
     };
@@ -220,5 +246,5 @@ export async function getCurrentUser(userId: string): Promise<SafeUserDto> {
     throw new AppError('Account is inactive or no longer exists', 401);
   }
 
-  return toSafeUser(user);
+  return attachRestaurantStatus(toSafeUser(user));
 }

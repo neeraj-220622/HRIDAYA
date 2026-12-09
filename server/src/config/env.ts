@@ -1,3 +1,4 @@
+import path from 'path';
 import dotenv from 'dotenv';
 import { z } from 'zod';
 
@@ -33,6 +34,15 @@ const envSchema = z.object({
     .trim()
     .optional()
     .transform((val) => (val && val.length > 0 ? val : undefined)),
+  UPLOAD_DIR: z
+    .string()
+    .trim()
+    .optional()
+    .transform((val) =>
+      val && val.length > 0
+        ? path.resolve(val)
+        : path.resolve(process.cwd(), 'uploads', 'private')
+    ),
 });
 
 const parsed = envSchema.safeParse(process.env);

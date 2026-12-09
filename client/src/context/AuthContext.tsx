@@ -19,11 +19,14 @@ import type {
   AuthUser,
   GoogleAuthRequest,
   LoginRequest,
+  PendingRestaurantSignupAccount,
   RegisterRequest,
+  RestaurantApplicationStatus,
 } from '../types/auth';
 
 export interface GoogleAuthOutcome {
   ok: boolean;
+  user?: AuthUser;
   requiresRegistrationDetails?: boolean;
   code?: string;
   message?: string;
@@ -42,7 +45,10 @@ interface AuthContextValue {
   isAuthenticated: boolean;
   isLoading: boolean;
   authError: string | null;
-  login: (payload: LoginRequest) => Promise<boolean>;
+  pendingRestaurantSignup: PendingRestaurantSignupAccount | null;
+  setPendingRestaurantSignup: (account: PendingRestaurantSignupAccount | null) => void;
+  markRestaurantApplicationSubmitted: (status?: RestaurantApplicationStatus) => void;
+  login: (payload: LoginRequest) => Promise<AuthUser | null>;
   loginWithGoogle: (payload: GoogleAuthRequest) => Promise<GoogleAuthOutcome>;
   register: (payload: RegisterRequest) => Promise<RegisterResult | null>;
   logout: () => void;
@@ -57,19 +63,31 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [token, setToken] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [pendingRestaurantSignup, setPendingRestaurantSignup] =
+    useState<PendingRestaurantSignupAccount | null>(null);
 
   const clearAuthError = useCallback(() => {
     setAuthError(null);
   }, []);
+
+  const markRestaurantApplicationSubmitted = useCallback(
+    (status: RestaurantApplicationStatus = 'SUBMITTED') => {
+      setUser((prev) =>
+        prev ? { ...prev, restaurantApplicationStatus: status } : prev
+      );
+    },
+    []
+  );
 
   const logout = useCallback(() => {
     setApiAuthToken(null);
     setToken(null);
     setUser(null);
     setAuthError(null);
+    setPendingRestaurantSignup(null);
   }, []);
 
-  const login = useCallback(async (payload: LoginRequest): Promise<boolean> => {
+  const login = useCallback(async (payload: LoginRequest): Promise<AuthUser | null> => {
     setIsLoading(true);
     setAuthError(null);
 
@@ -78,14 +96,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setApiAuthToken(data.token);
       setToken(data.token);
       setUser(data.user);
-      return true;
+      return data.user;
     } catch (error: unknown) {
       setApiAuthToken(null);
       setToken(null);
       setUser(null);
       const parsed = parseAuthServiceError(error, 'Unable to sign in.');
       setAuthError(parsed.message);
-      return false;
+      return null;
     } finally {
       setIsLoading(false);
     }
@@ -101,7 +119,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setApiAuthToken(data.token);
         setToken(data.token);
         setUser(data.user);
-        return { ok: true };
+        return { ok: true, user: data.user };
       } catch (error: unknown) {
         setApiAuthToken(null);
         setToken(null);
@@ -188,6 +206,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       isAuthenticated: Boolean(user && token),
       isLoading,
       authError,
+      pendingRestaurantSignup,
+      setPendingRestaurantSignup,
+      markRestaurantApplicationSubmitted,
       login,
       loginWithGoogle,
       register,
@@ -202,6 +223,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       login,
       loginWithGoogle,
       logout,
+      markRestaurantApplicationSubmitted,
+      pendingRestaurantSignup,
       refreshCurrentUser,
       register,
       token,
