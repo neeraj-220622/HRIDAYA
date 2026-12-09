@@ -1,4 +1,6 @@
-import { CheckCircle2, LogOut, RefreshCw, X } from 'lucide-react';
+import { useEffect, useRef } from 'react';
+import { ArrowRight, CheckCircle2, LogOut, RefreshCw, X } from 'lucide-react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { Button } from '../common/Button';
 import { LoginForm } from './LoginForm';
@@ -41,6 +43,8 @@ export function AuthPanel({
   isTransitioning = false,
   className = '',
 }: AuthPanelProps) {
+  const navigate = useNavigate();
+  const location = useLocation();
   const {
     user,
     isAuthenticated,
@@ -50,6 +54,23 @@ export function AuthPanel({
     refreshCurrentUser,
     clearAuthError,
   } = useAuth();
+  const wasAuthenticatedRef = useRef(isAuthenticated);
+
+  useEffect(() => {
+    const justSignedIn = !wasAuthenticatedRef.current && isAuthenticated;
+    wasAuthenticatedRef.current = isAuthenticated;
+
+    if (!justSignedIn || user?.role !== 'DONOR') {
+      return;
+    }
+
+    const fromPath = (
+      location.state as { from?: { pathname?: string } } | null
+    )?.from?.pathname;
+    if (!fromPath || fromPath === '/login' || fromPath === '/register') {
+      navigate('/donor/onboarding', { replace: true });
+    }
+  }, [isAuthenticated, location.state, navigate, user]);
 
   const handleTabSelect = (nextMode: AuthMode) => {
     if (isTransitioning || nextMode === mode) {
@@ -112,27 +133,41 @@ export function AuthPanel({
             </p>
           )}
 
-          <div className="flex flex-col gap-3 sm:flex-row">
-            <Button
-              variant="secondary"
-              icon={RefreshCw}
-              iconPosition="left"
-              disabled={isLoading || isTransitioning}
-              onClick={() => void refreshCurrentUser()}
-              className="flex-1"
-            >
-              Verify Session
-            </Button>
-            <Button
-              variant="primary"
-              icon={LogOut}
-              iconPosition="left"
-              disabled={isLoading || isTransitioning}
-              onClick={logout}
-              className="flex-1"
-            >
-              Logout
-            </Button>
+          <div className="space-y-3">
+            {user.role === 'DONOR' && (
+              <Button
+                variant="primary"
+                icon={ArrowRight}
+                disabled={isLoading || isTransitioning}
+                onClick={() => navigate('/donor')}
+                className="w-full"
+              >
+                Open Donor Dashboard
+              </Button>
+            )}
+
+            <div className="flex flex-col gap-3 sm:flex-row">
+              <Button
+                variant="secondary"
+                icon={RefreshCw}
+                iconPosition="left"
+                disabled={isLoading || isTransitioning}
+                onClick={() => void refreshCurrentUser()}
+                className="flex-1"
+              >
+                Verify Session
+              </Button>
+              <Button
+                variant={user.role === 'DONOR' ? 'secondary' : 'primary'}
+                icon={LogOut}
+                iconPosition="left"
+                disabled={isLoading || isTransitioning}
+                onClick={logout}
+                className="flex-1"
+              >
+                Logout
+              </Button>
+            </div>
           </div>
         </div>
       ) : (

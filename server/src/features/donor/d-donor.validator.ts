@@ -1,0 +1,182 @@
+import { Types } from 'mongoose';
+import { z } from 'zod';
+import { INDIAN_PHONE_REGEX } from '../../validators/auth.validator';
+import { CONTRIBUTION_TYPES, DELIVERY_METHODS } from './d-donation.model';
+import { OCCASION_CATEGORIES } from './d-occasion.model';
+
+const objectIdSchema = z
+  .string()
+  .trim()
+  .refine((val) => Types.ObjectId.isValid(val), 'Invalid identifier format');
+
+const ACCEPTED_DOCUMENT_MIMES = new Set([
+  'application/pdf',
+  'image/jpeg',
+  'image/jpg',
+  'image/png',
+]);
+
+export const donorOnboardingSchema = z.object({
+  name: z
+    .string({ required_error: 'Name is required' })
+    .trim()
+    .min(2, 'Name must be at least 2 characters')
+    .max(100, 'Name cannot exceed 100 characters'),
+  dob: z
+    .string({ required_error: 'Date of birth is required' })
+    .trim()
+    .refine((val) => {
+      const date = new Date(`${val}T00:00:00`);
+      if (Number.isNaN(date.getTime())) return false;
+      const today = new Date();
+      if (date > today) return false;
+      const cutoff = new Date(
+        today.getFullYear() - 18,
+        today.getMonth(),
+        today.getDate()
+      );
+      return date <= cutoff;
+    }, 'Donor must be at least 18 years old'),
+  phone: z
+    .string({ required_error: 'Phone number is required' })
+    .trim()
+    .regex(INDIAN_PHONE_REGEX, 'Please provide a valid Indian mobile number'),
+  aadhaarNumber: z
+    .string({ required_error: 'Aadhaar number is required' })
+    .transform((val) => val.replace(/\D/g, ''))
+    .refine((val) => /^\d{12}$/.test(val), 'Aadhaar number must be 12 digits'),
+  documentFileName: z
+    .string({ required_error: 'ID document file name is required' })
+    .trim()
+    .min(1, 'ID document file name is required')
+    .max(255, 'File name is too long'),
+  documentMimeType: z
+    .string({ required_error: 'Document MIME type is required' })
+    .trim()
+    .toLowerCase()
+    .refine(
+      (val) => ACCEPTED_DOCUMENT_MIMES.has(val),
+      'Document must be a PDF, JPG, JPEG, or PNG file'
+    ),
+  documentSizeBytes: z
+    .number({ required_error: 'Document size is required' })
+    .int()
+    .min(1, 'Document cannot be empty')
+    .max(5 * 1024 * 1024, 'Document size cannot exceed 5 MB'),
+  address: z
+    .string({ required_error: 'Residential address is required' })
+    .trim()
+    .min(10, 'Address must be at least 10 characters')
+    .max(500, 'Address cannot exceed 500 characters'),
+});
+
+export const createDonationSchema = z
+  .object({
+    needId: objectIdSchema,
+    quantity: z
+      .number({ required_error: 'Quantity is required' })
+      .int('Quantity must be a whole number')
+      .min(1, 'Quantity must be at least 1'),
+    contributionType: z.enum(CONTRIBUTION_TYPES),
+    communityId: objectIdSchema.optional(),
+    note: z.string().trim().max(300).optional(),
+  })
+  .refine(
+    (data) =>
+      data.contributionType !== 'COMMUNITY' || Boolean(data.communityId),
+    {
+      message: 'Community selection is required for community donations',
+      path: ['communityId'],
+    }
+  );
+
+export const scheduleDeliverySchema = z.object({
+  method: z.enum(DELIVERY_METHODS),
+  scheduledDate: z
+    .string({ required_error: 'Scheduled date is required' })
+    .trim()
+    .min(1, 'Scheduled date is required'),
+  scheduledTimeSlot: z
+    .string({ required_error: 'Time slot is required' })
+    .trim()
+    .min(1, 'Time slot is required'),
+});
+
+export const createCommunitySchema = z.object({
+  name: z
+    .string({ required_error: 'Community name is required' })
+    .trim()
+    .min(2, 'Community name must be at least 2 characters')
+    .max(120, 'Community name cannot exceed 120 characters'),
+  area: z
+    .string({ required_error: 'Area is required' })
+    .trim()
+    .min(2, 'Area is required'),
+  city: z
+    .string({ required_error: 'City is required' })
+    .trim()
+    .min(2, 'City is required'),
+  description: z
+    .string({ required_error: 'Description is required' })
+    .trim()
+    .min(10, 'Description must be at least 10 characters')
+    .max(600, 'Description cannot exceed 600 characters'),
+});
+
+export const updateMembershipSchema = z.object({
+  status: z.enum(['ACTIVE', 'REJECTED', 'REMOVED']),
+  role: z.enum(['ADMIN', 'MEMBER']).optional(),
+});
+
+export const createDriveSchema = z.object({
+  title: z.string().trim().min(2, 'Drive title is required').max(140),
+  communityId: objectIdSchema,
+  description: z.string().trim().min(5, 'Description is required').max(600),
+  collectionPeriod: z.string().trim().min(2, 'Collection period is required'),
+  collectionLocation: z
+    .string()
+    .trim()
+    .min(2, 'Collection location is required'),
+  itemCategories: z
+    .array(z.string().trim().min(1))
+    .min(1, 'Select at least one item category'),
+  additionalNotes: z.string().trim().max(300).optional(),
+  targetInstitutionId: objectIdSchema,
+  targetItems: z.number().int().min(1).max(100000),
+});
+
+export const driveInventorySchema = z.object({
+  addedItems: z.number().int().min(1).max(10000),
+});
+
+export const drivePickupSchema = z.object({
+  scheduledDate: z.string().trim().min(1, 'Pickup date is required'),
+  timeWindow: z.string().trim().min(1, 'Pickup time window is required'),
+});
+
+export const createOccasionSchema = z.object({
+  occasionCategory: z.enum(OCCASION_CATEGORIES),
+  title: z.string().trim().min(2, 'Occasion title is required').max(140),
+  occasionDate: z.string().trim().min(1, 'Occasion date is required'),
+  description: z.string().trim().max(800).default(''),
+  contributionTypes: z.array(z.string().trim().min(1)).default([]),
+  proposedActivities: z.array(z.string().trim().min(1)).default([]),
+  itinerary: z
+    .array(
+      z.object({
+        id: z.string().trim().min(1),
+        time: z.string().trim().min(1),
+        activity: z.string().trim().min(1),
+      })
+    )
+    .default([]),
+  institutionId: objectIdSchema,
+});
+
+export type DonorOnboardingInput = z.infer<typeof donorOnboardingSchema>;
+export type CreateDonationInput = z.infer<typeof createDonationSchema>;
+export type ScheduleDeliveryInput = z.infer<typeof scheduleDeliverySchema>;
+export type CreateCommunityInput = z.infer<typeof createCommunitySchema>;
+export type UpdateMembershipInput = z.infer<typeof updateMembershipSchema>;
+export type CreateDriveInput = z.infer<typeof createDriveSchema>;
+export type CreateOccasionInput = z.infer<typeof createOccasionSchema>;

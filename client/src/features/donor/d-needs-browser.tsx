@@ -1,0 +1,475 @@
+import { useMemo, useState } from 'react';
+import {
+  ArrowRight,
+  Building2,
+  Flame,
+  MapPin,
+  PackageOpen,
+  Search,
+  Sparkles,
+} from 'lucide-react';
+import type {
+  DonorCommunityPreview,
+  DonorNeedPreview,
+  NeedUrgency,
+  SubmitDonationDraft,
+} from './d-donor.types';
+import { NeedDetailPanel } from './d-need-detail-panel';
+import { DemoPreviewBadge, UrgencyBadge } from './d-status-badge';
+
+type InstitutionScopeFilter =
+  | 'ALL'
+  | 'ORPHANAGE'
+  | 'OLD_AGE_HOME'
+  | 'OCCASION';
+
+export interface NeedsBrowserProps {
+  needs: DonorNeedPreview[];
+  isDemoData: boolean;
+  donorName: string;
+  activeCommunities: DonorCommunityPreview[];
+  selectedNeed: DonorNeedPreview | null;
+  initialCommunityId?: string;
+  onSelectNeed: (need: DonorNeedPreview | null) => void;
+  onSubmitDonation: (draft: SubmitDonationDraft) => void;
+}
+
+const URGENCY_ORDER: Record<NeedUrgency, number> = {
+  CRITICAL: 0,
+  HIGH: 1,
+  MEDIUM: 2,
+  LOW: 3,
+};
+
+export function NeedsBrowser({
+  needs,
+  isDemoData,
+  donorName,
+  activeCommunities,
+  selectedNeed,
+  initialCommunityId,
+  onSelectNeed,
+  onSubmitDonation,
+}: NeedsBrowserProps) {
+  const [searchTerm, setSearchTerm] = useState('');
+  const [institutionScope, setInstitutionScope] =
+    useState<InstitutionScopeFilter>('ALL');
+  const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
+  const [selectedUrgency, setSelectedUrgency] = useState<'ALL' | NeedUrgency>(
+    'ALL'
+  );
+
+  const categories = useMemo(() => {
+    const unique = Array.from(new Set(needs.map((item) => item.category)));
+    return ['ALL', ...unique];
+  }, [needs]);
+
+  const filteredNeeds = useMemo(() => {
+    const query = searchTerm.trim().toLowerCase();
+    return needs
+      .filter((need) => {
+        if (
+          institutionScope === 'ORPHANAGE' &&
+          need.institutionType !== 'ORPHANAGE'
+        ) {
+          return false;
+        }
+        if (
+          institutionScope === 'OLD_AGE_HOME' &&
+          need.institutionType !== 'OLD_AGE_HOME'
+        ) {
+          return false;
+        }
+        if (institutionScope === 'OCCASION' && !need.occasionTag) {
+          return false;
+        }
+        if (selectedCategory !== 'ALL' && need.category !== selectedCategory) {
+          return false;
+        }
+        if (selectedUrgency !== 'ALL' && need.urgency !== selectedUrgency) {
+          return false;
+        }
+        if (!query) return true;
+        return (
+          need.title.toLowerCase().includes(query) ||
+          need.institutionName.toLowerCase().includes(query) ||
+          need.city.toLowerCase().includes(query) ||
+          need.area.toLowerCase().includes(query) ||
+          need.category.toLowerCase().includes(query)
+        );
+      })
+      .sort((a, b) => URGENCY_ORDER[a.urgency] - URGENCY_ORDER[b.urgency]);
+  }, [needs, searchTerm, institutionScope, selectedCategory, selectedUrgency]);
+
+  const spotlightNeed =
+    filteredNeeds.find((n) => n.remainingQuantity > 0) ?? filteredNeeds[0] ?? null;
+
+  const desktopInspectorNeed = selectedNeed ?? spotlightNeed;
+
+  // Mobile (< lg) focused detail view when user explicitly taps a card
+  if (selectedNeed) {
+    return (
+      <section aria-label="Explore institutional needs" className="space-y-6">
+        <div className="lg:hidden">
+          <NeedDetailPanel
+            need={selectedNeed}
+            donorName={donorName}
+            activeCommunities={activeCommunities}
+            initialCommunityId={initialCommunityId}
+            onBack={() => onSelectNeed(null)}
+            onSubmitDonation={onSubmitDonation}
+          />
+        </div>
+
+        <div className="hidden lg:block">
+          <ExploreWorkspaceContent
+            searchTerm={searchTerm}
+            onSearchChange={setSearchTerm}
+            institutionScope={institutionScope}
+            onScopeChange={setInstitutionScope}
+            categories={categories}
+            selectedCategory={selectedCategory}
+            onCategoryChange={setSelectedCategory}
+            selectedUrgency={selectedUrgency}
+            onUrgencyChange={setSelectedUrgency}
+            filteredNeeds={filteredNeeds}
+            spotlightNeed={spotlightNeed}
+            activeNeed={desktopInspectorNeed}
+            isDemoData={isDemoData}
+            donorName={donorName}
+            activeCommunities={activeCommunities}
+            initialCommunityId={initialCommunityId}
+            onSelectNeed={onSelectNeed}
+            onSubmitDonation={onSubmitDonation}
+          />
+        </div>
+      </section>
+    );
+  }
+
+  return (
+    <section aria-label="Explore institutional needs" className="space-y-6">
+      <ExploreWorkspaceContent
+        searchTerm={searchTerm}
+        onSearchChange={setSearchTerm}
+        institutionScope={institutionScope}
+        onScopeChange={setInstitutionScope}
+        categories={categories}
+        selectedCategory={selectedCategory}
+        onCategoryChange={setSelectedCategory}
+        selectedUrgency={selectedUrgency}
+        onUrgencyChange={setSelectedUrgency}
+        filteredNeeds={filteredNeeds}
+        spotlightNeed={spotlightNeed}
+        activeNeed={desktopInspectorNeed}
+        isDemoData={isDemoData}
+        donorName={donorName}
+        activeCommunities={activeCommunities}
+        initialCommunityId={initialCommunityId}
+        onSelectNeed={onSelectNeed}
+        onSubmitDonation={onSubmitDonation}
+      />
+    </section>
+  );
+}
+
+interface ExploreWorkspaceContentProps {
+  searchTerm: string;
+  onSearchChange: (val: string) => void;
+  institutionScope: InstitutionScopeFilter;
+  onScopeChange: (scope: InstitutionScopeFilter) => void;
+  categories: string[];
+  selectedCategory: string;
+  onCategoryChange: (cat: string) => void;
+  selectedUrgency: 'ALL' | NeedUrgency;
+  onUrgencyChange: (urg: 'ALL' | NeedUrgency) => void;
+  filteredNeeds: DonorNeedPreview[];
+  spotlightNeed: DonorNeedPreview | null;
+  activeNeed: DonorNeedPreview | null;
+  isDemoData: boolean;
+  donorName: string;
+  activeCommunities: DonorCommunityPreview[];
+  initialCommunityId?: string;
+  onSelectNeed: (need: DonorNeedPreview | null) => void;
+  onSubmitDonation: (draft: SubmitDonationDraft) => void;
+}
+
+function ExploreWorkspaceContent({
+  searchTerm,
+  onSearchChange,
+  institutionScope,
+  onScopeChange,
+  categories,
+  selectedCategory,
+  onCategoryChange,
+  selectedUrgency,
+  onUrgencyChange,
+  filteredNeeds,
+  spotlightNeed,
+  activeNeed,
+  isDemoData,
+  donorName,
+  activeCommunities,
+  initialCommunityId,
+  onSelectNeed,
+  onSubmitDonation,
+}: ExploreWorkspaceContentProps) {
+  return (
+    <div className="space-y-6">
+      {/* Search & Multi-Chip Filter Studio */}
+      <div className="rounded-[26px] border border-[#EBD4C6] bg-[#FCF4EE] p-5 shadow-[0_2px_12px_rgba(80,40,20,0.06)] sm:p-7">
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="text-xs font-bold uppercase tracking-widest text-[#B85F38]">
+                Explore Verified Needs
+              </p>
+              {isDemoData && <DemoPreviewBadge />}
+            </div>
+            <h2 className="mt-1.5 font-display text-2xl text-[#2B1A12] sm:text-3xl">
+              Find where a little from you helps most
+            </h2>
+          </div>
+
+          <div className="relative w-full lg:max-w-sm">
+            <label htmlFor="explore-search-input" className="sr-only">
+              Search needs, institutions, or neighbourhoods
+            </label>
+            <Search
+              className="pointer-events-none absolute top-1/2 left-4 h-4 w-4 -translate-y-1/2 text-[#8A6A5C]"
+              aria-hidden="true"
+            />
+            <input
+              id="explore-search-input"
+              type="search"
+              value={searchTerm}
+              onChange={(e) => onSearchChange(e.target.value)}
+              placeholder="Search items, homes, or area..."
+              className="h-11 w-full rounded-full border border-[#EBD4C6] bg-[#F6E8DF]/75 pr-4 pl-11 text-sm text-[#2B1A12] placeholder:text-[#8A6A5C]/80 focus-visible:border-[#B85F38] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B85F38]"
+            />
+          </div>
+        </div>
+
+        <div className="mt-5 flex flex-wrap items-center gap-2">
+          {(
+            [
+              { key: 'ALL', label: 'All Institutions' },
+              { key: 'ORPHANAGE', label: 'Orphanages' },
+              { key: 'OLD_AGE_HOME', label: 'Old-Age Homes' },
+              { key: 'OCCASION', label: 'Celebrate with Purpose' },
+            ] as const
+          ).map((scope) => {
+            const active = institutionScope === scope.key;
+            return (
+              <button
+                key={scope.key}
+                type="button"
+                onClick={() => onScopeChange(scope.key)}
+                className={`cursor-pointer rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                  active
+                    ? 'border-[#3A2016] bg-[#3A2016] text-[#FCF4EE]'
+                    : 'border-[#EBD4C6] bg-[#F6E8DF] text-[#3A2016] hover:border-[#B85F38]'
+                }`}
+              >
+                {scope.label}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-[#EBD4C6]/80 pt-3">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {categories.map((cat) => (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => onCategoryChange(cat)}
+                className={`cursor-pointer rounded-full px-3 py-1 text-[11px] font-semibold transition-colors ${
+                  selectedCategory === cat
+                    ? 'bg-[#B85F38] text-[#FCF4EE]'
+                    : 'bg-[#F6E8DF] text-[#8A6A5C] hover:text-[#3A2016]'
+                }`}
+              >
+                {cat === 'ALL' ? 'All Categories' : cat}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(['ALL', 'CRITICAL', 'HIGH', 'MEDIUM'] as const).map((urg) => (
+              <button
+                key={urg}
+                type="button"
+                onClick={() => onUrgencyChange(urg)}
+                className={`cursor-pointer rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                  selectedUrgency === urg
+                    ? 'border-[#3A2016] bg-[#E9B68F]/70 text-[#3A2016]'
+                    : 'border-[#EBD4C6] bg-[#FCF4EE] text-[#8A6A5C] hover:text-[#3A2016]'
+                }`}
+              >
+                {urg === 'ALL' ? 'Any Urgency' : urg}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* Priority Spotlight Card */}
+      {spotlightNeed && (
+        <div className="rounded-[26px] border border-[#3A2016] bg-[#3A2016] p-6 text-[#FCF4EE] shadow-[0_14px_30px_rgba(58,32,22,0.18)] sm:p-7">
+          <div className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-[#B85F38] px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-[#FCF4EE]">
+                  <Flame className="h-3.5 w-3.5" aria-hidden="true" />
+                  Priority Spotlight · {spotlightNeed.urgency}
+                </span>
+                <span className="rounded-full border border-[#E9B68F]/40 px-3 py-1 text-[11px] font-medium text-[#E9B68F]">
+                  {spotlightNeed.distanceKm} km away · {spotlightNeed.area}
+                </span>
+              </div>
+              <h3 className="font-display text-2xl text-[#FCF4EE] sm:text-3xl">
+                {spotlightNeed.title}
+              </h3>
+              <p className="max-w-2xl text-sm text-[#F2D9C9]/90">
+                {spotlightNeed.institutionName} still needs{' '}
+                <strong className="text-[#E9B68F]">
+                  {spotlightNeed.remainingQuantity} {spotlightNeed.unit}
+                </strong>{' '}
+                of {spotlightNeed.requiredQuantity} {spotlightNeed.unit}.{' '}
+                {spotlightNeed.description}
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => onSelectNeed(spotlightNeed)}
+              className="inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 rounded-full bg-[#E9B68F] px-6 py-3 text-sm font-bold text-[#3A2016] transition-colors hover:bg-[#FCF4EE]"
+            >
+              <span>Pledge Now</span>
+              <ArrowRight className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Master-Detail Split Layout */}
+      {filteredNeeds.length === 0 ? (
+        <div className="rounded-[24px] border border-[#EBD4C6] bg-[#FCF4EE] p-10 text-center">
+          <PackageOpen
+            className="mx-auto h-9 w-9 text-[#B85F38]"
+            aria-hidden="true"
+          />
+          <h3 className="mt-3 font-display text-xl text-[#2B1A12]">
+            No matching needs found
+          </h3>
+          <p className="mt-1.5 text-sm text-[#8A6A5C]">
+            Try resetting a category, urgency, or institution filter above.
+          </p>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
+          <div className="space-y-4 lg:col-span-7">
+            {filteredNeeds.map((need) => {
+              const isSelected = activeNeed?.id === need.id;
+              const fulfilled = Math.max(
+                0,
+                need.requiredQuantity - need.remainingQuantity
+              );
+              const progressPct =
+                need.requiredQuantity > 0
+                  ? Math.min(
+                      100,
+                      Math.round((fulfilled / need.requiredQuantity) * 100)
+                    )
+                  : 0;
+
+              return (
+                <button
+                  key={need.id}
+                  type="button"
+                  onClick={() => onSelectNeed(need)}
+                  className={`hridaya-card-interactive w-full cursor-pointer rounded-[22px] border bg-[#FCF4EE] p-5 text-left transition-all sm:p-6 ${
+                    isSelected
+                      ? 'border-[#B85F38] shadow-[0_8px_24px_rgba(184,95,56,0.16)] ring-2 ring-[#B85F38]/20'
+                      : 'border-[#EBD4C6] shadow-[0_2px_10px_rgba(80,40,20,0.06)] hover:border-[#B85F38]'
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="rounded-full bg-[#F2D9C9] px-3 py-1 text-[11px] font-semibold text-[#3A2016]">
+                      {need.category}
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      {need.occasionTag && (
+                        <span className="inline-flex items-center gap-1 rounded-full border border-[#B85F38]/35 bg-[#F6E8DF] px-2.5 py-0.5 text-[11px] font-semibold text-[#B85F38]">
+                          <Sparkles className="h-3 w-3" aria-hidden="true" />
+                          Occasion
+                        </span>
+                      )}
+                      <UrgencyBadge urgency={need.urgency} />
+                    </div>
+                  </div>
+
+                  <h3 className="mt-3 font-display text-xl text-[#2B1A12]">
+                    {need.title}
+                  </h3>
+
+                  <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-medium text-[#8A6A5C]">
+                    <span className="inline-flex items-center gap-1.5 text-[#3A2016]">
+                      <Building2
+                        className="h-3.5 w-3.5 text-[#B85F38]"
+                        aria-hidden="true"
+                      />
+                      {need.institutionName}
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                      <MapPin
+                        className="h-3.5 w-3.5 text-[#B85F38]"
+                        aria-hidden="true"
+                      />
+                      {need.area} · {need.distanceKm} km
+                    </span>
+                  </div>
+
+                  <p className="mt-2.5 text-xs leading-relaxed text-[#8A6A5C] sm:text-sm">
+                    {need.description}
+                  </p>
+
+                  <div className="mt-4 space-y-2 border-t border-[#EBD4C6] pt-3.5">
+                    <div className="flex items-baseline justify-between text-xs">
+                      <span className="font-bold text-[#B85F38]">
+                        {need.remainingQuantity} {need.unit} still needed
+                      </span>
+                      <span className="text-[#8A6A5C]">
+                        {fulfilled} / {need.requiredQuantity} {need.unit} ({progressPct}%)
+                      </span>
+                    </div>
+                    <div className="h-2 w-full overflow-hidden rounded-full bg-[#F2D9C9]">
+                      <div
+                        className="h-full rounded-full bg-[#B85F38] transition-all duration-300"
+                        style={{ width: `${progressPct}%` }}
+                      />
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+
+          {activeNeed && (
+            <div className="hidden lg:sticky lg:top-24 lg:col-span-5 lg:block">
+              <NeedDetailPanel
+                need={activeNeed}
+                donorName={donorName}
+                activeCommunities={activeCommunities}
+                initialCommunityId={initialCommunityId}
+                embedded
+                onSubmitDonation={onSubmitDonation}
+              />
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

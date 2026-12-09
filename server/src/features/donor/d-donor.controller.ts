@@ -1,0 +1,304 @@
+import { Request, Response } from 'express';
+import { AppError } from '../../middleware/error.middleware';
+import { asyncHandler } from '../../utils/asyncHandler';
+import {
+  addDriveInventory,
+  completeDrive,
+  confirmDonationReceipt,
+  createCommunity,
+  createCommunityDrive,
+  createDonation,
+  createSpecialOccasionRequest,
+  getCommunityDetails,
+  getDonorWorkspaceData,
+  getOnboardingState,
+  listCommunities,
+  listDonorNeeds,
+  listMyDonations,
+  listMyOccasionRequests,
+  requestToJoinCommunity,
+  saveOnboardingProfile,
+  scheduleDonationDelivery,
+  scheduleDrivePickup,
+  skipOnboardingForDonor,
+  updateCommunityMemberStatus,
+} from './d-donor.service';
+import {
+  createCommunitySchema,
+  createDonationSchema,
+  createDriveSchema,
+  createOccasionSchema,
+  donorOnboardingSchema,
+  driveInventorySchema,
+  drivePickupSchema,
+  scheduleDeliverySchema,
+  updateMembershipSchema,
+} from './d-donor.validator';
+
+function requireDonorId(req: Request): string {
+  if (!req.user?.id) {
+    throw new AppError('Authentication required', 401);
+  }
+  return req.user.id;
+}
+
+export const getWorkspace = asyncHandler(
+  async (req: Request, res: Response): Promise<void> => {
+    const data = await getDonorWorkspaceData(requireDonorId(req));
+    res.status(200).json({
+      success: true,
+      message: 'Donor workspace loaded successfully',
+      data,
+    });
+  }
+);
+
+export const getOnboarding = asyncHandler(
+  async (req: Request, res: Response): Promise<void> => {
+    const onboarding = await getOnboardingState(requireDonorId(req));
+    res.status(200).json({
+      success: true,
+      message: 'Onboarding status fetched successfully',
+      data: onboarding,
+    });
+  }
+);
+
+export const upsertOnboarding = asyncHandler(
+  async (req: Request, res: Response): Promise<void> => {
+    const input = donorOnboardingSchema.parse(req.body);
+    const onboarding = await saveOnboardingProfile(requireDonorId(req), input);
+    res.status(200).json({
+      success: true,
+      message: 'Donor onboarding saved successfully',
+      data: onboarding,
+    });
+  }
+);
+
+export const skipOnboarding = asyncHandler(
+  async (req: Request, res: Response): Promise<void> => {
+    const onboarding = await skipOnboardingForDonor(requireDonorId(req));
+    res.status(200).json({
+      success: true,
+      message: 'Donor onboarding skipped for now',
+      data: onboarding,
+    });
+  }
+);
+
+export const getNeeds = asyncHandler(
+  async (_req: Request, res: Response): Promise<void> => {
+    const needs = await listDonorNeeds();
+    res.status(200).json({
+      success: true,
+      message: 'Needs fetched successfully',
+      data: { needs },
+    });
+  }
+);
+
+export const submitDonation = asyncHandler(
+  async (req: Request, res: Response): Promise<void> => {
+    const input = createDonationSchema.parse(req.body);
+    const result = await createDonation(requireDonorId(req), input);
+    res.status(201).json({
+      success: true,
+      message: 'Donation submitted successfully',
+      data: result,
+    });
+  }
+);
+
+export const getMyDonations = asyncHandler(
+  async (req: Request, res: Response): Promise<void> => {
+    const donations = await listMyDonations(requireDonorId(req));
+    res.status(200).json({
+      success: true,
+      message: 'Donations fetched successfully',
+      data: { donations },
+    });
+  }
+);
+
+export const updateDonationDelivery = asyncHandler(
+  async (req: Request, res: Response): Promise<void> => {
+    const input = scheduleDeliverySchema.parse(req.body);
+    const donation = await scheduleDonationDelivery(
+      requireDonorId(req),
+      String(req.params.id),
+      input
+    );
+    res.status(200).json({
+      success: true,
+      message: 'Delivery schedule updated successfully',
+      data: { donation },
+    });
+  }
+);
+
+export const confirmReceipt = asyncHandler(
+  async (req: Request, res: Response): Promise<void> => {
+    const donation = await confirmDonationReceipt(
+      requireDonorId(req),
+      String(req.params.id)
+    );
+    res.status(200).json({
+      success: true,
+      message: 'Donation receipt confirmed',
+      data: { donation },
+    });
+  }
+);
+
+export const getCommunities = asyncHandler(
+  async (req: Request, res: Response): Promise<void> => {
+    const communities = await listCommunities(requireDonorId(req));
+    res.status(200).json({
+      success: true,
+      message: 'Communities fetched successfully',
+      data: { communities },
+    });
+  }
+);
+
+export const getCommunityById = asyncHandler(
+  async (req: Request, res: Response): Promise<void> => {
+    const result = await getCommunityDetails(
+      requireDonorId(req),
+      String(req.params.id)
+    );
+    res.status(200).json({
+      success: true,
+      message: 'Community details fetched successfully',
+      data: result,
+    });
+  }
+);
+
+export const postCommunity = asyncHandler(
+  async (req: Request, res: Response): Promise<void> => {
+    const input = createCommunitySchema.parse(req.body);
+    const community = await createCommunity(requireDonorId(req), input);
+    res.status(201).json({
+      success: true,
+      message: 'Community created successfully',
+      data: { community },
+    });
+  }
+);
+
+export const joinCommunity = asyncHandler(
+  async (req: Request, res: Response): Promise<void> => {
+    const community = await requestToJoinCommunity(
+      requireDonorId(req),
+      String(req.params.id)
+    );
+    res.status(200).json({
+      success: true,
+      message: 'Join request submitted successfully',
+      data: { community },
+    });
+  }
+);
+
+export const patchCommunityMember = asyncHandler(
+  async (req: Request, res: Response): Promise<void> => {
+    const input = updateMembershipSchema.parse(req.body);
+    const community = await updateCommunityMemberStatus(
+      requireDonorId(req),
+      String(req.params.id),
+      String(req.params.memberId),
+      input
+    );
+    res.status(200).json({
+      success: true,
+      message: 'Community membership updated successfully',
+      data: { community },
+    });
+  }
+);
+
+export const postDrive = asyncHandler(
+  async (req: Request, res: Response): Promise<void> => {
+    const input = createDriveSchema.parse(req.body);
+    const drive = await createCommunityDrive(requireDonorId(req), input);
+    res.status(201).json({
+      success: true,
+      message: 'Community drive created successfully',
+      data: { drive },
+    });
+  }
+);
+
+export const patchDriveInventory = asyncHandler(
+  async (req: Request, res: Response): Promise<void> => {
+    const input = driveInventorySchema.parse(req.body);
+    const drive = await addDriveInventory(
+      requireDonorId(req),
+      String(req.params.id),
+      input.addedItems
+    );
+    res.status(200).json({
+      success: true,
+      message: 'Drive inventory updated successfully',
+      data: { drive },
+    });
+  }
+);
+
+export const patchDrivePickup = asyncHandler(
+  async (req: Request, res: Response): Promise<void> => {
+    const input = drivePickupSchema.parse(req.body);
+    const drive = await scheduleDrivePickup(
+      requireDonorId(req),
+      String(req.params.id),
+      `${input.scheduledDate} · ${input.timeWindow}`
+    );
+    res.status(200).json({
+      success: true,
+      message: 'Drive pickup scheduled successfully',
+      data: { drive },
+    });
+  }
+);
+
+export const patchDriveComplete = asyncHandler(
+  async (req: Request, res: Response): Promise<void> => {
+    const drive = await completeDrive(
+      requireDonorId(req),
+      String(req.params.id)
+    );
+    res.status(200).json({
+      success: true,
+      message: 'Drive marked as completed',
+      data: { drive },
+    });
+  }
+);
+
+export const postOccasionRequest = asyncHandler(
+  async (req: Request, res: Response): Promise<void> => {
+    const input = createOccasionSchema.parse(req.body);
+    const occasionRequest = await createSpecialOccasionRequest(
+      requireDonorId(req),
+      input
+    );
+    res.status(201).json({
+      success: true,
+      message: 'Special occasion request submitted successfully',
+      data: { occasionRequest },
+    });
+  }
+);
+
+export const getMyOccasions = asyncHandler(
+  async (req: Request, res: Response): Promise<void> => {
+    const occasionRequests = await listMyOccasionRequests(requireDonorId(req));
+    res.status(200).json({
+      success: true,
+      message: 'Occasion requests fetched successfully',
+      data: { occasionRequests },
+    });
+  }
+);

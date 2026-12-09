@@ -4,6 +4,7 @@ import { env } from './config/env';
 import { errorHandler, notFoundHandler } from './middleware/error.middleware';
 import authRoutes from './routes/auth.routes';
 import healthRoutes from './routes/health.routes';
+import donorRoutes from './features/donor/d-donor.routes';
 
 export function createApp(): Application {
   const app = express();
@@ -27,6 +28,7 @@ export function createApp(): Application {
 
   app.use('/api/health', healthRoutes);
   app.use('/api/auth', authRoutes);
+  app.use('/api/donor', donorRoutes);
 
   app.use(notFoundHandler);
   app.use(errorHandler);

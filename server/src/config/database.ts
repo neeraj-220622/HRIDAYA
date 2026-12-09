@@ -1,7 +1,9 @@
+import dns from 'node:dns';
 import mongoose from 'mongoose';
 import { env } from './env';
 
 export const DATABASE_NAME = 'hridaya_db';
+const FALLBACK_DNS_SERVERS = ['8.8.8.8', '1.1.1.1'];
 
 export type DatabaseStatus = 'Connected' | 'Disconnected' | 'Connecting' | 'Disconnecting';
 
@@ -25,6 +27,42 @@ export function getDatabaseStatus(): DatabaseStatus {
   }
 }
 
+function extractSrvHostname(uri: string): string | null {
+  if (!uri.startsWith('mongodb+srv://')) {
+    return null;
+  }
+
+  try {
+    return new URL(uri).hostname || null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Node.js c-ares SRV resolution can fall back to 127.0.0.1 on Windows when
+ * adapter DNS servers are not picked up, causing `querySrv ECONNREFUSED`.
+ * Only override DNS servers when the default resolver refuses SRV queries.
+ */
+async function ensureSrvDnsServers(uri: string): Promise<void> {
+  const hostname = extractSrvHostname(uri);
+  if (!hostname) {
+    return;
+  }
+
+  try {
+    await dns.promises.resolveSrv(`_mongodb._tcp.${hostname}`);
+  } catch (error) {
+    const code = error instanceof Error && 'code' in error ? error.code : undefined;
+    if (code === 'ECONNREFUSED') {
+      dns.setServers(FALLBACK_DNS_SERVERS);
+      console.warn(
+        `[Database] Node.js DNS server refused SRV lookup; using fallback DNS servers (${FALLBACK_DNS_SERVERS.join(', ')}).`
+      );
+    }
+  }
+}
+
 export async function connectDatabase(): Promise<void> {
   mongoose.set('strictQuery', true);
   let hasConnected = false;
@@ -42,6 +80,7 @@ export async function connectDatabase(): Promise<void> {
   });
 
   try {
+    await ensureSrvDnsServers(env.MONGODB_URI);
     await mongoose.connect(env.MONGODB_URI, {
       dbName: DATABASE_NAME,
       serverSelectionTimeoutMS: 5000,

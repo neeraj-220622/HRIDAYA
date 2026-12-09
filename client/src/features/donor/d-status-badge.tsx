@@ -1,0 +1,226 @@
+import { Check } from 'lucide-react';
+import type {
+  CommunityRole,
+  ContributionStepStatus,
+  DonationContributionType,
+  MembershipStatus,
+  NeedUrgency,
+  OccasionRequestStatus,
+} from './d-donor.types';
+
+const URGENCY_STYLES: Record<NeedUrgency, string> = {
+  CRITICAL: 'border-[#A8382A]/35 bg-[#A8382A]/12 text-[#A8382A]',
+  HIGH: 'border-[#B85F38]/40 bg-[#E9B68F]/45 text-[#3A2016]',
+  MEDIUM: 'border-[#EBD4C6] bg-[#F2D9C9] text-[#3A2016]',
+  LOW: 'border-[#EBD4C6] bg-[#F6E8DF] text-[#8A6A5C]',
+};
+
+const ROLE_STYLES: Record<CommunityRole, string> = {
+  CREATOR: 'border-[#3A2016] bg-[#3A2016] text-[#FCF4EE]',
+  ADMIN: 'border-[#B85F38]/45 bg-[#E9B68F]/45 text-[#3A2016]',
+  MEMBER: 'border-[#EBD4C6] bg-[#F6E8DF] text-[#8A6A5C]',
+};
+
+const MEMBERSHIP_STYLES: Record<MembershipStatus, string> = {
+  ACTIVE: 'border-[#3A2016]/25 bg-[#E9B68F]/40 text-[#3A2016]',
+  PENDING: 'border-[#B85F38]/40 bg-[#F2D9C9] text-[#B85F38]',
+  REJECTED: 'border-[#A8382A]/30 bg-[#A8382A]/10 text-[#A8382A]',
+  REMOVED: 'border-[#EBD4C6] bg-[#F6E8DF] text-[#8A6A5C]',
+};
+
+const CONTRIBUTION_STATUS_LABELS: Record<ContributionStepStatus, string> = {
+  SUBMITTED: 'Submitted',
+  ACCEPTED: 'Accepted',
+  IN_TRANSIT: 'In Progress',
+  RECEIVED: 'Completed',
+  CANCELLED: 'Cancelled',
+};
+
+const OCCASION_STATUS_STYLES: Record<OccasionRequestStatus, string> = {
+  PENDING: 'border-[#B85F38]/40 bg-[#F2D9C9] text-[#B85F38]',
+  APPROVED: 'border-[#3A2016]/25 bg-[#E9B68F]/50 text-[#3A2016]',
+  REJECTED: 'border-[#A8382A]/30 bg-[#A8382A]/10 text-[#A8382A]',
+};
+
+export function DemoPreviewBadge({
+  label = 'Interactive Preview',
+}: {
+  label?: string;
+}) {
+  return (
+    <span className="inline-flex items-center rounded-full border border-[#B85F38]/35 bg-[#F2D9C9]/80 px-2.5 py-0.5 text-[11px] font-semibold tracking-wide text-[#3A2016]">
+      {label}
+    </span>
+  );
+}
+
+export function UrgencyBadge({ urgency }: { urgency: NeedUrgency }) {
+  return (
+    <span
+      className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-bold tracking-wider uppercase ${URGENCY_STYLES[urgency]}`}
+    >
+      {urgency}
+    </span>
+  );
+}
+
+export function CommunityRoleBadge({ role }: { role: CommunityRole }) {
+  return (
+    <span
+      className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold tracking-wide ${ROLE_STYLES[role]}`}
+    >
+      {role}
+    </span>
+  );
+}
+
+export function MembershipStatusBadge({ status }: { status: MembershipStatus }) {
+  return (
+    <span
+      className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold tracking-wide ${MEMBERSHIP_STYLES[status]}`}
+    >
+      {status}
+    </span>
+  );
+}
+
+export function ContributionTypeBadge({
+  type,
+  communityName,
+}: {
+  type: DonationContributionType;
+  communityName?: string;
+}) {
+  if (type === 'COMMUNITY') {
+    return (
+      <span className="inline-flex items-center rounded-full border border-[#B85F38]/40 bg-[#E9B68F]/40 px-3 py-0.5 text-[11px] font-semibold text-[#3A2016]">
+        Community{communityName ? ` · ${communityName}` : ''}
+      </span>
+    );
+  }
+
+  return (
+    <span className="inline-flex items-center rounded-full border border-[#EBD4C6] bg-[#F6E8DF] px-3 py-0.5 text-[11px] font-semibold text-[#8A6A5C]">
+      Individual
+    </span>
+  );
+}
+
+export function ContributionStatusBadge({
+  status,
+}: {
+  status: ContributionStepStatus;
+}) {
+  const style =
+    status === 'RECEIVED'
+      ? 'border-[#3A2016]/30 bg-[#E9B68F]/50 text-[#3A2016]'
+      : status === 'CANCELLED'
+        ? 'border-[#A8382A]/30 bg-[#A8382A]/10 text-[#A8382A]'
+        : 'border-[#B85F38]/35 bg-[#F2D9C9] text-[#3A2016]';
+
+  return (
+    <span
+      className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${style}`}
+    >
+      {CONTRIBUTION_STATUS_LABELS[status]}
+    </span>
+  );
+}
+
+export function OccasionStatusBadge({
+  status,
+}: {
+  status: OccasionRequestStatus;
+}) {
+  const label =
+    status === 'PENDING'
+      ? 'Pending'
+      : status === 'APPROVED'
+        ? 'Approved'
+        : 'Rejected';
+  return (
+    <span
+      className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${OCCASION_STATUS_STYLES[status]}`}
+    >
+      {label}
+    </span>
+  );
+}
+
+const STEPPER_STAGES: ReadonlyArray<{
+  key: ContributionStepStatus;
+  label: string;
+}> = [
+  { key: 'SUBMITTED', label: 'Submitted' },
+  { key: 'ACCEPTED', label: 'Accepted' },
+  { key: 'IN_TRANSIT', label: 'In Transit' },
+  { key: 'RECEIVED', label: 'Received' },
+];
+
+export function ContributionProgressStepper({
+  status,
+}: {
+  status: ContributionStepStatus;
+}) {
+  if (status === 'CANCELLED') {
+    return (
+      <div className="rounded-2xl border border-[#A8382A]/30 bg-[#A8382A]/10 px-4 py-3 text-xs font-semibold text-[#A8382A]">
+        This contribution was cancelled.
+      </div>
+    );
+  }
+
+  const activeIndex = STEPPER_STAGES.findIndex((s) => s.key === status);
+
+  return (
+    <div className="grid grid-cols-4 gap-2">
+      {STEPPER_STAGES.map((stage, index) => {
+        const completed = index <= activeIndex;
+        return (
+          <div key={stage.key} className="flex flex-col items-center text-center">
+            <div className="flex w-full items-center">
+              <div
+                className={`h-0.5 flex-1 ${
+                  index === 0
+                    ? 'bg-transparent'
+                    : index <= activeIndex
+                      ? 'bg-[#B85F38]'
+                      : 'bg-[#EBD4C6]'
+                }`}
+              />
+              <span
+                className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full border text-xs font-bold ${
+                  completed
+                    ? 'border-[#3A2016] bg-[#3A2016] text-[#FCF4EE]'
+                    : 'border-[#EBD4C6] bg-[#FCF4EE] text-[#8A6A5C]'
+                }`}
+              >
+                {completed ? (
+                  <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                ) : (
+                  index + 1
+                )}
+              </span>
+              <div
+                className={`h-0.5 flex-1 ${
+                  index === STEPPER_STAGES.length - 1
+                    ? 'bg-transparent'
+                    : index < activeIndex
+                      ? 'bg-[#B85F38]'
+                      : 'bg-[#EBD4C6]'
+                }`}
+              />
+            </div>
+            <span
+              className={`mt-1.5 text-[11px] font-semibold ${
+                completed ? 'text-[#2B1A12]' : 'text-[#8A6A5C]'
+              }`}
+            >
+              {stage.label}
+            </span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
