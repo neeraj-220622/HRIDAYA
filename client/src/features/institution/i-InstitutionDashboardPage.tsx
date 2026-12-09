@@ -1,7 +1,6 @@
 import {
   ArrowRight,
   BadgeCheck,
-  CheckCircle2,
   ClipboardList,
   Clock,
   Eye,
@@ -69,12 +68,12 @@ export function InstitutionDashboardHomeContent({
   onPreviewBlockedAction,
   onPreviewNavigateSection,
 }: InstitutionDashboardHomeContentProps) {
-  const { institution, stats, recentRequests, recentContributions } = dashboard;
+  const { institution, recentRequests, recentContributions } = dashboard;
   const greeting = getTimeBasedGreeting();
 
   return (
-    <div className="space-y-8">
-      {/* HERO / WELCOME CARD + 3 COMPACT STATISTICS */}
+    <div className="space-y-6">
+      {/* HERO / WELCOME CARD */}
       <section
         aria-label="Institution overview"
         className="relative overflow-hidden rounded-[28px] border border-[#EBD4C6] bg-[#FCF4EE] p-6 shadow-[0_6px_28px_rgba(58,32,22,0.07)] sm:p-8 lg:p-10"
@@ -88,7 +87,7 @@ export function InstitutionDashboardHomeContent({
           className="pointer-events-none absolute right-24 -bottom-16 h-36 w-36 rounded-full bg-[#F2D9C9]/45"
         />
 
-        <div className="relative space-y-6">
+        <div className="relative space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-[#B85F38]">
               YOUR INSTITUTION · A LITTLE FROM YOU
@@ -107,7 +106,7 @@ export function InstitutionDashboardHomeContent({
             </span>
           </div>
 
-          <div className="max-w-3xl space-y-2.5">
+          <div className="max-w-3xl space-y-3">
             <h1 className="font-display text-3xl leading-[1.15] text-[#2B1A12] sm:text-4xl lg:text-[2.75rem]">
               {greeting}, {institution.name}!
             </h1>
@@ -115,72 +114,6 @@ export function InstitutionDashboardHomeContent({
               Manage your institution&apos;s needs, welcome contributions and make every
               act of kindness count.
             </p>
-          </div>
-
-          {/* Three Compact Statistics inside Hero */}
-          <div className="grid gap-3 border-t border-[#EBD4C6]/90 pt-5 sm:grid-cols-3 sm:gap-4">
-            <div className="flex items-center justify-between gap-3 rounded-2xl border border-[#EBD4C6] bg-[#F6E8DF]/65 px-4 py-3.5">
-              <div className="min-w-0">
-                <div className="flex items-center gap-1.5">
-                  <p className="truncate text-xs font-semibold text-[#8A6A5C]">
-                    Active Requests
-                  </p>
-                  {isPreviewMode && (
-                    <span className="rounded-full bg-[#B85F38]/15 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-[#B85F38]">
-                      DEMO
-                    </span>
-                  )}
-                </div>
-                <p className="mt-1 font-display text-2xl text-[#2B1A12]">
-                  {stats.activeRequests}
-                </p>
-              </div>
-              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#FCF4EE] text-[#B85F38] shadow-xs">
-                <ClipboardList className="h-4.5 w-4.5" aria-hidden="true" />
-              </span>
-            </div>
-
-            <div className="flex items-center justify-between gap-3 rounded-2xl border border-[#EBD4C6] bg-[#F6E8DF]/65 px-4 py-3.5">
-              <div className="min-w-0">
-                <div className="flex items-center gap-1.5">
-                  <p className="truncate text-xs font-semibold text-[#8A6A5C]">
-                    Incoming Contributions
-                  </p>
-                  {isPreviewMode && (
-                    <span className="rounded-full bg-[#B85F38]/15 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-[#B85F38]">
-                      DEMO
-                    </span>
-                  )}
-                </div>
-                <p className="mt-1 font-display text-2xl text-[#2B1A12]">
-                  {stats.incomingContributions}
-                </p>
-              </div>
-              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#FCF4EE] text-[#B85F38] shadow-xs">
-                <Gift className="h-4.5 w-4.5" aria-hidden="true" />
-              </span>
-            </div>
-
-            <div className="flex items-center justify-between gap-3 rounded-2xl border border-[#EBD4C6] bg-[#F6E8DF]/65 px-4 py-3.5">
-              <div className="min-w-0">
-                <div className="flex items-center gap-1.5">
-                  <p className="truncate text-xs font-semibold text-[#8A6A5C]">
-                    Fulfilled Requests
-                  </p>
-                  {isPreviewMode && (
-                    <span className="rounded-full bg-[#B85F38]/15 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-[#B85F38]">
-                      DEMO
-                    </span>
-                  )}
-                </div>
-                <p className="mt-1 font-display text-2xl text-[#2B1A12]">
-                  {stats.fulfilledRequests}
-                </p>
-              </div>
-              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#FCF4EE] text-[#3A2016] shadow-xs">
-                <CheckCircle2 className="h-4.5 w-4.5" aria-hidden="true" />
-              </span>
-            </div>
           </div>
         </div>
       </section>

@@ -82,7 +82,7 @@ export function InstitutionDashboardChrome({
   );
 
   return (
-    <div className="relative flex min-h-screen flex-col overflow-x-hidden bg-[#F6E8DF] text-[#2B1A12]">
+    <div className="relative flex min-h-screen flex-col overflow-x-clip bg-[#F6E8DF] text-[#2B1A12]">
       <div
         aria-hidden="true"
         className="pointer-events-none fixed -left-24 -top-24 h-80 w-80 rounded-[48%_52%_60%_40%] bg-[#E9B68F]/25"
@@ -92,7 +92,10 @@ export function InstitutionDashboardChrome({
         className="pointer-events-none fixed -bottom-28 -right-24 h-96 w-96 rounded-[58%_42%_46%_54%] bg-[#C26A3F]/10"
       />
 
-      <header className="sticky top-0 z-30 border-b border-[#EBD4C6] bg-[#FCF4EE]/95 backdrop-blur-sm">
+      <header
+        style={{ paddingTop: 'env(safe-area-inset-top, 0px)' }}
+        className="sticky top-0 z-40 border-b border-[rgba(58,32,22,0.10)] bg-[rgba(252,244,238,0.82)] [backdrop-filter:blur(14px)] [-webkit-backdrop-filter:blur(14px)]"
+      >
         <div className="mx-auto grid max-w-7xl grid-cols-[1fr_auto] items-center gap-3 px-4 py-3 sm:px-6 lg:grid-cols-[1fr_auto_1fr] lg:px-8">
           {/* LEFT: HRIDAYA Logo, Wordmark & Subtitle */}
           <div className="flex min-w-0 items-center justify-self-start">
