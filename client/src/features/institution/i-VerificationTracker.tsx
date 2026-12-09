@@ -1,11 +1,15 @@
+import { useEffect, useState, type KeyboardEvent } from 'react';
 import {
   AlertCircle,
   ArrowRight,
   CalendarClock,
   Check,
+  ChevronLeft,
+  ChevronRight,
   Clock,
   FileCheck2,
   MapPin,
+  RotateCcw,
   ShieldAlert,
   UserCheck,
 } from 'lucide-react';
@@ -16,12 +20,14 @@ import type {
   InstitutionApplication,
   VisitStatus,
 } from './i-institution.types';
+import './i-verification-carousel.css';
 
 type StageVisualState = 'completed' | 'current' | 'action_required' | 'upcoming';
 
 interface TrackerStage {
   id: number;
   title: string;
+  shortTitle: string;
   state: StageVisualState;
   statusLabel: string;
   dateLabel: string | null;
@@ -30,27 +36,23 @@ interface TrackerStage {
 
 const STATE_STYLES: Record<
   StageVisualState,
-  { badgeClass: string; nodeClass: string; lineClass: string }
+  { badgeClass: string; nodeClass: string }
 > = {
   completed: {
     badgeClass: 'border-[#3A2016]/20 bg-[#3A2016] text-[#FCF4EE]',
     nodeClass: 'border-[#3A2016] bg-[#3A2016] text-[#FCF4EE]',
-    lineClass: 'bg-[#B85F38]',
   },
   current: {
     badgeClass: 'border-[#B85F38]/35 bg-[#F2D9C9] text-[#B85F38]',
     nodeClass: 'border-[#B85F38] bg-[#B85F38] text-[#FCF4EE] ring-4 ring-[#F2D9C9]',
-    lineClass: 'bg-[#EBD4C6]',
   },
   action_required: {
     badgeClass: 'border-[#A8382A]/35 bg-[#A8382A]/12 text-[#A8382A]',
     nodeClass: 'border-[#A8382A] bg-[#A8382A] text-[#FCF4EE] ring-4 ring-[#A8382A]/15',
-    lineClass: 'bg-[#EBD4C6]',
   },
   upcoming: {
     badgeClass: 'border-[#EBD4C6] bg-[#F6E8DF] text-[#8A6A5C]',
     nodeClass: 'border-[#EBD4C6] bg-[#FCF4EE] text-[#8A6A5C]',
-    lineClass: 'bg-[#EBD4C6]',
   },
 };
 
@@ -99,22 +101,22 @@ function buildVerificationStages(
   const reportDate = formatDate(tracking.inspectionReportSubmittedAt);
   const decisionDate = formatDate(tracking.decidedAt);
 
-  // Stage 1: Application Submitted
   const stage1: TrackerStage = {
     id: 1,
     title: 'Application Submitted',
+    shortTitle: 'Submitted',
     state: 'completed',
     statusLabel: 'Completed',
     dateLabel: submittedDate,
     detail: `Onboarding application and ${application.documents.length} verification document(s) received.`,
   };
 
-  // Stage 2: Field Officer Assigned
   let stage2: TrackerStage;
   if (hasOfficer) {
     stage2 = {
       id: 2,
       title: 'Field Officer Assigned',
+      shortTitle: 'Officer',
       state: 'completed',
       statusLabel: 'Completed',
       dateLabel: assignedDate,
@@ -126,6 +128,7 @@ function buildVerificationStages(
     stage2 = {
       id: 2,
       title: 'Field Officer Assigned',
+      shortTitle: 'Officer',
       state: 'upcoming',
       statusLabel: 'Closed',
       dateLabel: null,
@@ -135,6 +138,7 @@ function buildVerificationStages(
     stage2 = {
       id: 2,
       title: 'Field Officer Assigned',
+      shortTitle: 'Officer',
       state: 'current',
       statusLabel: 'In Progress',
       dateLabel: null,
@@ -142,12 +146,12 @@ function buildVerificationStages(
     };
   }
 
-  // Stage 3: Physical Verification Visit
   let stage3: TrackerStage;
   if (isVisitCompleted) {
     stage3 = {
       id: 3,
       title: 'Physical Verification Visit',
+      shortTitle: 'Visit',
       state: 'completed',
       statusLabel: 'Completed',
       dateLabel: visitDate,
@@ -157,6 +161,7 @@ function buildVerificationStages(
     stage3 = {
       id: 3,
       title: 'Physical Verification Visit',
+      shortTitle: 'Visit',
       state: 'action_required',
       statusLabel:
         tracking.visitStatus === 'RESCHEDULED'
@@ -164,13 +169,14 @@ function buildVerificationStages(
           : 'Visit Scheduled',
       dateLabel: formatDate(tracking.appointmentDate),
       detail: tracking.appointmentTime
-        ? `Confirmed appointment at ${tracking.appointmentTime}. Please keep original documents ready.`
-        : 'Physical verification visit has been scheduled. See appointment details below.',
+        ? `Confirmed appointment at ${tracking.appointmentTime}. Keep original documents ready.`
+        : 'Physical verification visit scheduled. See confirmed appointment card below.',
     };
   } else if (isVisitCancelled) {
     stage3 = {
       id: 3,
       title: 'Physical Verification Visit',
+      shortTitle: 'Visit',
       state: 'action_required',
       statusLabel: 'Reschedule Needed',
       dateLabel: null,
@@ -180,15 +186,17 @@ function buildVerificationStages(
     stage3 = {
       id: 3,
       title: 'Physical Verification Visit',
+      shortTitle: 'Visit',
       state: 'current',
       statusLabel: 'Awaiting Schedule',
       dateLabel: null,
-      detail: 'Field officer assigned; awaiting visit date and time coordination.',
+      detail: 'Field officer assigned; awaiting confirmed visit date and time.',
     };
   } else {
     stage3 = {
       id: 3,
       title: 'Physical Verification Visit',
+      shortTitle: 'Visit',
       state: 'upcoming',
       statusLabel: isRejected ? 'Closed' : 'Upcoming',
       dateLabel: null,
@@ -198,12 +206,12 @@ function buildVerificationStages(
     };
   }
 
-  // Stage 4: Inspection Report Submitted
   let stage4: TrackerStage;
   if (tracking.inspectionReportSubmitted) {
     stage4 = {
       id: 4,
       title: 'Inspection Report Submitted',
+      shortTitle: 'Report',
       state: 'completed',
       statusLabel: 'Completed',
       dateLabel: reportDate,
@@ -213,6 +221,7 @@ function buildVerificationStages(
     stage4 = {
       id: 4,
       title: 'Inspection Report Submitted',
+      shortTitle: 'Report',
       state: 'current',
       statusLabel: 'In Progress',
       dateLabel: null,
@@ -222,6 +231,7 @@ function buildVerificationStages(
     stage4 = {
       id: 4,
       title: 'Inspection Report Submitted',
+      shortTitle: 'Report',
       state: 'upcoming',
       statusLabel: isRejected ? 'Closed' : 'Upcoming',
       dateLabel: null,
@@ -229,33 +239,35 @@ function buildVerificationStages(
     };
   }
 
-  // Stage 5: Final Administrative Decision
   let stage5: TrackerStage;
   if (isApproved) {
     stage5 = {
       id: 5,
       title: 'Final Administrative Decision',
+      shortTitle: 'Decision',
       state: 'completed',
       statusLabel: 'Approved',
       dateLabel: decisionDate,
       detail:
-        'Your institution has been approved. Public needs management and surplus-food matching are now unlocked.',
+        'Your institution has been approved. Public needs management and surplus-food matching are unlocked.',
     };
   } else if (isRejected) {
     stage5 = {
       id: 5,
       title: 'Final Administrative Decision',
+      shortTitle: 'Decision',
       state: 'action_required',
       statusLabel: 'Rejected',
       dateLabel: decisionDate,
       detail:
         application.rejectionReason ??
-        'Your application was not approved in this verification cycle. Review the decision details below.',
+        'Your application was not approved in this verification cycle. Review decision details below.',
     };
   } else if (tracking.inspectionReportSubmitted) {
     stage5 = {
       id: 5,
       title: 'Final Administrative Decision',
+      shortTitle: 'Decision',
       state: 'current',
       statusLabel: 'Under Final Review',
       dateLabel: null,
@@ -265,6 +277,7 @@ function buildVerificationStages(
     stage5 = {
       id: 5,
       title: 'Final Administrative Decision',
+      shortTitle: 'Decision',
       state: 'upcoming',
       statusLabel: 'Upcoming',
       dateLabel: null,
@@ -275,12 +288,40 @@ function buildVerificationStages(
   return [stage1, stage2, stage3, stage4, stage5];
 }
 
+function resolveCurrentBackendStageIndex(stages: TrackerStage[]): number {
+  const activeIdx = stages.findIndex(
+    (stage) => stage.state === 'current' || stage.state === 'action_required'
+  );
+  if (activeIdx !== -1) {
+    return activeIdx;
+  }
+  return stages.length - 1;
+}
+
+function getCarouselSlot(
+  cardIndex: number,
+  selectedIndex: number
+): 'prev' | 'center' | 'next' | 'far-left' | 'far-right' {
+  const diff = cardIndex - selectedIndex;
+  if (diff === 0) return 'center';
+  if (diff === -1) return 'prev';
+  if (diff === 1) return 'next';
+  return diff < -1 ? 'far-left' : 'far-right';
+}
+
 export interface VerificationTrackerProps {
   application: InstitutionApplication;
 }
 
 export function VerificationTracker({ application }: VerificationTrackerProps) {
   const stages = buildVerificationStages(application);
+  const currentStageIndex = resolveCurrentBackendStageIndex(stages);
+  const [selectedIndex, setSelectedIndex] = useState<number>(currentStageIndex);
+
+  useEffect(() => {
+    setSelectedIndex(currentStageIndex);
+  }, [application.id, currentStageIndex]);
+
   const tracking = application.verificationTracking;
   const isUnscheduled =
     tracking.visitStatus === 'NOT_SCHEDULED' &&
@@ -288,59 +329,110 @@ export function VerificationTracker({ application }: VerificationTrackerProps) {
     !tracking.appointmentTime;
   const formattedAppointmentDate = formatDate(tracking.appointmentDate);
 
+  const handlePrev = () => {
+    setSelectedIndex((prev) => Math.max(0, prev - 1));
+  };
+
+  const handleNext = () => {
+    setSelectedIndex((prev) => Math.min(stages.length - 1, prev + 1));
+  };
+
+  const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === 'ArrowLeft') {
+      event.preventDefault();
+      handlePrev();
+    } else if (event.key === 'ArrowRight') {
+      event.preventDefault();
+      handleNext();
+    }
+  };
+
+  const isViewingNonCurrent = selectedIndex !== currentStageIndex;
+
   return (
-    <div className="space-y-6">
-      {/* 5-Stage Verification Progress Timeline */}
-      <Card>
-        <div className="mb-5 flex flex-wrap items-center justify-between gap-2 border-b border-[#EBD4C6] pb-4">
+    <div className="space-y-5">
+      {/* Horizontal 3D Three-Card Verification Selector */}
+      <Card className="p-4 sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#EBD4C6] pb-3.5">
           <div>
-            <p className="text-xs font-bold uppercase tracking-[0.14em] text-[#B85F38]">
-              Verification Progress Tracker
+            <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#B85F38]">
+              Verification Stage Selector
             </p>
-            <h2 className="mt-1 font-display text-2xl text-[#2B1A12]">
+            <h2 className="mt-0.5 font-display text-xl text-[#2B1A12] sm:text-2xl">
               Five-Stage Verification Journey
             </h2>
           </div>
-          <span className="rounded-full border border-[#EBD4C6] bg-[#F6E8DF] px-3 py-1 text-xs font-semibold text-[#3A2016]">
-            Current Status: {application.verificationStatus}
-          </span>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {isViewingNonCurrent && (
+              <button
+                type="button"
+                onClick={() => setSelectedIndex(currentStageIndex)}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[#B85F38]/40 bg-[#F2D9C9]/70 px-3 py-1 text-xs font-semibold text-[#3A2016] transition-colors hover:bg-[#E9B68F]/70"
+              >
+                <RotateCcw className="h-3 w-3 text-[#B85F38]" aria-hidden="true" />
+                Return to Current Stage
+              </button>
+            )}
+            <span className="rounded-full border border-[#EBD4C6] bg-[#F6E8DF] px-3 py-1 text-xs font-semibold text-[#3A2016]">
+              Stage {selectedIndex + 1} of {stages.length}
+            </span>
+          </div>
         </div>
 
-        <ol className="space-y-0">
+        {/* 3D Perspective Stage Carousel */}
+        <div
+          role="region"
+          aria-roledescription="carousel"
+          aria-label="Institution verification stages"
+          tabIndex={0}
+          onKeyDown={handleKeyDown}
+          className="i-carousel-stage mt-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B85F38] focus-visible:rounded-2xl"
+        >
           {stages.map((stage, index) => {
+            const slot = getCarouselSlot(index, selectedIndex);
             const style = STATE_STYLES[stage.state];
-            const isLast = index === stages.length - 1;
+            const isCenter = slot === 'center';
+            const isSide = slot === 'prev' || slot === 'next';
+            const isCurrentBackendStage = index === currentStageIndex;
 
             return (
-              <li key={stage.id} className="relative flex gap-4 pb-6 last:pb-0">
-                {!isLast && (
-                  <span
-                    aria-hidden="true"
-                    className={`absolute left-[15px] top-8 bottom-0 w-0.5 ${style.lineClass}`}
-                  />
-                )}
+              <article
+                key={stage.id}
+                data-slot={slot}
+                aria-hidden={!isCenter && !isSide}
+                aria-current={isCenter ? 'step' : undefined}
+                onClick={() => {
+                  if (isSide) {
+                    setSelectedIndex(index);
+                  }
+                }}
+                className={`i-carousel-card flex flex-col justify-between rounded-[24px] p-4 sm:p-5 ${
+                  isCenter
+                    ? 'border-2 border-[#B85F38] bg-gradient-to-br from-[#FFFDFB] via-[#FCF4EE] to-[#F4DFCF] shadow-[0_22px_48px_rgba(58,32,22,0.20),0_4px_14px_rgba(184,95,56,0.16)]'
+                    : 'border border-[#EBD4C6] bg-[#FCF4EE] shadow-[0_10px_24px_rgba(58,32,22,0.10)]'
+                } ${isSide ? 'cursor-pointer' : ''}`}
+              >
+                <div className="space-y-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <span
+                      className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border-2 text-xs font-bold ${style.nodeClass}`}
+                    >
+                      {stage.state === 'completed' ? (
+                        <Check className="h-4 w-4" aria-hidden="true" />
+                      ) : stage.state === 'action_required' ? (
+                        <AlertCircle className="h-4 w-4" aria-hidden="true" />
+                      ) : stage.state === 'current' ? (
+                        <Clock className="h-4 w-4" aria-hidden="true" />
+                      ) : (
+                        stage.id
+                      )}
+                    </span>
 
-                <span
-                  className={`relative z-10 flex h-8 w-8 shrink-0 items-center justify-center rounded-full border-2 text-xs font-bold ${style.nodeClass}`}
-                >
-                  {stage.state === 'completed' ? (
-                    <Check className="h-4 w-4" aria-hidden="true" />
-                  ) : stage.state === 'action_required' ? (
-                    <AlertCircle className="h-4 w-4" aria-hidden="true" />
-                  ) : stage.state === 'current' ? (
-                    <Clock className="h-4 w-4" aria-hidden="true" />
-                  ) : (
-                    stage.id
-                  )}
-                </span>
-
-                <div className="min-w-0 flex-1 rounded-2xl border border-[#EBD4C6] bg-[#F6E8DF]/55 p-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h3 className="text-sm font-bold text-[#2B1A12]">{stage.title}</h3>
-                    <div className="flex flex-wrap items-center gap-2">
-                      {stage.dateLabel && (
-                        <span className="text-xs font-medium text-[#8A6A5C]">
-                          {stage.dateLabel}
+                    <div className="flex flex-wrap items-center justify-end gap-1.5">
+                      {isCurrentBackendStage && (
+                        <span className="rounded-full bg-[#3A2016] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#FCF4EE]">
+                          Live Stage
                         </span>
                       )}
                       <span
@@ -350,17 +442,101 @@ export function VerificationTracker({ application }: VerificationTrackerProps) {
                       </span>
                     </div>
                   </div>
-                  <p className="mt-1.5 text-xs leading-relaxed text-[#8A6A5C]">
+
+                  <div>
+                    <p className="text-[11px] font-semibold uppercase tracking-wider text-[#8A6A5C]">
+                      Stage {stage.id} of {stages.length}
+                    </p>
+                    <h3
+                      className={`mt-1 font-display leading-snug text-[#2B1A12] ${
+                        isCenter ? 'text-xl sm:text-2xl' : 'text-base sm:text-lg'
+                      }`}
+                    >
+                      {stage.title}
+                    </h3>
+                  </div>
+
+                  <p
+                    className={`leading-relaxed text-[#8A6A5C] ${
+                      isCenter ? 'text-xs sm:text-sm' : 'line-clamp-3 text-xs'
+                    }`}
+                  >
                     {stage.detail}
                   </p>
                 </div>
-              </li>
+
+                <div className="flex items-center justify-between gap-2 border-t border-[#EBD4C6]/80 pt-3 text-[11px]">
+                  <span className="font-medium text-[#8A6A5C]">
+                    {stage.dateLabel ? `Recorded: ${stage.dateLabel}` : 'Awaiting milestone date'}
+                  </span>
+                  {isSide && (
+                    <span className="font-semibold text-[#B85F38]">
+                      {slot === 'prev' ? 'Inspect ←' : '→ Inspect'}
+                    </span>
+                  )}
+                </div>
+              </article>
             );
           })}
-        </ol>
+        </div>
+
+        {/* Integrated Carousel Navigation Controls */}
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-3 border-t border-[#EBD4C6] pt-4">
+          <button
+            type="button"
+            disabled={selectedIndex === 0}
+            onClick={handlePrev}
+            aria-label="Previous verification stage"
+            className="inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-full border border-[#EBD4C6] bg-[#F6E8DF] px-4 py-2 text-xs font-semibold text-[#3A2016] transition-colors hover:bg-[#F2D9C9] disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+            Previous
+          </button>
+
+          <div
+            role="tablist"
+            aria-label="Jump to verification stage"
+            className="flex flex-wrap items-center justify-center gap-1.5"
+          >
+            {stages.map((stage, idx) => {
+              const isSelected = idx === selectedIndex;
+              const isLive = idx === currentStageIndex;
+              return (
+                <button
+                  key={stage.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={isSelected}
+                  onClick={() => setSelectedIndex(idx)}
+                  className={`inline-flex min-h-[34px] cursor-pointer items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold transition-colors ${
+                    isSelected
+                      ? 'bg-[#3A2016] text-[#FCF4EE] shadow-xs'
+                      : isLive
+                        ? 'border border-[#B85F38] bg-[#F2D9C9]/70 text-[#3A2016] hover:bg-[#F2D9C9]'
+                        : 'border border-[#EBD4C6] bg-[#FCF4EE] text-[#8A6A5C] hover:bg-[#F6E8DF]'
+                  }`}
+                >
+                  <span>{stage.id}</span>
+                  <span className="hidden sm:inline">{stage.shortTitle}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          <button
+            type="button"
+            disabled={selectedIndex === stages.length - 1}
+            onClick={handleNext}
+            aria-label="Next verification stage"
+            className="inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-full border border-[#EBD4C6] bg-[#F6E8DF] px-4 py-2 text-xs font-semibold text-[#3A2016] transition-colors hover:bg-[#F2D9C9] disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            Next
+            <ChevronRight className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
       </Card>
 
-      {/* Dedicated Physical Verification Appointment Card */}
+      {/* Dedicated Physical Verification Appointment Card (Always Visible Below Carousel) */}
       <Card>
         <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#EBD4C6] pb-4">
           <div className="flex items-center gap-3">

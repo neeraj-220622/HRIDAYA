@@ -6,12 +6,14 @@ import { useAuth } from '../../context/AuthContext';
 export interface InstitutionShellProps {
   subtitle: string;
   lockDesktopViewport?: boolean;
+  wideContainer?: boolean;
   children: ReactNode;
 }
 
 export function InstitutionShell({
   subtitle,
   lockDesktopViewport = false,
+  wideContainer = false,
   children,
 }: InstitutionShellProps) {
   const { user, logout } = useAuth();
@@ -38,7 +40,11 @@ export function InstitutionShell({
       />
 
       <header className="sticky top-0 z-20 shrink-0 border-b border-[#EBD4C6] bg-[#FCF4EE]/95 backdrop-blur-sm">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-4 py-3.5 sm:px-6 lg:px-8">
+        <div
+          className={`mx-auto flex flex-wrap items-center justify-between gap-4 px-4 py-3.5 sm:px-6 lg:px-8 ${
+            wideContainer ? 'max-w-7xl' : 'max-w-6xl'
+          }`}
+        >
           <div className="flex items-center gap-4">
             <Link
               to="/"
@@ -86,10 +92,12 @@ export function InstitutionShell({
       </header>
 
       <main
-        className={`relative z-10 mx-auto w-full max-w-6xl flex-1 px-4 sm:px-6 lg:px-8 ${
+        className={`relative z-10 mx-auto w-full flex-1 px-4 sm:px-6 lg:px-8 ${
+          wideContainer ? 'max-w-7xl' : 'max-w-6xl'
+        } ${
           lockDesktopViewport
             ? 'flex flex-col py-6 lg:min-h-0 lg:overflow-hidden lg:py-8'
-            : 'py-10 lg:py-12'
+            : 'py-8 lg:py-10'
         }`}
       >
         {children}

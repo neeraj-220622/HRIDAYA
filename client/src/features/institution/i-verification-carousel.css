@@ -1,0 +1,150 @@
+/* Horizontal 3D Game-Style Verification Stage Carousel */
+
+.i-carousel-stage {
+  position: relative;
+  width: 100%;
+  height: 310px;
+  perspective: 1200px;
+  transform-style: preserve-3d;
+  overflow: hidden;
+}
+
+.i-carousel-card {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  height: 256px;
+  width: 80%;
+  transform-style: preserve-3d;
+  backface-visibility: hidden;
+  transition:
+    transform 460ms cubic-bezier(0.22, 1, 0.36, 1),
+    left 460ms cubic-bezier(0.22, 1, 0.36, 1),
+    width 460ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 380ms ease,
+    filter 380ms ease,
+    box-shadow 380ms ease;
+}
+
+/* Mobile & narrow screens (< 640px): prominent centre card with soft peeks, zero overflow */
+.i-carousel-card[data-slot='center'] {
+  left: 50%;
+  width: 82%;
+  z-index: 30;
+  opacity: 1;
+  filter: blur(0px);
+  transform-origin: center center;
+  transform: translate3d(-50%, -50%, 28px) scale(1.02) rotateY(0deg);
+}
+
+.i-carousel-card[data-slot='prev'] {
+  left: 6%;
+  width: 68%;
+  z-index: 20;
+  opacity: 0.48;
+  filter: blur(0.8px);
+  transform-origin: right center;
+  transform: translate3d(-88%, -50%, -56px) scale(0.84) rotateY(-14deg);
+}
+
+.i-carousel-card[data-slot='next'] {
+  left: 94%;
+  width: 68%;
+  z-index: 20;
+  opacity: 0.48;
+  filter: blur(0.8px);
+  transform-origin: left center;
+  transform: translate3d(-12%, -50%, -56px) scale(0.84) rotateY(14deg);
+}
+
+.i-carousel-card[data-slot='far-left'] {
+  left: -32%;
+  width: 60%;
+  z-index: 10;
+  opacity: 0;
+  pointer-events: none;
+  filter: blur(1.5px);
+  transform: translate3d(-50%, -50%, -140px) scale(0.72) rotateY(-22deg);
+}
+
+.i-carousel-card[data-slot='far-right'] {
+  left: 132%;
+  width: 60%;
+  z-index: 10;
+  opacity: 0;
+  pointer-events: none;
+  filter: blur(1.5px);
+  transform: translate3d(-50%, -50%, -140px) scale(0.72) rotateY(22deg);
+}
+
+/* Tablet & Desktop (>= 640px): Full 3-card horizontal showcase (~27% | 46% | 27%) */
+@media (min-width: 640px) {
+  .i-carousel-stage {
+    height: 332px;
+    perspective: 1350px;
+  }
+
+  .i-carousel-card {
+    height: 278px;
+  }
+
+  .i-carousel-card[data-slot='center'] {
+    left: 50%;
+    width: 45%;
+    z-index: 30;
+    opacity: 1;
+    filter: blur(0px);
+    transform-origin: center center;
+    transform: translate3d(-50%, -50%, 34px) scale(1.04) rotateY(0deg);
+  }
+
+  .i-carousel-card[data-slot='prev'] {
+    left: 14%;
+    width: 31%;
+    z-index: 20;
+    opacity: 0.8;
+    filter: blur(0.6px);
+    transform-origin: center center;
+    transform: translate3d(-50%, -50%, -48px) scale(0.85) rotateY(-14deg);
+  }
+
+  .i-carousel-card[data-slot='next'] {
+    left: 86%;
+    width: 31%;
+    z-index: 20;
+    opacity: 0.8;
+    filter: blur(0.6px);
+    transform-origin: center center;
+    transform: translate3d(-50%, -50%, -48px) scale(0.85) rotateY(14deg);
+  }
+
+  .i-carousel-card[data-slot='far-left'] {
+    left: -18%;
+    width: 28%;
+    z-index: 10;
+    opacity: 0;
+    pointer-events: none;
+    transform: translate3d(-50%, -50%, -120px) scale(0.72) rotateY(-22deg);
+  }
+
+  .i-carousel-card[data-slot='far-right'] {
+    left: 118%;
+    width: 28%;
+    z-index: 10;
+    opacity: 0;
+    pointer-events: none;
+    transform: translate3d(-50%, -50%, -120px) scale(0.72) rotateY(22deg);
+  }
+}
+
+.i-carousel-card[data-slot='prev']:hover,
+.i-carousel-card[data-slot='next']:hover {
+  opacity: 0.94;
+  filter: blur(0.2px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .i-carousel-card {
+    transition: opacity 150ms ease;
+  }
+}
