@@ -46,6 +46,13 @@ export function LoginForm() {
     return valid;
   };
 
+  const handleRedirectAfterAuth = () => {
+    const fromPath = (location.state as RedirectState | null)?.from?.pathname;
+    if (fromPath && fromPath !== '/login' && fromPath !== '/register') {
+      navigate(fromPath, { replace: true });
+    }
+  };
+
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     clearAuthError();
@@ -60,16 +67,13 @@ export function LoginForm() {
     });
 
     if (ok) {
-      const fromPath = (location.state as RedirectState | null)?.from?.pathname;
-      if (fromPath && fromPath !== '/login' && fromPath !== '/register') {
-        navigate(fromPath, { replace: true });
-      }
+      handleRedirectAfterAuth();
     }
   };
 
   return (
     <div className="space-y-5">
-      <GoogleButton />
+      <GoogleButton onSuccess={handleRedirectAfterAuth} />
 
       <div className="relative flex items-center py-1">
         <div className="grow border-t border-[#EBD4C6]" />

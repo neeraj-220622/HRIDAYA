@@ -28,6 +28,11 @@ const envSchema = z.object({
     .trim()
     .min(1, 'JWT_EXPIRES_IN cannot be empty')
     .default('1d'),
+  GOOGLE_CLIENT_ID: z
+    .string()
+    .trim()
+    .optional()
+    .transform((val) => (val && val.length > 0 ? val : undefined)),
 });
 
 const parsed = envSchema.safeParse(process.env);

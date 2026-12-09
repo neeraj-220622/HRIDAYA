@@ -6,6 +6,7 @@ import type {
   AuthSuccessData,
   AuthUser,
   CurrentUserApiResponse,
+  GoogleAuthRequest,
   LoginRequest,
   RegisterApiResponse,
   RegisterRequest,
@@ -14,6 +15,7 @@ import type {
 export interface AuthServiceError {
   message: string;
   status?: number;
+  code?: string;
 }
 
 export interface RegisterResult {
@@ -87,6 +89,7 @@ export function parseAuthServiceError(
   if (status === 400) {
     return {
       status,
+      code: payload.code,
       message:
         detailText ||
         payload.message ||
@@ -97,6 +100,7 @@ export function parseAuthServiceError(
   if (status === 401) {
     return {
       status,
+      code: payload.code,
       message:
         payload.message ||
         'Invalid email or password, or your session has expired.',
@@ -106,6 +110,7 @@ export function parseAuthServiceError(
   if (status === 403) {
     return {
       status,
+      code: payload.code,
       message:
         payload.message || 'You do not have permission to perform this action.',
     };
@@ -114,6 +119,7 @@ export function parseAuthServiceError(
   if (status === 404) {
     return {
       status,
+      code: payload.code,
       message:
         'Authentication endpoint is not available on the backend yet (HTTP 404).',
     };
@@ -122,6 +128,7 @@ export function parseAuthServiceError(
   if (status === 409) {
     return {
       status,
+      code: payload.code,
       message: payload.message || 'This email address is already registered.',
     };
   }
@@ -129,6 +136,7 @@ export function parseAuthServiceError(
   if (status >= 500) {
     return {
       status,
+      code: payload.code,
       message:
         payload.message ||
         'Server error while processing authentication. Please try again shortly.',
@@ -137,6 +145,7 @@ export function parseAuthServiceError(
 
   return {
     status,
+    code: payload.code,
     message: detailText || payload.message || fallbackMessage,
   };
 }
@@ -148,6 +157,19 @@ export async function loginUser(payload: LoginRequest): Promise<AuthSuccessData>
   if (!body?.success || !isAuthSuccessData(body.data)) {
     throw new Error(
       body?.message || 'Unexpected login response from HRIDAYA API.'
+    );
+  }
+
+  return body.data;
+}
+
+export async function googleAuth(payload: GoogleAuthRequest): Promise<AuthSuccessData> {
+  const response = await api.post<AuthApiResponse>('/auth/google', payload);
+  const body = response.data;
+
+  if (!body?.success || !isAuthSuccessData(body.data)) {
+    throw new Error(
+      body?.message || 'Unexpected Google authentication response from HRIDAYA API.'
     );
   }
 
