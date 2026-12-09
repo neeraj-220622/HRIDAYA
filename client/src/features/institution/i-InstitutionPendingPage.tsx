@@ -104,9 +104,9 @@ export function InstitutionPendingPage() {
           </div>
         )}
 
-        <div className="grid gap-6 lg:grid-cols-12 lg:items-start">
+        <div className="grid min-h-0 gap-6 lg:grid-cols-12 lg:items-start">
           {/* Left Half: Institution Profile Details & Fixed-Height Scrollable Document Card */}
-          <div className="space-y-5 lg:col-span-5">
+          <div className="flex min-h-0 flex-col gap-5 lg:col-span-5">
             <Card className="relative overflow-hidden p-5 sm:p-6">
               <div
                 aria-hidden="true"
@@ -196,9 +196,9 @@ export function InstitutionPendingPage() {
               </div>
             </Card>
 
-            {/* Left Document Card: Fixed max height with its own vertical scrolling */}
-            <Card className="p-5 sm:p-6">
-              <div className="flex items-center justify-between gap-2 border-b border-[#EBD4C6] pb-3">
+            {/* Left Document Card: Fixed max height with sticky header & independent inner vertical scrolling */}
+            <Card className="flex min-h-0 max-h-[250px] flex-col overflow-hidden p-5 sm:p-6 lg:max-h-[300px]">
+              <div className="sticky top-0 z-10 flex shrink-0 items-center justify-between gap-2 border-b border-[#EBD4C6] bg-[#FCF4EE] pb-3">
                 <h2 className="text-xs font-bold uppercase tracking-wide text-[#8A6A5C]">
                   Submitted Documents ({application.documents.length})
                 </h2>
@@ -212,7 +212,7 @@ export function InstitutionPendingPage() {
                   No verification documents attached yet.
                 </p>
               ) : (
-                <ul className="mt-3.5 max-h-[250px] space-y-2.5 overflow-y-auto pr-1">
+                <ul className="i-docs-scrollbar mt-3 min-h-0 flex-1 space-y-2.5 overflow-y-auto pr-1.5">
                   {application.documents.map((doc) => (
                     <li
                       key={doc.id}

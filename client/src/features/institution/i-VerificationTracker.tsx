@@ -1,11 +1,9 @@
-import { useEffect, useState, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import {
   AlertCircle,
   ArrowRight,
   CalendarClock,
   Check,
-  ChevronLeft,
-  ChevronRight,
   Clock,
   FileCheck2,
   MapPin,
@@ -317,6 +315,8 @@ export function VerificationTracker({ application }: VerificationTrackerProps) {
   const stages = buildVerificationStages(application);
   const currentStageIndex = resolveCurrentBackendStageIndex(stages);
   const [selectedIndex, setSelectedIndex] = useState<number>(currentStageIndex);
+  const pointerStartRef = useRef<{ x: number; y: number } | null>(null);
+  const suppressClickRef = useRef(false);
 
   useEffect(() => {
     setSelectedIndex(currentStageIndex);
@@ -345,6 +345,38 @@ export function VerificationTracker({ application }: VerificationTrackerProps) {
       event.preventDefault();
       handleNext();
     }
+  };
+
+  const handlePointerDown = (event: PointerEvent<HTMLDivElement>) => {
+    if (event.pointerType === 'mouse' && event.button !== 0) {
+      return;
+    }
+    pointerStartRef.current = { x: event.clientX, y: event.clientY };
+    suppressClickRef.current = false;
+  };
+
+  const handlePointerUp = (event: PointerEvent<HTMLDivElement>) => {
+    const start = pointerStartRef.current;
+    pointerStartRef.current = null;
+    if (!start) {
+      return;
+    }
+
+    const deltaX = event.clientX - start.x;
+    const deltaY = event.clientY - start.y;
+
+    if (Math.abs(deltaX) > 40 && Math.abs(deltaX) > Math.abs(deltaY)) {
+      suppressClickRef.current = true;
+      if (deltaX < 0) {
+        handleNext();
+      } else {
+        handlePrev();
+      }
+    }
+  };
+
+  const handlePointerCancel = () => {
+    pointerStartRef.current = null;
   };
 
   const isViewingNonCurrent = selectedIndex !== currentStageIndex;
@@ -387,6 +419,9 @@ export function VerificationTracker({ application }: VerificationTrackerProps) {
           aria-label="Institution verification stages"
           tabIndex={0}
           onKeyDown={handleKeyDown}
+          onPointerDown={handlePointerDown}
+          onPointerUp={handlePointerUp}
+          onPointerCancel={handlePointerCancel}
           className="i-carousel-stage mt-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B85F38] focus-visible:rounded-2xl"
         >
           {stages.map((stage, index) => {
@@ -403,6 +438,10 @@ export function VerificationTracker({ application }: VerificationTrackerProps) {
                 aria-hidden={!isCenter && !isSide}
                 aria-current={isCenter ? 'step' : undefined}
                 onClick={() => {
+                  if (suppressClickRef.current) {
+                    suppressClickRef.current = false;
+                    return;
+                  }
                   if (isSide) {
                     setSelectedIndex(index);
                   }
@@ -480,23 +519,12 @@ export function VerificationTracker({ application }: VerificationTrackerProps) {
           })}
         </div>
 
-        {/* Integrated Carousel Navigation Controls */}
-        <div className="mt-2 flex flex-wrap items-center justify-between gap-3 border-t border-[#EBD4C6] pt-4">
-          <button
-            type="button"
-            disabled={selectedIndex === 0}
-            onClick={handlePrev}
-            aria-label="Previous verification stage"
-            className="inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-full border border-[#EBD4C6] bg-[#F6E8DF] px-4 py-2 text-xs font-semibold text-[#3A2016] transition-colors hover:bg-[#F2D9C9] disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            <ChevronLeft className="h-4 w-4" aria-hidden="true" />
-            Previous
-          </button>
-
+        {/* Primary Five-Stage Indicator Controls */}
+        <div className="mt-2 flex flex-col items-center gap-2 border-t border-[#EBD4C6] pt-4">
           <div
             role="tablist"
-            aria-label="Jump to verification stage"
-            className="flex flex-wrap items-center justify-center gap-1.5"
+            aria-label="Select verification stage"
+            className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2"
           >
             {stages.map((stage, idx) => {
               const isSelected = idx === selectedIndex;
@@ -508,31 +536,23 @@ export function VerificationTracker({ application }: VerificationTrackerProps) {
                   role="tab"
                   aria-selected={isSelected}
                   onClick={() => setSelectedIndex(idx)}
-                  className={`inline-flex min-h-[34px] cursor-pointer items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold transition-colors ${
+                  className={`inline-flex min-h-[36px] cursor-pointer items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B85F38] ${
                     isSelected
-                      ? 'bg-[#3A2016] text-[#FCF4EE] shadow-xs'
+                      ? 'bg-[#3A2016] text-[#FCF4EE] shadow-[0_4px_12px_rgba(58,32,22,0.18)]'
                       : isLive
-                        ? 'border border-[#B85F38] bg-[#F2D9C9]/70 text-[#3A2016] hover:bg-[#F2D9C9]'
-                        : 'border border-[#EBD4C6] bg-[#FCF4EE] text-[#8A6A5C] hover:bg-[#F6E8DF]'
+                        ? 'border border-[#B85F38] bg-[#F2D9C9]/75 text-[#3A2016] hover:bg-[#F2D9C9]'
+                        : 'border border-[#EBD4C6] bg-[#FCF4EE] text-[#8A6A5C] hover:bg-[#F6E8DF] hover:text-[#3A2016]'
                   }`}
                 >
-                  <span>{stage.id}</span>
-                  <span className="hidden sm:inline">{stage.shortTitle}</span>
+                  <span>{stage.id}.</span>
+                  <span>{stage.shortTitle}</span>
                 </button>
               );
             })}
           </div>
-
-          <button
-            type="button"
-            disabled={selectedIndex === stages.length - 1}
-            onClick={handleNext}
-            aria-label="Next verification stage"
-            className="inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-full border border-[#EBD4C6] bg-[#F6E8DF] px-4 py-2 text-xs font-semibold text-[#3A2016] transition-colors hover:bg-[#F2D9C9] disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            Next
-            <ChevronRight className="h-4 w-4" aria-hidden="true" />
-          </button>
+          <p className="text-[11px] text-[#8A6A5C]">
+            Click a stage pill, click a side card, or swipe horizontally to inspect stages.
+          </p>
         </div>
       </Card>
 

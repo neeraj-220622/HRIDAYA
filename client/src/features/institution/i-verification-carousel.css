@@ -7,6 +7,37 @@
   perspective: 1200px;
   transform-style: preserve-3d;
   overflow: hidden;
+  touch-action: pan-y;
+  user-select: none;
+  cursor: grab;
+}
+
+.i-carousel-stage:active {
+  cursor: grabbing;
+}
+
+/* Subtle warm scrollbar for submitted documents list */
+.i-docs-scrollbar {
+  scrollbar-width: thin;
+  scrollbar-color: #d9a47e #f6e8df;
+}
+
+.i-docs-scrollbar::-webkit-scrollbar {
+  width: 6px;
+}
+
+.i-docs-scrollbar::-webkit-scrollbar-track {
+  background: #f6e8df;
+  border-radius: 9999px;
+}
+
+.i-docs-scrollbar::-webkit-scrollbar-thumb {
+  background-color: #d9a47e;
+  border-radius: 9999px;
+}
+
+.i-docs-scrollbar::-webkit-scrollbar-thumb:hover {
+  background-color: #b85f38;
 }
 
 .i-carousel-card {
