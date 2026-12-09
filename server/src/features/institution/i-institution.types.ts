@@ -2,6 +2,7 @@ import type {
   InstitutionDocumentCategory,
   InstitutionType,
   VerificationStatus,
+  VisitStatus,
 } from '../../models/institution.model';
 import type { AllowedDocumentMimeType } from './i-institution-document.model';
 
@@ -54,6 +55,19 @@ export interface SafeInstitutionRepresentativeDto {
   contactPhone: string;
 }
 
+export interface SafeVerificationTrackingDto {
+  assignedOfficerName: string | null;
+  assignedAt: string | null;
+  visitStatus: VisitStatus;
+  appointmentDate: string | null;
+  appointmentTime: string | null;
+  visitCompletedAt: string | null;
+  authorizedVisitNotes: string | null;
+  inspectionReportSubmitted: boolean;
+  inspectionReportSubmittedAt: string | null;
+  decidedAt: string | null;
+}
+
 export interface SafeInstitutionApplicationDto {
   id: string;
   name: string;
@@ -68,7 +82,9 @@ export interface SafeInstitutionApplicationDto {
   documents: SafeInstitutionDocumentDto[];
   declarationAccepted: boolean;
   verificationStatus: VerificationStatus;
+  verificationTracking: SafeVerificationTrackingDto;
   rejectionReason: string | null;
+  submittedAt: string | null;
   isActive: boolean;
   createdAt: string;
   updatedAt: string;

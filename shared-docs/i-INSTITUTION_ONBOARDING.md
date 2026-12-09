@@ -8,7 +8,7 @@
 ## 1. Existing Models & Reusable Components
 
 - **`User` model (`server/src/models/user.model.ts`):** Authoritative identity (`name`, `email`, `phone`, `role: 'INSTITUTION_REPRESENTATIVE'`, `isActive`).
-- **`Institution` model (`server/src/models/institution.model.ts`):** Stores institution profile, partial unique `registrationNumber`, `residentCapacity`, `address` (`street`, `city`, `district`, `state`, `postalCode`, `country`), `representativeProfile`, `documents` metadata references, `declarationAccepted` / `declarationAcceptedAt`, `verificationStatus`, and `rejectionReason`.
+- **`Institution` model (`server/src/models/institution.model.ts`):** Stores institution profile, partial unique `registrationNumber`, `residentCapacity`, `address` (`street`, `city`, `district`, `state`, `postalCode`, `country`), `representativeProfile`, `documents` metadata references, `declarationAccepted` / `declarationAcceptedAt`, `verificationStatus`, `verificationTracking` (`assignedOfficerId`, `assignedAt`, `visitStatus`, `appointmentDate`, `appointmentTime`, `visitCompletedAt`, `authorizedVisitNotes`, `internalReviewerNotes` with `select: false`, `inspectionReportSubmitted`, `inspectionReportSubmittedAt`, `decidedAt`), and `rejectionReason`.
 - **`InstitutionDocument` model (`server/src/features/institution/i-institution-document.model.ts`):** Tracks private document ownership (`ownerUserId`), optional linked `institutionId`, `category`, sanitized `originalFileName`, hidden `storageKey` (`select: false`, stripped on JSON/object serialization), `storageDriver`, `mimeType`, `sizeBytes`, and `sha256`.
 
 ---

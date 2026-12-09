@@ -5,10 +5,15 @@ import { useAuth } from '../../context/AuthContext';
 
 export interface InstitutionShellProps {
   subtitle: string;
+  lockDesktopViewport?: boolean;
   children: ReactNode;
 }
 
-export function InstitutionShell({ subtitle, children }: InstitutionShellProps) {
+export function InstitutionShell({
+  subtitle,
+  lockDesktopViewport = false,
+  children,
+}: InstitutionShellProps) {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
 
@@ -18,7 +23,11 @@ export function InstitutionShell({ subtitle, children }: InstitutionShellProps) 
   };
 
   return (
-    <div className="relative flex min-h-screen flex-col overflow-hidden bg-[#F6E8DF] text-[#2B1A12]">
+    <div
+      className={`relative flex min-h-screen flex-col overflow-x-hidden bg-[#F6E8DF] text-[#2B1A12] ${
+        lockDesktopViewport ? 'lg:h-screen lg:overflow-hidden' : ''
+      }`}
+    >
       <div
         aria-hidden="true"
         className="pointer-events-none fixed -left-24 -top-24 h-80 w-80 rounded-[48%_52%_60%_40%] bg-[#E9B68F]/25"
@@ -28,7 +37,7 @@ export function InstitutionShell({ subtitle, children }: InstitutionShellProps) 
         className="pointer-events-none fixed -bottom-28 -right-24 h-96 w-96 rounded-[58%_42%_46%_54%] bg-[#C26A3F]/10"
       />
 
-      <header className="relative z-10 border-b border-[#EBD4C6] bg-[#FCF4EE]/90 backdrop-blur-sm">
+      <header className="sticky top-0 z-20 shrink-0 border-b border-[#EBD4C6] bg-[#FCF4EE]/95 backdrop-blur-sm">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-4 py-3.5 sm:px-6 lg:px-8">
           <div className="flex items-center gap-4">
             <Link
@@ -76,7 +85,13 @@ export function InstitutionShell({ subtitle, children }: InstitutionShellProps) 
         </div>
       </header>
 
-      <main className="relative z-10 mx-auto w-full max-w-6xl flex-1 px-4 py-10 sm:px-6 lg:px-8 lg:py-12">
+      <main
+        className={`relative z-10 mx-auto w-full max-w-6xl flex-1 px-4 sm:px-6 lg:px-8 ${
+          lockDesktopViewport
+            ? 'flex flex-col py-6 lg:min-h-0 lg:overflow-hidden lg:py-8'
+            : 'py-10 lg:py-12'
+        }`}
+      >
         {children}
       </main>
     </div>

@@ -74,7 +74,20 @@ interface InstitutionPayload {
     }>;
     declarationAccepted: boolean;
     verificationStatus: string;
+    verificationTracking: {
+      assignedOfficerName: string | null;
+      assignedAt: string | null;
+      visitStatus: string;
+      appointmentDate: string | null;
+      appointmentTime: string | null;
+      visitCompletedAt: string | null;
+      authorizedVisitNotes: string | null;
+      inspectionReportSubmitted: boolean;
+      inspectionReportSubmittedAt: string | null;
+      decidedAt: string | null;
+    };
     rejectionReason: string | null;
+    submittedAt: string | null;
     isActive: boolean;
   } | null;
 }
@@ -666,6 +679,66 @@ describe('POST /api/institutions/register (with document verification & declarat
     assert.equal(dupRes.status, 409);
     assert.equal(dupRes.body.code, 'DUPLICATE_INSTITUTION_APPLICATION');
   });
+
+  test('initializes unscheduled verificationTracking on submit and rejects client-supplied verificationTracking', async () => {
+    const repId = new Types.ObjectId();
+    const institutionId = new Types.ObjectId();
+    const token = signTestJwt(repId.toString(), 'INSTITUTION_REPRESENTATIVE');
+    const { ids, docs } = buildUploadedDocsMock(repId);
+
+    mock.method(User, 'findById', async () => ({
+      _id: repId,
+      name: 'Priya Nair',
+      email: 'priya@ashakiran.org',
+      phone: '9845098450',
+      role: 'INSTITUTION_REPRESENTATIVE',
+      isActive: true,
+    }));
+
+    const spoofRes = await requestJson('/api/institutions/register', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+      body: JSON.stringify(
+        buildValidPayload(ids, {
+          verificationTracking: {
+            visitStatus: 'COMPLETED',
+            inspectionReportSubmitted: true,
+          },
+        })
+      ),
+    });
+    assert.equal(spoofRes.status, 400);
+
+    mock.method(Institution, 'findOne', async () => null);
+    mock.method(InstitutionDocumentModel, 'find', async () => docs);
+    mock.method(InstitutionDocumentModel, 'updateMany', async () => ({ modifiedCount: 3 }));
+    mock.method(Institution, 'create', async (doc: Record<string, unknown>) => ({
+      _id: institutionId,
+      ...doc,
+      createdAt: new Date('2026-12-09T05:00:00.000Z'),
+      updatedAt: new Date('2026-12-09T05:00:00.000Z'),
+    }));
+
+    const validRes = await requestJson<InstitutionPayload>('/api/institutions/register', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+      body: JSON.stringify(buildValidPayload(ids)),
+    });
+
+    assert.equal(validRes.status, 201);
+    assert.equal(
+      validRes.body.data?.institution?.verificationTracking.visitStatus,
+      'NOT_SCHEDULED'
+    );
+    assert.equal(
+      validRes.body.data?.institution?.verificationTracking.assignedOfficerName,
+      null
+    );
+    assert.equal(
+      validRes.body.data?.institution?.verificationTracking.inspectionReportSubmitted,
+      false
+    );
+  });
 });
 
 describe('GET /api/institutions/me', () => {
@@ -750,5 +823,87 @@ describe('GET /api/institutions/me', () => {
       existingRes.body.data?.institution?.documents[0].contentPath,
       `/api/institutions/documents/${docId.toString()}/content`
     );
+  });
+
+  test('resolves scheduled officer visit, inspection report progress, and hides internalReviewerNotes', async () => {
+    const repId = new Types.ObjectId();
+    const officerId = new Types.ObjectId();
+    const institutionId = new Types.ObjectId();
+    const token = signTestJwt(repId.toString(), 'INSTITUTION_REPRESENTATIVE');
+
+    mock.method(User, 'findById', (id: string) => ({
+      select: async () => {
+        if (id === officerId.toString()) {
+          return { _id: officerId, name: 'Ananya Verma' };
+        }
+        return {
+          _id: repId,
+          name: 'Priya Nair',
+          email: 'priya@ashakiran.org',
+          phone: '9845098450',
+          role: 'INSTITUTION_REPRESENTATIVE',
+          isActive: true,
+        };
+      },
+    }));
+
+    mock.method(Institution, 'findOne', async () => ({
+      _id: institutionId,
+      name: 'Asha Kiran Children Home',
+      institutionType: 'ORPHANAGE',
+      registrationNumber: 'REG/KA/2021/0042',
+      description: 'Residential care for children',
+      contactEmail: 'office@ashakiran.org',
+      contactPhone: '9876543210',
+      residentCapacity: 65,
+      address: {
+        street: '42 Gandhi Bazaar Main Road',
+        city: 'Bengaluru Urban',
+        district: 'Bengaluru Urban',
+        state: 'Karnataka',
+        postalCode: '560004',
+        country: 'India',
+      },
+      representativeProfile: {
+        userId: repId,
+        designation: 'Managing Trustee',
+        contactPhone: '9845012345',
+      },
+      documents: [],
+      declarationAccepted: true,
+      verificationStatus: 'UNDER_REVIEW',
+      verificationTracking: {
+        assignedOfficerId: officerId,
+        assignedAt: new Date('2026-12-09T09:00:00.000Z'),
+        visitStatus: 'SCHEDULED',
+        appointmentDate: new Date('2026-12-12T00:00:00.000Z'),
+        appointmentTime: '11:00 AM – 12:30 PM',
+        authorizedVisitNotes: 'Please keep original trust deed ready for verification.',
+        internalReviewerNotes: 'CONFIDENTIAL_INTERNAL_NOTE_DO_NOT_EXPOSE',
+        inspectionReportSubmitted: false,
+      },
+      submittedAt: new Date('2026-12-09T05:00:00.000Z'),
+      isActive: true,
+      createdAt: new Date('2026-12-09T05:00:00.000Z'),
+      updatedAt: new Date('2026-12-09T09:05:00.000Z'),
+    }));
+
+    const res = await requestJson<InstitutionPayload>('/api/institutions/me', {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+
+    assert.equal(res.status, 200);
+    const tracking = res.body.data?.institution?.verificationTracking;
+    assert.ok(tracking);
+    assert.equal(tracking.assignedOfficerName, 'Ananya Verma');
+    assert.equal(tracking.visitStatus, 'SCHEDULED');
+    assert.equal(tracking.appointmentTime, '11:00 AM – 12:30 PM');
+    assert.equal(
+      tracking.authorizedVisitNotes,
+      'Please keep original trust deed ready for verification.'
+    );
+    assert.equal(tracking.inspectionReportSubmitted, false);
+    assert.equal('internalReviewerNotes' in tracking, false);
+    assert.equal(JSON.stringify(res.body).includes('CONFIDENTIAL_INTERNAL_NOTE'), false);
   });
 });

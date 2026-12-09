@@ -4,6 +4,7 @@ import {
   IInstitution,
   IInstitutionAttachedDocument,
   IInstitutionRepresentativeProfile,
+  IInstitutionVerificationTracking,
   Institution,
   InstitutionDocumentCategory,
   InstitutionType,
@@ -24,6 +25,7 @@ import type {
   CreateInstitutionApplicationInput,
   SafeInstitutionApplicationDto,
   SafeInstitutionDocumentDto,
+  SafeVerificationTrackingDto,
 } from './i-institution.types';
 
 const ACTIVE_APPLICATION_STATUSES: ReadonlyArray<VerificationStatus> = [
@@ -76,7 +78,9 @@ interface InstitutionRecord {
   documents?: IInstitutionAttachedDocument[];
   declarationAccepted?: boolean;
   verificationStatus: VerificationStatus;
+  verificationTracking?: Partial<IInstitutionVerificationTracking>;
   rejectionReason?: string;
+  submittedAt?: Date | string;
   isActive: boolean;
   createdAt?: Date | string;
   updatedAt?: Date | string;
@@ -90,6 +94,7 @@ interface DtoFallback {
   representativeContactPhone?: string;
   documents?: SafeInstitutionDocumentDto[];
   declarationAccepted?: boolean;
+  assignedOfficerName?: string | null;
 }
 
 async function resolveWithSelect<T>(
@@ -115,6 +120,16 @@ function toIsoString(value: Date | string | undefined): string {
     return value;
   }
   return new Date().toISOString();
+}
+
+function toNullableIsoString(value: Date | string | undefined | null): string | null {
+  if (value instanceof Date) {
+    return value.toISOString();
+  }
+  if (typeof value === 'string' && value.trim()) {
+    return value;
+  }
+  return null;
 }
 
 function resolveEntityId(record: { _id?: { toString(): string }; id?: string }): string {
@@ -149,6 +164,26 @@ function toSafeDocumentDto(doc: StoredDocumentEntity): SafeInstitutionDocumentDt
     sizeBytes: doc.sizeBytes,
     uploadedAt: toIsoString(doc.createdAt),
     contentPath: buildDocumentContentPath(id),
+  };
+}
+
+function toSafeVerificationTracking(
+  tracking: Partial<IInstitutionVerificationTracking> | undefined,
+  assignedOfficerName: string | null
+): SafeVerificationTrackingDto {
+  return {
+    assignedOfficerName,
+    assignedAt: toNullableIsoString(tracking?.assignedAt),
+    visitStatus: tracking?.visitStatus ?? 'NOT_SCHEDULED',
+    appointmentDate: toNullableIsoString(tracking?.appointmentDate),
+    appointmentTime: tracking?.appointmentTime?.trim() || null,
+    visitCompletedAt: toNullableIsoString(tracking?.visitCompletedAt),
+    authorizedVisitNotes: tracking?.authorizedVisitNotes?.trim() || null,
+    inspectionReportSubmitted: Boolean(tracking?.inspectionReportSubmitted),
+    inspectionReportSubmittedAt: toNullableIsoString(
+      tracking?.inspectionReportSubmittedAt
+    ),
+    decidedAt: toNullableIsoString(tracking?.decidedAt),
   };
 }
 
@@ -215,10 +250,15 @@ function toSafeInstitutionDto(
     declarationAccepted:
       institution.declarationAccepted ?? fallback.declarationAccepted ?? false,
     verificationStatus: institution.verificationStatus,
+    verificationTracking: toSafeVerificationTracking(
+      institution.verificationTracking,
+      fallback.assignedOfficerName ?? null
+    ),
     rejectionReason:
       institution.verificationStatus === 'REJECTED'
         ? (institution.rejectionReason ?? null)
         : null,
+    submittedAt: toNullableIsoString(institution.submittedAt ?? institution.createdAt),
     isActive: institution.isActive,
     createdAt: toIsoString(institution.createdAt),
     updatedAt: toIsoString(institution.updatedAt),
@@ -485,8 +525,12 @@ export async function createInstitutionApplication(
       documents: attachedDocuments,
       declarationAccepted: true,
       declarationAcceptedAt: submittedAt,
-      // Security invariant: initial submitted status is always forced to PENDING on the server.
+      // Security invariant: initial submitted status & tracking are server-controlled.
       verificationStatus: 'PENDING',
+      verificationTracking: {
+        visitStatus: 'NOT_SCHEDULED',
+        inspectionReportSubmitted: false,
+      },
       submittedAt,
       isActive: true,
     })) as unknown as InstitutionRecord;
@@ -535,5 +579,17 @@ export async function getMyInstitutionApplication(
     return null;
   }
 
-  return toSafeInstitutionDto(institution, representative);
+  let assignedOfficerName: string | null = null;
+  const assignedOfficerId = institution.verificationTracking?.assignedOfficerId;
+  if (assignedOfficerId && Types.ObjectId.isValid(assignedOfficerId.toString())) {
+    const officer = await resolveWithSelect<{ name?: string }>(
+      User.findById(assignedOfficerId.toString()),
+      'name'
+    );
+    assignedOfficerName = officer?.name?.trim() || null;
+  }
+
+  return toSafeInstitutionDto(institution, representative, {
+    assignedOfficerName,
+  });
 }

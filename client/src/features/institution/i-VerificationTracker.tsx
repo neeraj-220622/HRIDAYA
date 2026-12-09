@@ -1,0 +1,512 @@
+import {
+  AlertCircle,
+  ArrowRight,
+  CalendarClock,
+  Check,
+  Clock,
+  FileCheck2,
+  MapPin,
+  ShieldAlert,
+  UserCheck,
+} from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { Card } from '../../components/common/Card';
+import { INSTITUTION_ROUTES } from './i-institution.routes';
+import type {
+  InstitutionApplication,
+  VisitStatus,
+} from './i-institution.types';
+
+type StageVisualState = 'completed' | 'current' | 'action_required' | 'upcoming';
+
+interface TrackerStage {
+  id: number;
+  title: string;
+  state: StageVisualState;
+  statusLabel: string;
+  dateLabel: string | null;
+  detail: string;
+}
+
+const STATE_STYLES: Record<
+  StageVisualState,
+  { badgeClass: string; nodeClass: string; lineClass: string }
+> = {
+  completed: {
+    badgeClass: 'border-[#3A2016]/20 bg-[#3A2016] text-[#FCF4EE]',
+    nodeClass: 'border-[#3A2016] bg-[#3A2016] text-[#FCF4EE]',
+    lineClass: 'bg-[#B85F38]',
+  },
+  current: {
+    badgeClass: 'border-[#B85F38]/35 bg-[#F2D9C9] text-[#B85F38]',
+    nodeClass: 'border-[#B85F38] bg-[#B85F38] text-[#FCF4EE] ring-4 ring-[#F2D9C9]',
+    lineClass: 'bg-[#EBD4C6]',
+  },
+  action_required: {
+    badgeClass: 'border-[#A8382A]/35 bg-[#A8382A]/12 text-[#A8382A]',
+    nodeClass: 'border-[#A8382A] bg-[#A8382A] text-[#FCF4EE] ring-4 ring-[#A8382A]/15',
+    lineClass: 'bg-[#EBD4C6]',
+  },
+  upcoming: {
+    badgeClass: 'border-[#EBD4C6] bg-[#F6E8DF] text-[#8A6A5C]',
+    nodeClass: 'border-[#EBD4C6] bg-[#FCF4EE] text-[#8A6A5C]',
+    lineClass: 'bg-[#EBD4C6]',
+  },
+};
+
+const VISIT_STATUS_LABELS: Record<VisitStatus, string> = {
+  NOT_SCHEDULED: 'Not Scheduled',
+  SCHEDULED: 'Scheduled',
+  RESCHEDULED: 'Rescheduled',
+  COMPLETED: 'Completed',
+  CANCELLED: 'Cancelled',
+};
+
+function formatDate(isoValue: string | null | undefined): string | null {
+  if (!isoValue) {
+    return null;
+  }
+  const date = new Date(isoValue);
+  if (Number.isNaN(date.getTime())) {
+    return null;
+  }
+  return date.toLocaleDateString('en-IN', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  });
+}
+
+function buildVerificationStages(
+  application: InstitutionApplication
+): TrackerStage[] {
+  const tracking = application.verificationTracking;
+  const status = application.verificationStatus;
+  const isRejected = status === 'REJECTED';
+  const isApproved = status === 'APPROVED';
+
+  const submittedDate = formatDate(application.submittedAt ?? application.createdAt);
+  const hasOfficer = Boolean(tracking.assignedOfficerName || tracking.assignedAt);
+  const assignedDate = formatDate(tracking.assignedAt);
+  const isVisitCompleted = tracking.visitStatus === 'COMPLETED';
+  const isVisitScheduled =
+    tracking.visitStatus === 'SCHEDULED' ||
+    tracking.visitStatus === 'RESCHEDULED';
+  const isVisitCancelled = tracking.visitStatus === 'CANCELLED';
+  const visitDate = formatDate(
+    tracking.visitCompletedAt ?? tracking.appointmentDate
+  );
+  const reportDate = formatDate(tracking.inspectionReportSubmittedAt);
+  const decisionDate = formatDate(tracking.decidedAt);
+
+  // Stage 1: Application Submitted
+  const stage1: TrackerStage = {
+    id: 1,
+    title: 'Application Submitted',
+    state: 'completed',
+    statusLabel: 'Completed',
+    dateLabel: submittedDate,
+    detail: `Onboarding application and ${application.documents.length} verification document(s) received.`,
+  };
+
+  // Stage 2: Field Officer Assigned
+  let stage2: TrackerStage;
+  if (hasOfficer) {
+    stage2 = {
+      id: 2,
+      title: 'Field Officer Assigned',
+      state: 'completed',
+      statusLabel: 'Completed',
+      dateLabel: assignedDate,
+      detail: tracking.assignedOfficerName
+        ? `Assigned field verification officer: ${tracking.assignedOfficerName}.`
+        : 'A verification officer has been assigned to your institution.',
+    };
+  } else if (isRejected) {
+    stage2 = {
+      id: 2,
+      title: 'Field Officer Assigned',
+      state: 'upcoming',
+      statusLabel: 'Closed',
+      dateLabel: null,
+      detail: 'Application decision was recorded prior to field officer assignment.',
+    };
+  } else {
+    stage2 = {
+      id: 2,
+      title: 'Field Officer Assigned',
+      state: 'current',
+      statusLabel: 'In Progress',
+      dateLabel: null,
+      detail: 'Awaiting field verification officer assignment from the HRIDAYA verification team.',
+    };
+  }
+
+  // Stage 3: Physical Verification Visit
+  let stage3: TrackerStage;
+  if (isVisitCompleted) {
+    stage3 = {
+      id: 3,
+      title: 'Physical Verification Visit',
+      state: 'completed',
+      statusLabel: 'Completed',
+      dateLabel: visitDate,
+      detail: 'On-site physical verification visit has been completed.',
+    };
+  } else if (isVisitScheduled && !isRejected) {
+    stage3 = {
+      id: 3,
+      title: 'Physical Verification Visit',
+      state: 'action_required',
+      statusLabel:
+        tracking.visitStatus === 'RESCHEDULED'
+          ? 'Rescheduled'
+          : 'Visit Scheduled',
+      dateLabel: formatDate(tracking.appointmentDate),
+      detail: tracking.appointmentTime
+        ? `Confirmed appointment at ${tracking.appointmentTime}. Please keep original documents ready.`
+        : 'Physical verification visit has been scheduled. See appointment details below.',
+    };
+  } else if (isVisitCancelled) {
+    stage3 = {
+      id: 3,
+      title: 'Physical Verification Visit',
+      state: 'action_required',
+      statusLabel: 'Reschedule Needed',
+      dateLabel: null,
+      detail: 'The previously scheduled visit was cancelled and awaits rescheduling.',
+    };
+  } else if (hasOfficer && !isRejected) {
+    stage3 = {
+      id: 3,
+      title: 'Physical Verification Visit',
+      state: 'current',
+      statusLabel: 'Awaiting Schedule',
+      dateLabel: null,
+      detail: 'Field officer assigned; awaiting visit date and time coordination.',
+    };
+  } else {
+    stage3 = {
+      id: 3,
+      title: 'Physical Verification Visit',
+      state: 'upcoming',
+      statusLabel: isRejected ? 'Closed' : 'Upcoming',
+      dateLabel: null,
+      detail: isRejected
+        ? 'Physical visit was not completed prior to administrative decision.'
+        : 'Physical inspection will be coordinated after a field officer is assigned.',
+    };
+  }
+
+  // Stage 4: Inspection Report Submitted
+  let stage4: TrackerStage;
+  if (tracking.inspectionReportSubmitted) {
+    stage4 = {
+      id: 4,
+      title: 'Inspection Report Submitted',
+      state: 'completed',
+      statusLabel: 'Completed',
+      dateLabel: reportDate,
+      detail: 'Field inspection findings have been submitted for final administrative review.',
+    };
+  } else if (isVisitCompleted && !isRejected && !isApproved) {
+    stage4 = {
+      id: 4,
+      title: 'Inspection Report Submitted',
+      state: 'current',
+      statusLabel: 'In Progress',
+      dateLabel: null,
+      detail: 'Physical visit completed; awaiting submission of the inspection report.',
+    };
+  } else {
+    stage4 = {
+      id: 4,
+      title: 'Inspection Report Submitted',
+      state: 'upcoming',
+      statusLabel: isRejected ? 'Closed' : 'Upcoming',
+      dateLabel: null,
+      detail: 'Report will be filed once the physical verification visit concludes.',
+    };
+  }
+
+  // Stage 5: Final Administrative Decision
+  let stage5: TrackerStage;
+  if (isApproved) {
+    stage5 = {
+      id: 5,
+      title: 'Final Administrative Decision',
+      state: 'completed',
+      statusLabel: 'Approved',
+      dateLabel: decisionDate,
+      detail:
+        'Your institution has been approved. Public needs management and surplus-food matching are now unlocked.',
+    };
+  } else if (isRejected) {
+    stage5 = {
+      id: 5,
+      title: 'Final Administrative Decision',
+      state: 'action_required',
+      statusLabel: 'Rejected',
+      dateLabel: decisionDate,
+      detail:
+        application.rejectionReason ??
+        'Your application was not approved in this verification cycle. Review the decision details below.',
+    };
+  } else if (tracking.inspectionReportSubmitted) {
+    stage5 = {
+      id: 5,
+      title: 'Final Administrative Decision',
+      state: 'current',
+      statusLabel: 'Under Final Review',
+      dateLabel: null,
+      detail: 'Inspection report received; awaiting final administrative approval decision.',
+    };
+  } else {
+    stage5 = {
+      id: 5,
+      title: 'Final Administrative Decision',
+      state: 'upcoming',
+      statusLabel: 'Upcoming',
+      dateLabel: null,
+      detail: 'Final approval will be recorded after inspection review.',
+    };
+  }
+
+  return [stage1, stage2, stage3, stage4, stage5];
+}
+
+export interface VerificationTrackerProps {
+  application: InstitutionApplication;
+}
+
+export function VerificationTracker({ application }: VerificationTrackerProps) {
+  const stages = buildVerificationStages(application);
+  const tracking = application.verificationTracking;
+  const isUnscheduled =
+    tracking.visitStatus === 'NOT_SCHEDULED' &&
+    !tracking.appointmentDate &&
+    !tracking.appointmentTime;
+  const formattedAppointmentDate = formatDate(tracking.appointmentDate);
+
+  return (
+    <div className="space-y-6">
+      {/* 5-Stage Verification Progress Timeline */}
+      <Card>
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-2 border-b border-[#EBD4C6] pb-4">
+          <div>
+            <p className="text-xs font-bold uppercase tracking-[0.14em] text-[#B85F38]">
+              Verification Progress Tracker
+            </p>
+            <h2 className="mt-1 font-display text-2xl text-[#2B1A12]">
+              Five-Stage Verification Journey
+            </h2>
+          </div>
+          <span className="rounded-full border border-[#EBD4C6] bg-[#F6E8DF] px-3 py-1 text-xs font-semibold text-[#3A2016]">
+            Current Status: {application.verificationStatus}
+          </span>
+        </div>
+
+        <ol className="space-y-0">
+          {stages.map((stage, index) => {
+            const style = STATE_STYLES[stage.state];
+            const isLast = index === stages.length - 1;
+
+            return (
+              <li key={stage.id} className="relative flex gap-4 pb-6 last:pb-0">
+                {!isLast && (
+                  <span
+                    aria-hidden="true"
+                    className={`absolute left-[15px] top-8 bottom-0 w-0.5 ${style.lineClass}`}
+                  />
+                )}
+
+                <span
+                  className={`relative z-10 flex h-8 w-8 shrink-0 items-center justify-center rounded-full border-2 text-xs font-bold ${style.nodeClass}`}
+                >
+                  {stage.state === 'completed' ? (
+                    <Check className="h-4 w-4" aria-hidden="true" />
+                  ) : stage.state === 'action_required' ? (
+                    <AlertCircle className="h-4 w-4" aria-hidden="true" />
+                  ) : stage.state === 'current' ? (
+                    <Clock className="h-4 w-4" aria-hidden="true" />
+                  ) : (
+                    stage.id
+                  )}
+                </span>
+
+                <div className="min-w-0 flex-1 rounded-2xl border border-[#EBD4C6] bg-[#F6E8DF]/55 p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-sm font-bold text-[#2B1A12]">{stage.title}</h3>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {stage.dateLabel && (
+                        <span className="text-xs font-medium text-[#8A6A5C]">
+                          {stage.dateLabel}
+                        </span>
+                      )}
+                      <span
+                        className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${style.badgeClass}`}
+                      >
+                        {stage.statusLabel}
+                      </span>
+                    </div>
+                  </div>
+                  <p className="mt-1.5 text-xs leading-relaxed text-[#8A6A5C]">
+                    {stage.detail}
+                  </p>
+                </div>
+              </li>
+            );
+          })}
+        </ol>
+      </Card>
+
+      {/* Dedicated Physical Verification Appointment Card */}
+      <Card>
+        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#EBD4C6] pb-4">
+          <div className="flex items-center gap-3">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#F2D9C9] text-[#B85F38]">
+              <CalendarClock className="h-5 w-5" aria-hidden="true" />
+            </span>
+            <div>
+              <h2 className="font-display text-xl text-[#2B1A12]">
+                Physical Verification Appointment
+              </h2>
+              <p className="text-xs text-[#8A6A5C]">
+                Confirmed visit schedule and field verification officer assignment.
+              </p>
+            </div>
+          </div>
+
+          <span className="rounded-full border border-[#EBD4C6] bg-[#F6E8DF] px-3 py-1 text-xs font-semibold text-[#3A2016]">
+            Visit Status: {VISIT_STATUS_LABELS[tracking.visitStatus]}
+          </span>
+        </div>
+
+        {isUnscheduled ? (
+          <div className="mt-4 space-y-3 rounded-2xl border border-[#EBD4C6] bg-[#F6E8DF]/65 p-4">
+            <p className="text-sm font-medium text-[#2B1A12]">
+              Your physical verification visit has not yet been scheduled. You will see
+              the confirmed appointment details here.
+            </p>
+            <div className="flex flex-wrap items-center gap-4 text-xs text-[#8A6A5C]">
+              <span className="inline-flex items-center gap-1.5">
+                <UserCheck className="h-3.5 w-3.5 text-[#B85F38]" aria-hidden="true" />
+                Field Officer:{' '}
+                <strong className="text-[#3A2016]">
+                  {tracking.assignedOfficerName ?? 'Pending assignment'}
+                </strong>
+              </span>
+            </div>
+          </div>
+        ) : (
+          <div className="mt-4 space-y-4">
+            <dl className="grid gap-4 rounded-2xl border border-[#EBD4C6] bg-[#F6E8DF]/65 p-4 text-xs sm:grid-cols-2 lg:grid-cols-4">
+              <div>
+                <dt className="font-semibold uppercase tracking-wide text-[#8A6A5C]">
+                  Appointment Date
+                </dt>
+                <dd className="mt-1 text-sm font-semibold text-[#2B1A12]">
+                  {formattedAppointmentDate ?? 'Not recorded'}
+                </dd>
+              </div>
+              <div>
+                <dt className="font-semibold uppercase tracking-wide text-[#8A6A5C]">
+                  Appointment Time
+                </dt>
+                <dd className="mt-1 text-sm font-semibold text-[#2B1A12]">
+                  {tracking.appointmentTime ?? 'Not recorded'}
+                </dd>
+              </div>
+              <div>
+                <dt className="font-semibold uppercase tracking-wide text-[#8A6A5C]">
+                  Field Officer
+                </dt>
+                <dd className="mt-1 text-sm font-semibold text-[#2B1A12]">
+                  {tracking.assignedOfficerName ?? 'Pending assignment'}
+                </dd>
+              </div>
+              <div>
+                <dt className="font-semibold uppercase tracking-wide text-[#8A6A5C]">
+                  Visit Status
+                </dt>
+                <dd className="mt-1 text-sm font-semibold text-[#B85F38]">
+                  {VISIT_STATUS_LABELS[tracking.visitStatus]}
+                </dd>
+              </div>
+            </dl>
+
+            {tracking.authorizedVisitNotes && (
+              <div className="rounded-2xl border border-[#EBD4C6] bg-[#FCF4EE] p-4 text-xs">
+                <p className="flex items-center gap-1.5 font-semibold uppercase tracking-wide text-[#8A6A5C]">
+                  <MapPin className="h-3.5 w-3.5 text-[#B85F38]" aria-hidden="true" />
+                  Inspection Visit Notes
+                </p>
+                <p className="mt-1.5 text-sm leading-relaxed text-[#2B1A12]">
+                  {tracking.authorizedVisitNotes}
+                </p>
+              </div>
+            )}
+          </div>
+        )}
+      </Card>
+
+      {/* Administrative Decision Callout for APPROVED or REJECTED */}
+      {application.verificationStatus === 'APPROVED' && (
+        <Card className="border-[#B85F38]/35 bg-[#F2D9C9]/45">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="flex items-start gap-3">
+              <FileCheck2 className="mt-0.5 h-6 w-6 shrink-0 text-[#B85F38]" aria-hidden="true" />
+              <div>
+                <h2 className="font-display text-xl text-[#2B1A12]">
+                  Institution Verified &amp; Approved
+                </h2>
+                <p className="mt-1 text-xs leading-relaxed text-[#3A2016]">
+                  Approved on{' '}
+                  <strong>{formatDate(tracking.decidedAt) ?? 'record'}</strong>.
+                  You can now access your verified institution dashboard.
+                </p>
+              </div>
+            </div>
+            <Link
+              to={INSTITUTION_ROUTES.DASHBOARD}
+              className="inline-flex items-center gap-2 rounded-full bg-[#3A2016] px-5 py-2.5 text-xs font-semibold text-[#FCF4EE] transition-colors hover:bg-[#B85F38]"
+            >
+              Open Institution Dashboard
+              <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+            </Link>
+          </div>
+        </Card>
+      )}
+
+      {application.verificationStatus === 'REJECTED' && (
+        <Card className="border-[#A8382A]/35 bg-[#A8382A]/8">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="flex items-start gap-3">
+              <ShieldAlert className="mt-0.5 h-6 w-6 shrink-0 text-[#A8382A]" aria-hidden="true" />
+              <div className="space-y-1.5">
+                <h2 className="font-display text-xl text-[#2B1A12]">
+                  Application Decision: Rejected
+                </h2>
+                <p className="text-xs leading-relaxed text-[#3A2016]">
+                  {application.rejectionReason ??
+                    'Your application could not be approved in the current verification cycle.'}
+                </p>
+                <p className="text-xs text-[#8A6A5C]">
+                  Next steps: Review the feedback, ensure your government registration and
+                  supporting records are current, and coordinate with HRIDAYA support.
+                </p>
+              </div>
+            </div>
+            <Link
+              to={INSTITUTION_ROUTES.REJECTED}
+              className="inline-flex items-center gap-2 rounded-full border border-[#A8382A]/40 bg-[#FCF4EE] px-4 py-2 text-xs font-semibold text-[#A8382A] transition-colors hover:bg-[#A8382A]/10"
+            >
+              View Decision Details
+              <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+            </Link>
+          </div>
+        </Card>
+      )}
+    </div>
+  );
+}

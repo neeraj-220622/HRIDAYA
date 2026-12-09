@@ -12,6 +12,29 @@ export const VERIFICATION_STATUSES = [
 ] as const;
 export type VerificationStatus = (typeof VERIFICATION_STATUSES)[number];
 
+export const VISIT_STATUSES = [
+  'NOT_SCHEDULED',
+  'SCHEDULED',
+  'RESCHEDULED',
+  'COMPLETED',
+  'CANCELLED',
+] as const;
+export type VisitStatus = (typeof VISIT_STATUSES)[number];
+
+export interface IInstitutionVerificationTracking {
+  assignedOfficerId?: Types.ObjectId;
+  assignedAt?: Date;
+  visitStatus: VisitStatus;
+  appointmentDate?: Date;
+  appointmentTime?: string;
+  visitCompletedAt?: Date;
+  authorizedVisitNotes?: string;
+  internalReviewerNotes?: string;
+  inspectionReportSubmitted: boolean;
+  inspectionReportSubmittedAt?: Date;
+  decidedAt?: Date;
+}
+
 export interface IInstitutionAddress {
   street: string;
   city: string;
@@ -67,6 +90,7 @@ export interface IInstitution {
   declarationAccepted?: boolean;
   declarationAcceptedAt?: Date;
   verificationStatus: VerificationStatus;
+  verificationTracking?: IInstitutionVerificationTracking;
   rejectionReason?: string;
   submittedAt?: Date;
   isActive: boolean;
@@ -136,6 +160,57 @@ const institutionLocationSchema = new Schema<IInstitutionLocation>(
   },
   { _id: false }
 );
+
+const institutionVerificationTrackingSchema =
+  new Schema<IInstitutionVerificationTracking>(
+    {
+      assignedOfficerId: {
+        type: Schema.Types.ObjectId,
+        ref: 'User',
+      },
+      assignedAt: {
+        type: Date,
+      },
+      visitStatus: {
+        type: String,
+        enum: {
+          values: VISIT_STATUSES,
+          message: '{VALUE} is not a valid physical visit status',
+        },
+        default: 'NOT_SCHEDULED',
+      },
+      appointmentDate: {
+        type: Date,
+      },
+      appointmentTime: {
+        type: String,
+        trim: true,
+      },
+      visitCompletedAt: {
+        type: Date,
+      },
+      authorizedVisitNotes: {
+        type: String,
+        trim: true,
+      },
+      internalReviewerNotes: {
+        type: String,
+        trim: true,
+        select: false,
+      },
+      inspectionReportSubmitted: {
+        type: Boolean,
+        default: false,
+      },
+      inspectionReportSubmittedAt: {
+        type: Date,
+      },
+      decidedAt: {
+        type: Date,
+      },
+    },
+    { _id: false }
+  );
 
 const institutionAttachedDocumentSchema =
   new Schema<IInstitutionAttachedDocument>(
@@ -285,6 +360,9 @@ const institutionSchema = new Schema<IInstitution>(
         message: '{VALUE} is not a valid verification status',
       },
       default: 'NOT_SUBMITTED',
+    },
+    verificationTracking: {
+      type: institutionVerificationTrackingSchema,
     },
     rejectionReason: {
       type: String,

@@ -101,10 +101,10 @@ export function InstitutionOnboardingPage() {
     (targetStep <= currentStep || targetStep <= highestCompletedStep + 1);
 
   return (
-    <InstitutionShell subtitle="Institution Onboarding">
-      <div className="space-y-6">
+    <InstitutionShell subtitle="Institution Onboarding" lockDesktopViewport>
+      <div className="flex flex-col gap-6 lg:min-h-0 lg:flex-1">
         {/* Compact mobile/tablet stepper */}
-        <div className="rounded-[20px] border border-[#EBD4C6] bg-[#FCF4EE] p-4 shadow-[0_2px_10px_rgba(80,40,20,0.06)] lg:hidden">
+        <div className="shrink-0 rounded-[20px] border border-[#EBD4C6] bg-[#FCF4EE] p-4 shadow-[0_2px_10px_rgba(80,40,20,0.06)] lg:hidden">
           <div className="flex items-center justify-between gap-2 text-xs font-semibold text-[#3A2016]">
             <span>
               Step {currentStep} of {ONBOARDING_STEPS.length}:{' '}
@@ -145,9 +145,9 @@ export function InstitutionOnboardingPage() {
           </div>
         </div>
 
-        <div className="grid gap-8 lg:grid-cols-12 lg:items-start">
-          {/* Left Desktop Intro & 4-Step Progress Indicator */}
-          <aside className="space-y-6 lg:sticky lg:top-8 lg:col-span-4">
+        <div className="grid gap-8 lg:min-h-0 lg:flex-1 lg:grid-cols-12 lg:items-stretch">
+          {/* Left Desktop Intro & 4-Step Progress Indicator (Independently Scrollable) */}
+          <aside className="space-y-6 lg:col-span-4 lg:h-full lg:min-h-0 lg:overflow-y-auto lg:pr-2 lg:pb-4">
             <div className="space-y-3">
               <span className="inline-block rounded-full border border-[#EBD4C6] bg-[#FCF4EE] px-3.5 py-1 text-xs font-semibold uppercase tracking-[0.12em] text-[#B85F38]">
                 Care Institution Verification
@@ -235,8 +235,8 @@ export function InstitutionOnboardingPage() {
             </div>
           </aside>
 
-          {/* Right Active Onboarding Card */}
-          <div className="lg:col-span-8">
+          {/* Right Active Onboarding Card (Remains Fixed Within Desktop Viewport) */}
+          <div className="lg:col-span-8 lg:h-full lg:min-h-0 lg:overflow-y-auto lg:pr-1 lg:pb-4">
             <InstitutionOnboardingForm
               currentStep={currentStep}
               onStepChange={setCurrentStep}

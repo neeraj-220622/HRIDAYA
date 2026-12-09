@@ -13,6 +13,26 @@ export const INSTITUTION_TYPE_OPTIONS = [
 
 export type InstitutionType = (typeof INSTITUTION_TYPE_OPTIONS)[number]['value'];
 
+export type VisitStatus =
+  | 'NOT_SCHEDULED'
+  | 'SCHEDULED'
+  | 'RESCHEDULED'
+  | 'COMPLETED'
+  | 'CANCELLED';
+
+export interface VerificationTracking {
+  assignedOfficerName: string | null;
+  assignedAt: string | null;
+  visitStatus: VisitStatus;
+  appointmentDate: string | null;
+  appointmentTime: string | null;
+  visitCompletedAt: string | null;
+  authorizedVisitNotes: string | null;
+  inspectionReportSubmitted: boolean;
+  inspectionReportSubmittedAt: string | null;
+  decidedAt: string | null;
+}
+
 export type VerificationStatus =
   | 'NOT_SUBMITTED'
   | 'PENDING'
@@ -123,7 +143,9 @@ export interface InstitutionApplication {
   documents: UploadedDocumentRecord[];
   declarationAccepted: boolean;
   verificationStatus: VerificationStatus;
+  verificationTracking: VerificationTracking;
   rejectionReason: string | null;
+  submittedAt: string | null;
   isActive: boolean;
   createdAt: string;
   updatedAt: string;

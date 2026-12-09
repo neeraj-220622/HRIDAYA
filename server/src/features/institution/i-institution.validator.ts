@@ -11,6 +11,7 @@ export const REGISTRATION_NUMBER_REGEX = /^[A-Za-z0-9][A-Za-z0-9\s/-]{2,59}$/;
 
 const FORBIDDEN_CLIENT_FIELDS = [
   'verificationStatus',
+  'verificationTracking',
   'userId',
   'representativeId',
   'representatives',

@@ -17,6 +17,7 @@ import { Button } from '../../components/common/Button';
 import { Card } from '../../components/common/Card';
 import { DocumentPreviewModal } from './i-DocumentPreviewModal';
 import { InstitutionShell } from './i-InstitutionShell';
+import { VerificationTracker } from './i-VerificationTracker';
 import { formatDocumentSize } from './i-institution.service';
 import { getInstitutionRouteForApplication } from './i-institution.routes';
 import {
@@ -81,15 +82,9 @@ export function InstitutionPendingPage() {
     );
   }
 
-  if (
-    !application ||
-    (application.verificationStatus !== 'PENDING' &&
-      application.verificationStatus !== 'UNDER_REVIEW')
-  ) {
+  if (!application || application.verificationStatus === 'NOT_SUBMITTED') {
     return <Navigate to={getInstitutionRouteForApplication(application)} replace />;
   }
-
-  const isUnderReview = application.verificationStatus === 'UNDER_REVIEW';
 
   return (
     <InstitutionShell subtitle="Verification Status">
@@ -125,9 +120,8 @@ export function InstitutionPendingPage() {
                   {application.name}
                 </h1>
                 <p className="max-w-2xl text-sm leading-relaxed text-[#8A6A5C]">
-                  {isUnderReview
-                    ? 'Your application is currently under review by the HRIDAYA verification team. Physical inspection coordination and verification checks are in progress.'
-                    : 'Your onboarding application has been submitted and is awaiting verification review. Physical verification and administrative review are required before public needs can be published.'}
+                  Track your live verification milestones, field inspection appointment,
+                  and final administrative review status below.
                 </p>
               </div>
 
@@ -195,7 +189,7 @@ export function InstitutionPendingPage() {
                 <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-[#B85F38]" aria-hidden="true" />
                 <div>
                   <p className="text-xs font-semibold uppercase tracking-wide text-[#8A6A5C]">
-                    What Happens Next
+                    Needs Publishing Gate
                   </p>
                   <p className="mt-1 text-xs leading-relaxed text-[#2B1A12]">
                     Public needs posting and donor matching remain locked until your institution
@@ -244,6 +238,8 @@ export function InstitutionPendingPage() {
             )}
           </div>
         </Card>
+
+        <VerificationTracker application={application} />
       </div>
 
       <DocumentPreviewModal
