@@ -2,7 +2,6 @@ import { useState } from 'react';
 import {
   AlertCircle,
   Building2,
-  CheckCircle2,
   Clock,
   Eye,
   FileText,
@@ -12,7 +11,7 @@ import {
   ShieldCheck,
   UserCheck,
 } from 'lucide-react';
-import { Navigate, useLocation } from 'react-router-dom';
+import { Navigate } from 'react-router-dom';
 import { Button } from '../../components/common/Button';
 import { Card } from '../../components/common/Card';
 import { DocumentPreviewModal } from './i-DocumentPreviewModal';
@@ -26,19 +25,11 @@ import {
 } from './i-institution.types';
 import { useInstitutionApplication } from './i-useInstitutionApplication';
 
-interface PendingLocationState {
-  justSubmitted?: boolean;
-}
-
 function formatInstitutionType(type: string): string {
   return type === 'ORPHANAGE' ? 'Orphanage' : 'Old-Age Home';
 }
 
 export function InstitutionPendingPage() {
-  const location = useLocation();
-  const justSubmitted = Boolean(
-    (location.state as PendingLocationState | null)?.justSubmitted
-  );
   const { application, isLoading, error, reload } = useInstitutionApplication();
   const [previewDoc, setPreviewDoc] = useState<UploadedDocumentRecord | null>(null);
 
@@ -88,23 +79,7 @@ export function InstitutionPendingPage() {
 
   return (
     <InstitutionShell subtitle="Verification Status" wideContainer>
-      <div className="space-y-6">
-        {justSubmitted && (
-          <div
-            role="status"
-            className="flex items-start gap-3 rounded-[18px] border border-[#E9B68F] bg-[#FCF4EE] p-4 text-sm text-[#3A2016] shadow-[0_2px_10px_rgba(80,40,20,0.06)]"
-          >
-            <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-[#B85F38]" aria-hidden="true" />
-            <div>
-              <p className="font-semibold">Institution application submitted successfully</p>
-              <p className="mt-0.5 text-xs text-[#8A6A5C]">
-                Your onboarding details and verification documents are now queued for review.
-              </p>
-            </div>
-          </div>
-        )}
-
-        <div className="grid min-h-0 gap-6 lg:grid-cols-12 lg:items-start">
+      <div className="grid min-h-0 gap-6 lg:grid-cols-12 lg:items-start">
           {/* Left Half: One Unified Institution Information Card (Details + Scrollable Documents) */}
           <div className="min-w-0 min-h-0 lg:col-span-5">
             <Card className="relative flex min-h-0 flex-col overflow-hidden p-5 sm:p-6">
@@ -254,7 +229,6 @@ export function InstitutionPendingPage() {
             <VerificationTracker application={application} />
           </div>
         </div>
-      </div>
 
       <DocumentPreviewModal
         document={previewDoc}
