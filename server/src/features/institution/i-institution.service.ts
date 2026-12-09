@@ -1,4 +1,4 @@
-import { Types } from 'mongoose';
+import mongoose, { Types } from 'mongoose';
 import { AppError } from '../../middleware/error.middleware';
 import {
   IInstitution,
@@ -23,6 +23,9 @@ import {
 } from './i-institution-storage';
 import type {
   CreateInstitutionApplicationInput,
+  DashboardContributionSummaryDto,
+  DashboardNeedSummaryDto,
+  InstitutionDashboardSummaryDto,
   SafeInstitutionApplicationDto,
   SafeInstitutionDocumentDto,
   SafeVerificationTrackingDto,
@@ -592,4 +595,149 @@ export async function getMyInstitutionApplication(
   return toSafeInstitutionDto(institution, representative, {
     assignedOfficerName,
   });
+}
+
+const ACTIVE_NEED_STATUSES = ['OPEN', 'ACTIVE', 'PUBLISHED', 'PARTIALLY_FULFILLED'];
+const FULFILLED_NEED_STATUSES = ['FULFILLED', 'COMPLETED'];
+
+function mapNeedDoc(raw: Record<string, unknown>): DashboardNeedSummaryDto {
+  return {
+    id: raw._id ? String(raw._id) : '',
+    title: typeof raw.title === 'string' ? raw.title : 'Institutional Need',
+    category: typeof raw.category === 'string' ? raw.category : 'ESSENTIALS',
+    quantityRequired:
+      typeof raw.quantityRequired === 'number' ? raw.quantityRequired : 0,
+    remainingQuantity:
+      typeof raw.remainingQuantity === 'number' ? raw.remainingQuantity : 0,
+    unit: typeof raw.unit === 'string' ? raw.unit : 'units',
+    urgency: typeof raw.urgency === 'string' ? raw.urgency : 'NORMAL',
+    status: typeof raw.status === 'string' ? raw.status : 'OPEN',
+    createdAt: toIsoString(raw.createdAt as Date | string | undefined),
+  };
+}
+
+function mapContributionDoc(
+  raw: Record<string, unknown>
+): DashboardContributionSummaryDto {
+  return {
+    id: raw._id ? String(raw._id) : '',
+    needTitle:
+      typeof raw.needTitle === 'string' ? raw.needTitle : 'Community Contribution',
+    donorName: typeof raw.donorName === 'string' ? raw.donorName : 'HRIDAYA Donor',
+    quantity: typeof raw.quantity === 'number' ? raw.quantity : 0,
+    unit: typeof raw.unit === 'string' ? raw.unit : 'units',
+    status: typeof raw.status === 'string' ? raw.status : 'PLEDGED',
+    createdAt: toIsoString(raw.createdAt as Date | string | undefined),
+  };
+}
+
+async function queryInstitutionOperationalData(
+  institutionObjectId: Types.ObjectId
+): Promise<{
+  stats: InstitutionDashboardSummaryDto['stats'];
+  recentRequests: DashboardNeedSummaryDto[];
+  recentContributions: DashboardContributionSummaryDto[];
+}> {
+  if (mongoose.connection.readyState !== 1 || !mongoose.connection.db) {
+    return {
+      stats: {
+        activeRequests: 0,
+        incomingContributions: 0,
+        fulfilledRequests: 0,
+      },
+      recentRequests: [],
+      recentContributions: [],
+    };
+  }
+
+  const db = mongoose.connection.db;
+  const needsCol = db.collection('needs');
+  const donationsCol = db.collection('donations');
+
+  const [
+    activeRequests,
+    fulfilledRequests,
+    incomingContributions,
+    rawRecentRequests,
+    rawRecentContributions,
+  ] = await Promise.all([
+    needsCol.countDocuments({
+      institutionId: institutionObjectId,
+      status: { $in: ACTIVE_NEED_STATUSES },
+    }),
+    needsCol.countDocuments({
+      institutionId: institutionObjectId,
+      status: { $in: FULFILLED_NEED_STATUSES },
+    }),
+    donationsCol.countDocuments({
+      institutionId: institutionObjectId,
+      status: { $nin: ['CANCELLED', 'REJECTED'] },
+    }),
+    needsCol
+      .find({ institutionId: institutionObjectId })
+      .sort({ createdAt: -1 })
+      .limit(5)
+      .toArray(),
+    donationsCol
+      .find({ institutionId: institutionObjectId })
+      .sort({ createdAt: -1 })
+      .limit(5)
+      .toArray(),
+  ]);
+
+  return {
+    stats: {
+      activeRequests,
+      incomingContributions,
+      fulfilledRequests,
+    },
+    recentRequests: rawRecentRequests.map((doc) =>
+      mapNeedDoc(doc as Record<string, unknown>)
+    ),
+    recentContributions: rawRecentContributions.map((doc) =>
+      mapContributionDoc(doc as Record<string, unknown>)
+    ),
+  };
+}
+
+export async function getInstitutionDashboardSummary(
+  authenticatedUserId: string
+): Promise<InstitutionDashboardSummaryDto> {
+  const representative = await loadAuthorizedRepresentative(authenticatedUserId);
+  const representativeObjectId = new Types.ObjectId(representative.userId);
+
+  const institution = (await Institution.findOne({
+    representatives: representativeObjectId,
+    isActive: true,
+  })) as InstitutionRecord | null;
+
+  if (!institution) {
+    throw new AppError(
+      'Complete institution onboarding before accessing the operational dashboard',
+      403,
+      'INSTITUTION_NOT_ONBOARDED'
+    );
+  }
+
+  if (institution.verificationStatus !== 'APPROVED') {
+    throw new AppError(
+      'Operational dashboard is restricted until your institution verification is APPROVED',
+      403,
+      'INSTITUTION_NOT_APPROVED'
+    );
+  }
+
+  const institutionIdStr = resolveEntityId(institution);
+  const institutionObjectId = Types.ObjectId.isValid(institutionIdStr)
+    ? new Types.ObjectId(institutionIdStr)
+    : representativeObjectId;
+
+  const operational = await queryInstitutionOperationalData(institutionObjectId);
+
+  return {
+    institution: toSafeInstitutionDto(institution, representative),
+    stats: operational.stats,
+    recentRequests: operational.recentRequests,
+    recentContributions: operational.recentContributions,
+  };
 }

@@ -3,7 +3,9 @@ import { InstitutionDashboardPage } from './features/institution/i-InstitutionDa
 import { InstitutionEntryRedirect } from './features/institution/i-InstitutionEntryRedirect';
 import { InstitutionOnboardingPage } from './features/institution/i-InstitutionOnboardingPage';
 import { InstitutionPendingPage } from './features/institution/i-InstitutionPendingPage';
+import { InstitutionProfilePage } from './features/institution/i-InstitutionProfilePage';
 import { InstitutionRejectedPage } from './features/institution/i-InstitutionRejectedPage';
+import { InstitutionWorkspacePage } from './features/institution/i-InstitutionWorkspacePage';
 import { INSTITUTION_ROUTES } from './features/institution/i-institution.routes';
 import { HealthStatus } from './pages/HealthStatus';
 import { Home } from './pages/Home';
@@ -41,6 +43,38 @@ export default function App() {
         <Route
           path={INSTITUTION_ROUTES.DASHBOARD}
           element={<InstitutionDashboardPage />}
+        />
+        <Route
+          path={INSTITUTION_ROUTES.REQUESTS}
+          element={<InstitutionWorkspacePage section="requests" />}
+        />
+        <Route
+          path={INSTITUTION_ROUTES.REQUEST_NEW}
+          element={<InstitutionWorkspacePage section="new-request" />}
+        />
+        <Route
+          path={INSTITUTION_ROUTES.REQUEST_DETAIL}
+          element={<InstitutionWorkspacePage section="request-detail" />}
+        />
+        <Route
+          path={INSTITUTION_ROUTES.DONATIONS}
+          element={<InstitutionWorkspacePage section="donations" />}
+        />
+        <Route
+          path={INSTITUTION_ROUTES.DONATION_DETAIL}
+          element={<InstitutionWorkspacePage section="donation-detail" />}
+        />
+        <Route
+          path={INSTITUTION_ROUTES.OFFERS}
+          element={<InstitutionWorkspacePage section="offers" />}
+        />
+        <Route
+          path={INSTITUTION_ROUTES.HISTORY}
+          element={<InstitutionWorkspacePage section="history" />}
+        />
+        <Route
+          path={INSTITUTION_ROUTES.PROFILE}
+          element={<InstitutionProfilePage />}
         />
         <Route
           path={INSTITUTION_ROUTES.REJECTED}

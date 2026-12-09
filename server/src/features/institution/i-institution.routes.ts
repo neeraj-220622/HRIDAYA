@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { authenticate, authorizeRoles } from '../../middleware/auth.middleware';
 import {
   downloadDocumentContent,
+  getInstitutionDashboard,
   getMyInstitution,
   registerInstitution,
   removeDocument,
@@ -37,6 +38,11 @@ router.get(
   '/me',
   authorizeRoles('INSTITUTION_REPRESENTATIVE'),
   getMyInstitution
+);
+router.get(
+  '/dashboard',
+  authorizeRoles('INSTITUTION_REPRESENTATIVE'),
+  getInstitutionDashboard
 );
 
 export default router;

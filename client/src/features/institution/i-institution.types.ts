@@ -169,6 +169,46 @@ export interface InstitutionDocumentUploadResponse {
   };
 }
 
+export interface DashboardNeedSummary {
+  id: string;
+  title: string;
+  category: string;
+  quantityRequired: number;
+  remainingQuantity: number;
+  unit: string;
+  urgency: string;
+  status: string;
+  createdAt: string;
+}
+
+export interface DashboardContributionSummary {
+  id: string;
+  needTitle: string;
+  donorName: string;
+  quantity: number;
+  unit: string;
+  status: string;
+  createdAt: string;
+}
+
+export interface InstitutionDashboardData {
+  institution: InstitutionApplication;
+  stats: {
+    activeRequests: number;
+    incomingContributions: number;
+    fulfilledRequests: number;
+  };
+  recentRequests: DashboardNeedSummary[];
+  recentContributions: DashboardContributionSummary[];
+}
+
+export interface InstitutionDashboardApiResponse {
+  success: boolean;
+  message: string;
+  code?: string;
+  data?: InstitutionDashboardData;
+}
+
 export type InstitutionOnboardingStep = 1 | 2 | 3 | 4;
 
 export interface OnboardingFormState {

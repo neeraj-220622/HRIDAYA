@@ -89,3 +89,36 @@ export interface SafeInstitutionApplicationDto {
   createdAt: string;
   updatedAt: string;
 }
+
+export interface DashboardNeedSummaryDto {
+  id: string;
+  title: string;
+  category: string;
+  quantityRequired: number;
+  remainingQuantity: number;
+  unit: string;
+  urgency: string;
+  status: string;
+  createdAt: string;
+}
+
+export interface DashboardContributionSummaryDto {
+  id: string;
+  needTitle: string;
+  donorName: string;
+  quantity: number;
+  unit: string;
+  status: string;
+  createdAt: string;
+}
+
+export interface InstitutionDashboardSummaryDto {
+  institution: SafeInstitutionApplicationDto;
+  stats: {
+    activeRequests: number;
+    incomingContributions: number;
+    fulfilledRequests: number;
+  };
+  recentRequests: DashboardNeedSummaryDto[];
+  recentContributions: DashboardContributionSummaryDto[];
+}

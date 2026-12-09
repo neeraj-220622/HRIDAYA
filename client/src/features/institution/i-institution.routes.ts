@@ -5,6 +5,14 @@ export const INSTITUTION_ROUTES = {
   ONBOARDING: '/institution/onboarding',
   PENDING: '/institution/pending',
   DASHBOARD: '/institution/dashboard',
+  REQUESTS: '/institution/requests',
+  REQUEST_NEW: '/institution/requests/new',
+  REQUEST_DETAIL: '/institution/requests/:requestId',
+  DONATIONS: '/institution/donations',
+  DONATION_DETAIL: '/institution/donations/:donationId',
+  OFFERS: '/institution/offers',
+  HISTORY: '/institution/history',
+  PROFILE: '/institution/profile',
   REJECTED: '/institution/rejected',
 } as const;
 

@@ -33,3 +33,4 @@
 | `DELETE` | `/api/institutions/documents/:documentId` | JWT + Owner `INSTITUTION_REPRESENTATIVE` | Delete unsubmitted uploaded document & private disk file |
 | `POST` | `/api/institutions/register` | JWT + `INSTITUTION_REPRESENTATIVE` | Submit verified 4-step application (`documentIds`, `declarationAccepted: true`), forces `verificationStatus: 'PENDING'` |
 | `GET` | `/api/institutions/me` | JWT + `INSTITUTION_REPRESENTATIVE` | Retrieve authenticated representative's institution record & status |
+| `GET` | `/api/institutions/dashboard` | JWT + `INSTITUTION_REPRESENTATIVE` (`APPROVED` only) | Operational summary counts and recent institution-scoped requests/contributions (`403` if unapproved) |

@@ -6,6 +6,7 @@ import { parseMultipartDocumentRequest } from './i-institution-multipart';
 import {
   createInstitutionApplication,
   deleteInstitutionDocument,
+  getInstitutionDashboardSummary,
   getInstitutionDocumentContent,
   getMyInstitutionApplication,
   uploadInstitutionDocument,
@@ -118,6 +119,22 @@ export const getMyInstitution = asyncHandler(
       data: {
         institution,
       },
+    });
+  }
+);
+
+export const getInstitutionDashboard = asyncHandler(
+  async (req: Request, res: Response): Promise<void> => {
+    if (!req.user) {
+      throw new AppError('Authentication required', 401);
+    }
+
+    const dashboard = await getInstitutionDashboardSummary(req.user.id);
+
+    res.status(200).json({
+      success: true,
+      message: 'Institution dashboard fetched successfully',
+      data: dashboard,
     });
   }
 );

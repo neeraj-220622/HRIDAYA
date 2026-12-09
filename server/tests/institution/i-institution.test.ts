@@ -907,3 +907,147 @@ describe('GET /api/institutions/me', () => {
     assert.equal(JSON.stringify(res.body).includes('CONFIDENTIAL_INTERNAL_NOTE'), false);
   });
 });
+
+describe('GET /api/institutions/dashboard', () => {
+  test('allows APPROVED institution representative and scopes metrics strictly to owned institution', async () => {
+    const repId = new Types.ObjectId();
+    const institutionId = new Types.ObjectId();
+    const token = signTestJwt(repId.toString(), 'INSTITUTION_REPRESENTATIVE');
+
+    mock.method(User, 'findById', async () => ({
+      _id: repId,
+      name: 'Priya Nair',
+      email: 'priya@ashakiran.org',
+      phone: '9845098450',
+      role: 'INSTITUTION_REPRESENTATIVE',
+      isActive: true,
+    }));
+
+    mock.method(Institution, 'findOne', async () => ({
+      _id: institutionId,
+      name: 'Asha Kiran Children Home',
+      institutionType: 'ORPHANAGE',
+      registrationNumber: 'REG/KA/2021/0042',
+      description: 'Residential care for children',
+      contactEmail: 'office@ashakiran.org',
+      contactPhone: '9876543210',
+      residentCapacity: 65,
+      address: {
+        street: '42 Gandhi Bazaar Main Road',
+        city: 'Bengaluru Urban',
+        district: 'Bengaluru Urban',
+        state: 'Karnataka',
+        postalCode: '560004',
+        country: 'India',
+      },
+      representativeProfile: {
+        userId: repId,
+        designation: 'Managing Trustee',
+        contactPhone: '9845012345',
+      },
+      documents: [],
+      declarationAccepted: true,
+      verificationStatus: 'APPROVED',
+      verificationTracking: {
+        visitStatus: 'COMPLETED',
+        inspectionReportSubmitted: true,
+        decidedAt: new Date('2026-12-09T08:00:00.000Z'),
+      },
+      submittedAt: new Date('2026-12-08T10:00:00.000Z'),
+      isActive: true,
+      createdAt: new Date('2026-12-08T10:00:00.000Z'),
+      updatedAt: new Date('2026-12-09T08:00:00.000Z'),
+    }));
+
+    const { status, body } = await requestJson<{
+      institution: { id: string; verificationStatus: string };
+      stats: {
+        activeRequests: number;
+        incomingContributions: number;
+        fulfilledRequests: number;
+      };
+      recentRequests: unknown[];
+      recentContributions: unknown[];
+    }>('/api/institutions/dashboard', {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+
+    assert.equal(status, 200);
+    assert.equal(body.success, true);
+    assert.equal(body.data?.institution.id, institutionId.toString());
+    assert.equal(body.data?.institution.verificationStatus, 'APPROVED');
+    assert.equal(typeof body.data?.stats.activeRequests, 'number');
+    assert.equal(typeof body.data?.stats.incomingContributions, 'number');
+    assert.equal(typeof body.data?.stats.fulfilledRequests, 'number');
+    assert.ok(Array.isArray(body.data?.recentRequests));
+    assert.ok(Array.isArray(body.data?.recentContributions));
+  });
+
+  test('blocks PENDING, UNDER_REVIEW, REJECTED, and non-onboarded accounts with HTTP 403', async () => {
+    for (const statusValue of ['PENDING', 'UNDER_REVIEW', 'REJECTED', null] as const) {
+      const repId = new Types.ObjectId();
+      const token = signTestJwt(repId.toString(), 'INSTITUTION_REPRESENTATIVE');
+
+      mock.method(User, 'findById', async () => ({
+        _id: repId,
+        name: 'Priya Nair',
+        email: 'priya@ashakiran.org',
+        phone: '9845098450',
+        role: 'INSTITUTION_REPRESENTATIVE',
+        isActive: true,
+      }));
+
+      mock.method(Institution, 'findOne', async () =>
+        statusValue
+          ? {
+              _id: new Types.ObjectId(),
+              name: 'Pending Care Home',
+              institutionType: 'ORPHANAGE',
+              description: 'Care',
+              contactEmail: 'care@example.org',
+              contactPhone: '9876543210',
+              address: {
+                street: '10 Road',
+                city: 'Bengaluru',
+                state: 'Karnataka',
+                postalCode: '560004',
+                country: 'India',
+              },
+              verificationStatus: statusValue,
+              isActive: true,
+            }
+          : null
+      );
+
+      const { status, body } = await requestJson('/api/institutions/dashboard', {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+
+      assert.equal(status, 403);
+      assert.equal(body.success, false);
+      assert.equal(
+        body.code,
+        statusValue ? 'INSTITUTION_NOT_APPROVED' : 'INSTITUTION_NOT_ONBOARDED'
+      );
+      mock.restoreAll();
+    }
+  });
+
+  test('blocks unauthenticated requests (401) and other roles like DONOR (403)', async () => {
+    const unauth = await requestJson('/api/institutions/dashboard');
+    assert.equal(unauth.status, 401);
+
+    const donorId = new Types.ObjectId();
+    const donorToken = signTestJwt(donorId.toString(), 'DONOR');
+    mock.method(User, 'findById', async () => ({
+      _id: donorId,
+      role: 'DONOR',
+      isActive: true,
+    }));
+
+    const forbidden = await requestJson('/api/institutions/dashboard', {
+      headers: { Authorization: `Bearer ${donorToken}` },
+    });
+    assert.equal(forbidden.status, 403);
+  });
+});

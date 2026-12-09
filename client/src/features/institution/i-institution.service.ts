@@ -4,6 +4,8 @@ import {
   INSTITUTION_DOCUMENT_MAX_BYTES,
   type InstitutionApiResponse,
   type InstitutionApplication,
+  type InstitutionDashboardApiResponse,
+  type InstitutionDashboardData,
   type InstitutionDocumentCategory,
   type InstitutionDocumentUploadResponse,
   type InstitutionOnboardingPayload,
@@ -240,4 +242,19 @@ export async function fetchMyInstitutionApplication(): Promise<InstitutionApplic
   }
 
   return body.data.institution;
+}
+
+export async function fetchInstitutionDashboard(): Promise<InstitutionDashboardData> {
+  const response = await api.get<InstitutionDashboardApiResponse>(
+    '/institutions/dashboard'
+  );
+  const body = response.data;
+
+  if (!body?.success || !body.data?.institution) {
+    throw new Error(
+      body?.message || 'Unexpected response while loading institution dashboard.'
+    );
+  }
+
+  return body.data;
 }
