@@ -11,11 +11,16 @@ export const USER_ROLES = [
 
 export type UserRole = (typeof USER_ROLES)[number];
 
+export const AUTH_PROVIDERS = ['LOCAL', 'GOOGLE'] as const;
+export type AuthProvider = (typeof AUTH_PROVIDERS)[number];
+
 export interface IUser {
   name: string;
   email: string;
   phone: string;
-  passwordHash: string;
+  passwordHash?: string;
+  authProvider: AuthProvider;
+  googleId?: string;
   role: UserRole;
   isActive: boolean;
   createdAt: Date;
@@ -54,8 +59,31 @@ const userSchema = new Schema<IUser>(
     },
     passwordHash: {
       type: String,
-      required: [true, 'Password hash is required'],
+      required: [
+        function (this: IUser): boolean {
+          return (this.authProvider ?? 'LOCAL') === 'LOCAL';
+        },
+        'Password hash is required',
+      ],
       select: false,
+    },
+    authProvider: {
+      type: String,
+      enum: {
+        values: AUTH_PROVIDERS,
+        message: '{VALUE} is not a valid authentication provider',
+      },
+      default: 'LOCAL',
+    },
+    googleId: {
+      type: String,
+      trim: true,
+      required: [
+        function (this: IUser): boolean {
+          return this.authProvider === 'GOOGLE';
+        },
+        'Google ID is required for Google accounts',
+      ],
     },
     role: {
       type: String,
@@ -78,6 +106,14 @@ const userSchema = new Schema<IUser>(
     toObject: {
       transform: stripPasswordHash,
     },
+  }
+);
+
+userSchema.index(
+  { googleId: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { googleId: { $type: 'string' } },
   }
 );
 

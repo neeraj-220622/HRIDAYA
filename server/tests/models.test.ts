@@ -87,18 +87,49 @@ test('User schema trims fields, normalizes email to lowercase, and sets defaults
   assert.equal(user.name, 'Asha Rao');
   assert.equal(user.email, 'asha.rao@example.com');
   assert.equal(user.phone, '+91-9988776655');
+  assert.equal(user.authProvider, 'LOCAL');
   assert.equal(user.isActive, true);
   assert.equal(User.schema.get('timestamps'), true);
   assert.ok(User.schema.path('createdAt'), 'createdAt path should exist');
   assert.ok(User.schema.path('updatedAt'), 'updatedAt path should exist');
 });
 
-test('User schema configures unique MongoDB index on email', () => {
+test('User schema configures unique MongoDB index on email and partial unique index on googleId', () => {
   const indexes = User.schema.indexes();
   const emailIndex = indexes.find(
     ([fields, options]) => fields.email === 1 && options?.unique === true
   );
   assert.ok(emailIndex, 'Unique index on email should be configured');
+
+  const googleIdIndex = indexes.find(
+    ([fields, options]) =>
+      fields.googleId === 1 &&
+      options?.unique === true &&
+      typeof options?.partialFilterExpression === 'object'
+  );
+  assert.ok(googleIdIndex, 'Partial unique index on googleId should be configured');
+});
+
+test('User schema allows GOOGLE users without passwordHash and requires googleId', () => {
+  const validGoogleUser = new User({
+    name: 'Google User',
+    email: 'google.user@example.com',
+    phone: '9876543210',
+    authProvider: 'GOOGLE',
+    googleId: 'google-sub-123456',
+    role: 'DONOR',
+  });
+  assert.equal(validGoogleUser.validateSync(), undefined);
+
+  const missingGoogleIdUser = new User({
+    name: 'Google User',
+    email: 'google.user@example.com',
+    phone: '9876543210',
+    authProvider: 'GOOGLE',
+    role: 'DONOR',
+  });
+  const err = missingGoogleIdUser.validateSync();
+  assert.ok(err?.errors.googleId, 'googleId should be required for GOOGLE accounts');
 });
 
 test('User schema hides passwordHash via select:false and strips it on serialization', () => {

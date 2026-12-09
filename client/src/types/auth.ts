@@ -29,6 +29,12 @@ export interface RegisterRequest {
   role: PublicUserRole;
 }
 
+export interface GoogleAuthRequest {
+  credential: string;
+  phone?: string;
+  role?: PublicUserRole;
+}
+
 export interface AuthSuccessData {
   user: AuthUser;
   token: string;
@@ -63,6 +69,7 @@ export interface ApiFieldError {
 
 export interface ApiErrorPayload {
   success?: boolean;
+  code?: string;
   message?: string;
   errors?: ApiFieldError[];
 }

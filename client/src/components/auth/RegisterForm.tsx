@@ -6,6 +6,7 @@ import {
   Eye,
   EyeOff,
 } from 'lucide-react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import type { PublicUserRole } from '../../types/auth';
 import { Button } from '../common/Button';
@@ -43,6 +44,8 @@ export interface RegisterFormProps {
 export function RegisterForm({ onGoToLogin }: RegisterFormProps) {
   const roleSelectId = useId();
   const roleErrorId = `${roleSelectId}-error`;
+  const navigate = useNavigate();
+  const location = useLocation();
   const { register, isLoading, authError, clearAuthError } = useAuth();
 
   const [name, setName] = useState('');
@@ -133,9 +136,17 @@ export function RegisterForm({ onGoToLogin }: RegisterFormProps) {
     }
   };
 
+  const handleGoogleSuccess = () => {
+    const fromPath = (location.state as { from?: { pathname?: string } } | null)?.from
+      ?.pathname;
+    if (fromPath && fromPath !== '/login' && fromPath !== '/register') {
+      navigate(fromPath, { replace: true });
+    }
+  };
+
   return (
     <div className="space-y-4">
-      <GoogleButton />
+      <GoogleButton onSuccess={handleGoogleSuccess} />
 
       <div className="relative flex items-center py-0.5">
         <div className="grow border-t border-[#EBD4C6]" />
