@@ -1,9 +1,13 @@
 import axios from 'axios';
 import api from '../../services/api';
-import type {
-  InstitutionApiResponse,
-  InstitutionApplication,
-  InstitutionOnboardingPayload,
+import {
+  INSTITUTION_DOCUMENT_MAX_BYTES,
+  type InstitutionApiResponse,
+  type InstitutionApplication,
+  type InstitutionDocumentCategory,
+  type InstitutionDocumentUploadResponse,
+  type InstitutionOnboardingPayload,
+  type UploadedDocumentRecord,
 } from './i-institution.types';
 
 export interface InstitutionServiceError {
@@ -17,6 +21,46 @@ interface RawApiErrorPayload {
   message?: string;
   code?: string;
   errors?: Array<{ field?: string; message?: string }>;
+}
+
+const ALLOWED_EXTENSIONS = ['.pdf', '.jpg', '.jpeg', '.png'];
+const ALLOWED_MIME_SET = new Set([
+  'application/pdf',
+  'image/jpeg',
+  'image/jpg',
+  'image/png',
+]);
+
+export function formatDocumentSize(bytes: number): string {
+  if (bytes < 1024) {
+    return `${bytes} B`;
+  }
+  if (bytes < 1024 * 1024) {
+    return `${Math.round(bytes / 1024)} KB`;
+  }
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+export function validateClientDocumentFile(file: File): string | null {
+  const lowerName = file.name.toLowerCase();
+  const hasAllowedExtension = ALLOWED_EXTENSIONS.some((ext) =>
+    lowerName.endsWith(ext)
+  );
+  const normalizedMime = file.type.trim().toLowerCase();
+
+  if (!hasAllowedExtension || (normalizedMime && !ALLOWED_MIME_SET.has(normalizedMime))) {
+    return 'Unsupported file format. Please upload a PDF, JPG, or PNG file.';
+  }
+
+  if (file.size === 0) {
+    return 'The selected file is empty. Please choose a valid document.';
+  }
+
+  if (file.size > INSTITUTION_DOCUMENT_MAX_BYTES) {
+    return 'File exceeds the 5 MB limit. Please upload a smaller PDF, JPG, or PNG file.';
+  }
+
+  return null;
 }
 
 export function parseInstitutionServiceError(
@@ -80,7 +124,7 @@ export function parseInstitutionServiceError(
       code: payload.code,
       message:
         payload.message ||
-        'Only registered institution representative accounts can submit institution onboarding.',
+        'Only registered institution representative accounts can perform this action.',
     };
   }
 
@@ -89,7 +133,7 @@ export function parseInstitutionServiceError(
       status,
       code: payload.code,
       message:
-        'Institution onboarding endpoint is not mounted on the backend server yet (HTTP 404).',
+        payload.message || 'Requested institution resource could not be found.',
     };
   }
 
@@ -108,6 +152,62 @@ export function parseInstitutionServiceError(
     code: payload.code,
     fieldErrors,
     message: detailText || payload.message || fallbackMessage,
+  };
+}
+
+export async function uploadInstitutionDocument(
+  category: InstitutionDocumentCategory,
+  file: File
+): Promise<UploadedDocumentRecord> {
+  const formData = new FormData();
+  formData.append('category', category);
+  formData.append('file', file);
+
+  const response = await api.post<InstitutionDocumentUploadResponse>(
+    '/institutions/documents/upload',
+    formData,
+    {
+      timeout: 30000,
+      headers: {
+        'Content-Type': undefined,
+      },
+    }
+  );
+
+  const body = response.data;
+  if (!body?.success || !body.data?.document) {
+    throw new Error(
+      body?.message || 'Unexpected response while uploading verification document.'
+    );
+  }
+
+  return body.data.document;
+}
+
+export async function deleteInstitutionDocument(documentId: string): Promise<void> {
+  await api.delete(`/institutions/documents/${documentId}`);
+}
+
+export async function fetchPrivateDocumentObjectUrl(
+  contentPath: string
+): Promise<{ objectUrl: string; mimeType: string }> {
+  const normalizedPath = contentPath.startsWith('/api/')
+    ? contentPath.slice(4)
+    : contentPath;
+
+  const response = await api.get<Blob>(normalizedPath, {
+    responseType: 'blob',
+    timeout: 20000,
+  });
+
+  const mimeType =
+    response.data.type ||
+    (response.headers['content-type'] as string | undefined) ||
+    'application/octet-stream';
+
+  return {
+    objectUrl: URL.createObjectURL(response.data),
+    mimeType,
   };
 }
 

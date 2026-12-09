@@ -2,11 +2,86 @@ import { Request, Response } from 'express';
 import { AppError } from '../../middleware/error.middleware';
 import '../../types/auth.types';
 import { asyncHandler } from '../../utils/asyncHandler';
+import { parseMultipartDocumentRequest } from './i-institution-multipart';
 import {
   createInstitutionApplication,
+  deleteInstitutionDocument,
+  getInstitutionDocumentContent,
   getMyInstitutionApplication,
+  uploadInstitutionDocument,
 } from './i-institution.service';
-import { parseCreateInstitutionApplication } from './i-institution.validator';
+import {
+  documentCategorySchema,
+  documentIdParamSchema,
+  parseCreateInstitutionApplication,
+} from './i-institution.validator';
+
+export const uploadDocument = asyncHandler(
+  async (req: Request, res: Response): Promise<void> => {
+    if (!req.user) {
+      throw new AppError('Authentication required', 401);
+    }
+
+    const parsedMultipart = await parseMultipartDocumentRequest(req);
+    const category = documentCategorySchema.parse(parsedMultipart.fields.category);
+
+    if (!parsedMultipart.file) {
+      throw new AppError('A document file is required', 400, 'MISSING_DOCUMENT_FILE');
+    }
+
+    const document = await uploadInstitutionDocument(req.user.id, category, {
+      originalFileName: parsedMultipart.file.originalFileName,
+      mimeType: parsedMultipart.file.mimeType,
+      buffer: parsedMultipart.file.buffer,
+    });
+
+    res.status(201).json({
+      success: true,
+      message: 'Verification document uploaded successfully',
+      data: {
+        document,
+      },
+    });
+  }
+);
+
+export const downloadDocumentContent = asyncHandler(
+  async (req: Request, res: Response): Promise<void> => {
+    if (!req.user) {
+      throw new AppError('Authentication required', 401);
+    }
+
+    const documentId = documentIdParamSchema.parse(req.params.documentId);
+    const result = await getInstitutionDocumentContent(
+      req.user.id,
+      req.user.role,
+      documentId
+    );
+
+    const safeFileName = result.originalFileName.replace(/"/g, '');
+    res.setHeader('Content-Type', result.mimeType);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader('Content-Disposition', `inline; filename="${safeFileName}"`);
+    res.status(200).send(result.buffer);
+  }
+);
+
+export const removeDocument = asyncHandler(
+  async (req: Request, res: Response): Promise<void> => {
+    if (!req.user) {
+      throw new AppError('Authentication required', 401);
+    }
+
+    const documentId = documentIdParamSchema.parse(req.params.documentId);
+    await deleteInstitutionDocument(req.user.id, documentId);
+
+    res.status(200).json({
+      success: true,
+      message: 'Verification document removed successfully',
+    });
+  }
+);
 
 export const registerInstitution = asyncHandler(
   async (req: Request, res: Response): Promise<void> => {

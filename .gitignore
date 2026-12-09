@@ -41,3 +41,6 @@ coverage/
 **/coverage/
 .nyc_output/
 *.lcov
+
+# Private institution onboarding uploads (local dev storage)
+server/storage/

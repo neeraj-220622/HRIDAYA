@@ -1,15 +1,42 @@
 import { Router } from 'express';
 import { authenticate, authorizeRoles } from '../../middleware/auth.middleware';
 import {
+  downloadDocumentContent,
   getMyInstitution,
   registerInstitution,
+  removeDocument,
+  uploadDocument,
 } from './i-institution.controller';
 
 const router = Router();
 
-router.use(authenticate, authorizeRoles('INSTITUTION_REPRESENTATIVE'));
+router.use(authenticate);
 
-router.post('/register', registerInstitution);
-router.get('/me', getMyInstitution);
+router.post(
+  '/documents/upload',
+  authorizeRoles('INSTITUTION_REPRESENTATIVE'),
+  uploadDocument
+);
+router.get(
+  '/documents/:documentId/content',
+  authorizeRoles('INSTITUTION_REPRESENTATIVE', 'ADMIN', 'VERIFICATION_OFFICER'),
+  downloadDocumentContent
+);
+router.delete(
+  '/documents/:documentId',
+  authorizeRoles('INSTITUTION_REPRESENTATIVE'),
+  removeDocument
+);
+
+router.post(
+  '/register',
+  authorizeRoles('INSTITUTION_REPRESENTATIVE'),
+  registerInstitution
+);
+router.get(
+  '/me',
+  authorizeRoles('INSTITUTION_REPRESENTATIVE'),
+  getMyInstitution
+);
 
 export default router;

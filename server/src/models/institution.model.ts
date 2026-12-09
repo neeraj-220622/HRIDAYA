@@ -33,6 +33,24 @@ export interface IInstitutionLocation {
   longitude?: number;
 }
 
+export const INSTITUTION_DOCUMENT_CATEGORIES = [
+  'REGISTRATION_CERTIFICATE',
+  'ADDRESS_PROOF',
+  'REPRESENTATIVE_AUTHORIZATION',
+  'SUPPORTING',
+] as const;
+export type InstitutionDocumentCategory =
+  (typeof INSTITUTION_DOCUMENT_CATEGORIES)[number];
+
+export interface IInstitutionAttachedDocument {
+  documentId: Types.ObjectId;
+  category: InstitutionDocumentCategory;
+  originalFileName: string;
+  mimeType: 'application/pdf' | 'image/jpeg' | 'image/png';
+  sizeBytes: number;
+  uploadedAt: Date;
+}
+
 export interface IInstitution {
   name: string;
   institutionType: InstitutionType;
@@ -45,6 +63,9 @@ export interface IInstitution {
   location: IInstitutionLocation;
   representatives: Types.ObjectId[];
   representativeProfile?: IInstitutionRepresentativeProfile;
+  documents?: IInstitutionAttachedDocument[];
+  declarationAccepted?: boolean;
+  declarationAcceptedAt?: Date;
   verificationStatus: VerificationStatus;
   rejectionReason?: string;
   submittedAt?: Date;
@@ -115,6 +136,42 @@ const institutionLocationSchema = new Schema<IInstitutionLocation>(
   },
   { _id: false }
 );
+
+const institutionAttachedDocumentSchema =
+  new Schema<IInstitutionAttachedDocument>(
+    {
+      documentId: {
+        type: Schema.Types.ObjectId,
+        ref: 'InstitutionDocument',
+        required: true,
+      },
+      category: {
+        type: String,
+        enum: INSTITUTION_DOCUMENT_CATEGORIES,
+        required: true,
+      },
+      originalFileName: {
+        type: String,
+        required: true,
+        trim: true,
+      },
+      mimeType: {
+        type: String,
+        enum: ['application/pdf', 'image/jpeg', 'image/png'],
+        required: true,
+      },
+      sizeBytes: {
+        type: Number,
+        required: true,
+        min: 1,
+      },
+      uploadedAt: {
+        type: Date,
+        required: true,
+      },
+    },
+    { _id: false }
+  );
 
 const institutionRepresentativeProfileSchema =
   new Schema<IInstitutionRepresentativeProfile>(
@@ -210,6 +267,16 @@ const institutionSchema = new Schema<IInstitution>(
     },
     representativeProfile: {
       type: institutionRepresentativeProfileSchema,
+    },
+    documents: {
+      type: [institutionAttachedDocumentSchema],
+      default: undefined,
+    },
+    declarationAccepted: {
+      type: Boolean,
+    },
+    declarationAcceptedAt: {
+      type: Date,
     },
     verificationStatus: {
       type: String,

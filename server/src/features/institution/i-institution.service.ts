@@ -2,21 +2,40 @@ import { Types } from 'mongoose';
 import { AppError } from '../../middleware/error.middleware';
 import {
   IInstitution,
+  IInstitutionAttachedDocument,
   IInstitutionRepresentativeProfile,
   Institution,
+  InstitutionDocumentCategory,
   InstitutionType,
   VerificationStatus,
 } from '../../models/institution.model';
 import { User, UserRole } from '../../models/user.model';
+import {
+  AllowedDocumentMimeType,
+  InstitutionDocumentModel,
+} from './i-institution-document.model';
+import {
+  deletePrivateInstitutionDocument,
+  readPrivateInstitutionDocument,
+  savePrivateInstitutionDocument,
+  validateUploadedDocumentBinary,
+} from './i-institution-storage';
 import type {
   CreateInstitutionApplicationInput,
   SafeInstitutionApplicationDto,
+  SafeInstitutionDocumentDto,
 } from './i-institution.types';
 
 const ACTIVE_APPLICATION_STATUSES: ReadonlyArray<VerificationStatus> = [
   'PENDING',
   'UNDER_REVIEW',
   'APPROVED',
+];
+
+const REQUIRED_DOCUMENT_CATEGORIES: ReadonlyArray<InstitutionDocumentCategory> = [
+  'REGISTRATION_CERTIFICATE',
+  'ADDRESS_PROOF',
+  'REPRESENTATIVE_AUTHORIZATION',
 ];
 
 interface RepresentativeRecord {
@@ -27,6 +46,19 @@ interface RepresentativeRecord {
   phone: string;
   role: UserRole;
   isActive: boolean;
+}
+
+interface StoredDocumentEntity {
+  _id?: { toString(): string };
+  id?: string;
+  ownerUserId: Types.ObjectId | string;
+  institutionId?: Types.ObjectId | string;
+  category: InstitutionDocumentCategory;
+  originalFileName: string;
+  storageKey?: string;
+  mimeType: AllowedDocumentMimeType;
+  sizeBytes: number;
+  createdAt?: Date | string;
 }
 
 interface InstitutionRecord {
@@ -41,6 +73,8 @@ interface InstitutionRecord {
   residentCapacity?: number;
   address: IInstitution['address'];
   representativeProfile?: Partial<IInstitutionRepresentativeProfile>;
+  documents?: IInstitutionAttachedDocument[];
+  declarationAccepted?: boolean;
   verificationStatus: VerificationStatus;
   rejectionReason?: string;
   isActive: boolean;
@@ -54,6 +88,8 @@ interface DtoFallback {
   residentCapacity?: number | null;
   designation?: string;
   representativeContactPhone?: string;
+  documents?: SafeInstitutionDocumentDto[];
+  declarationAccepted?: boolean;
 }
 
 async function resolveWithSelect<T>(
@@ -99,6 +135,23 @@ function isRegistrationNumberConflictError(error: unknown): boolean {
   );
 }
 
+function buildDocumentContentPath(documentId: string): string {
+  return `/api/institutions/documents/${documentId}/content`;
+}
+
+function toSafeDocumentDto(doc: StoredDocumentEntity): SafeInstitutionDocumentDto {
+  const id = resolveEntityId(doc);
+  return {
+    id,
+    category: doc.category,
+    originalFileName: doc.originalFileName,
+    mimeType: doc.mimeType,
+    sizeBytes: doc.sizeBytes,
+    uploadedAt: toIsoString(doc.createdAt),
+    contentPath: buildDocumentContentPath(id),
+  };
+}
+
 function toSafeInstitutionDto(
   institution: InstitutionRecord,
   representative: {
@@ -109,6 +162,21 @@ function toSafeInstitutionDto(
   },
   fallback: DtoFallback = {}
 ): SafeInstitutionApplicationDto {
+  const storedDocuments: SafeInstitutionDocumentDto[] = Array.isArray(institution.documents)
+    ? institution.documents.map((doc) => {
+        const docId = doc.documentId.toString();
+        return {
+          id: docId,
+          category: doc.category,
+          originalFileName: doc.originalFileName,
+          mimeType: doc.mimeType,
+          sizeBytes: doc.sizeBytes,
+          uploadedAt: toIsoString(doc.uploadedAt),
+          contentPath: buildDocumentContentPath(docId),
+        };
+      })
+    : (fallback.documents ?? []);
+
   return {
     id: resolveEntityId(institution),
     name: institution.name,
@@ -143,6 +211,9 @@ function toSafeInstitutionDto(
         fallback.representativeContactPhone ??
         representative.phone,
     },
+    documents: storedDocuments,
+    declarationAccepted:
+      institution.declarationAccepted ?? fallback.declarationAccepted ?? false,
     verificationStatus: institution.verificationStatus,
     rejectionReason:
       institution.verificationStatus === 'REJECTED'
@@ -177,7 +248,7 @@ async function loadAuthorizedRepresentative(
 
   if (representative.role !== 'INSTITUTION_REPRESENTATIVE') {
     throw new AppError(
-      'Only institution representative accounts can submit institution applications',
+      'Only institution representative accounts can access institution onboarding',
       403
     );
   }
@@ -188,6 +259,123 @@ async function loadAuthorizedRepresentative(
     email: representative.email,
     phone: representative.phone,
   };
+}
+
+export async function uploadInstitutionDocument(
+  authenticatedUserId: string,
+  category: InstitutionDocumentCategory,
+  file: {
+    originalFileName: string;
+    mimeType: string;
+    buffer: Buffer;
+  }
+): Promise<SafeInstitutionDocumentDto> {
+  const representative = await loadAuthorizedRepresentative(authenticatedUserId);
+  const validated = validateUploadedDocumentBinary({
+    originalFileName: file.originalFileName,
+    declaredMimeType: file.mimeType,
+    buffer: file.buffer,
+  });
+
+  const stored = await savePrivateInstitutionDocument(validated);
+
+  try {
+    const createdDoc = (await InstitutionDocumentModel.create({
+      ownerUserId: new Types.ObjectId(representative.userId),
+      category,
+      originalFileName: validated.safeOriginalName,
+      storageKey: stored.storageKey,
+      storageDriver: stored.storageDriver,
+      mimeType: validated.mimeType,
+      sizeBytes: validated.sizeBytes,
+      sha256: validated.sha256,
+    })) as unknown as StoredDocumentEntity;
+
+    return toSafeDocumentDto(createdDoc);
+  } catch (error) {
+    await deletePrivateInstitutionDocument(stored.storageKey);
+    throw error;
+  }
+}
+
+export async function getInstitutionDocumentContent(
+  requesterId: string,
+  requesterRole: UserRole,
+  documentId: string
+): Promise<{
+  buffer: Buffer;
+  mimeType: AllowedDocumentMimeType;
+  originalFileName: string;
+}> {
+  if (!Types.ObjectId.isValid(documentId)) {
+    throw new AppError('Invalid document identifier', 400);
+  }
+
+  const doc = await resolveWithSelect<StoredDocumentEntity>(
+    InstitutionDocumentModel.findById(documentId),
+    '+storageKey ownerUserId institutionId category originalFileName mimeType sizeBytes'
+  );
+
+  if (!doc) {
+    throw new AppError('Document not found', 404);
+  }
+
+  const isPrivilegedReviewer =
+    requesterRole === 'ADMIN' || requesterRole === 'VERIFICATION_OFFICER';
+  const isOwner = doc.ownerUserId.toString() === requesterId;
+
+  if (!isPrivilegedReviewer && !isOwner) {
+    throw new AppError('You do not have permission to view this document', 403);
+  }
+
+  if (!doc.storageKey) {
+    throw new AppError('Document storage reference is unavailable', 500);
+  }
+
+  const buffer = await readPrivateInstitutionDocument(doc.storageKey);
+
+  return {
+    buffer,
+    mimeType: doc.mimeType,
+    originalFileName: doc.originalFileName,
+  };
+}
+
+export async function deleteInstitutionDocument(
+  authenticatedUserId: string,
+  documentId: string
+): Promise<void> {
+  const representative = await loadAuthorizedRepresentative(authenticatedUserId);
+
+  if (!Types.ObjectId.isValid(documentId)) {
+    throw new AppError('Invalid document identifier', 400);
+  }
+
+  const doc = await resolveWithSelect<StoredDocumentEntity>(
+    InstitutionDocumentModel.findById(documentId),
+    '+storageKey ownerUserId institutionId'
+  );
+
+  if (!doc) {
+    throw new AppError('Document not found', 404);
+  }
+
+  if (doc.ownerUserId.toString() !== representative.userId) {
+    throw new AppError('You do not have permission to delete this document', 403);
+  }
+
+  if (doc.institutionId) {
+    throw new AppError(
+      'Documents attached to a submitted institution application cannot be deleted',
+      409,
+      'DOCUMENT_LOCKED'
+    );
+  }
+
+  await InstitutionDocumentModel.deleteOne({ _id: new Types.ObjectId(documentId) });
+  if (doc.storageKey) {
+    await deletePrivateInstitutionDocument(doc.storageKey);
+  }
 }
 
 export async function createInstitutionApplication(
@@ -223,6 +411,42 @@ export async function createInstitutionApplication(
     );
   }
 
+  const requestedObjectIds = input.documentIds.map((id) => new Types.ObjectId(id));
+  const uploadedDocs = (await InstitutionDocumentModel.find({
+    _id: { $in: requestedObjectIds },
+    ownerUserId: representativeObjectId,
+  })) as unknown as StoredDocumentEntity[];
+
+  if (uploadedDocs.length !== input.documentIds.length) {
+    throw new AppError(
+      'One or more uploaded verification documents could not be verified for your account',
+      400,
+      'INVALID_DOCUMENT_REFERENCES'
+    );
+  }
+
+  const uploadedCategories = new Set(uploadedDocs.map((doc) => doc.category));
+  const missingCategories = REQUIRED_DOCUMENT_CATEGORIES.filter(
+    (category) => !uploadedCategories.has(category)
+  );
+
+  if (missingCategories.length > 0) {
+    throw new AppError(
+      `Required verification documents missing: ${missingCategories.join(', ')}`,
+      400,
+      'MISSING_REQUIRED_DOCUMENTS'
+    );
+  }
+
+  const attachedDocuments: IInstitutionAttachedDocument[] = uploadedDocs.map((doc) => ({
+    documentId: new Types.ObjectId(resolveEntityId(doc)),
+    category: doc.category,
+    originalFileName: doc.originalFileName,
+    mimeType: doc.mimeType,
+    sizeBytes: doc.sizeBytes,
+    uploadedAt: doc.createdAt ? new Date(doc.createdAt) : new Date(),
+  }));
+
   const institutionLabel =
     input.institutionType === 'ORPHANAGE' ? 'Orphanage' : 'Old-age home';
   const resolvedDescription =
@@ -230,6 +454,7 @@ export async function createInstitutionApplication(
     `${institutionLabel} serving ${input.residentCapacity} residents in ${input.address.district}, ${input.address.state}.`;
   const resolvedRepresentativePhone =
     input.representativeContactPhone?.trim() || representative.phone;
+  const submittedAt = new Date();
 
   try {
     const createdInstitution = (await Institution.create({
@@ -246,7 +471,7 @@ export async function createInstitutionApplication(
         district: input.address.district,
         state: input.address.state,
         postalCode: input.address.postalCode,
-        country: 'India',
+        country: input.address.country?.trim() || 'India',
       },
       location: {
         area: input.address.district,
@@ -257,11 +482,22 @@ export async function createInstitutionApplication(
         designation: input.representativeDesignation,
         contactPhone: resolvedRepresentativePhone,
       },
+      documents: attachedDocuments,
+      declarationAccepted: true,
+      declarationAcceptedAt: submittedAt,
       // Security invariant: initial submitted status is always forced to PENDING on the server.
       verificationStatus: 'PENDING',
-      submittedAt: new Date(),
+      submittedAt,
       isActive: true,
     })) as unknown as InstitutionRecord;
+
+    const createdInstitutionId = resolveEntityId(createdInstitution);
+    if (Types.ObjectId.isValid(createdInstitutionId)) {
+      await InstitutionDocumentModel.updateMany(
+        { _id: { $in: requestedObjectIds }, ownerUserId: representativeObjectId },
+        { $set: { institutionId: new Types.ObjectId(createdInstitutionId) } }
+      );
+    }
 
     return toSafeInstitutionDto(createdInstitution, representative, {
       registrationNumber: input.registrationNumber,
@@ -269,6 +505,8 @@ export async function createInstitutionApplication(
       residentCapacity: input.residentCapacity,
       designation: input.representativeDesignation,
       representativeContactPhone: resolvedRepresentativePhone,
+      documents: uploadedDocs.map(toSafeDocumentDto),
+      declarationAccepted: true,
     });
   } catch (error: unknown) {
     if (isRegistrationNumberConflictError(error)) {

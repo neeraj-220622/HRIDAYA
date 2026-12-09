@@ -1,13 +1,16 @@
 import type {
+  InstitutionDocumentCategory,
   InstitutionType,
   VerificationStatus,
 } from '../../models/institution.model';
+import type { AllowedDocumentMimeType } from './i-institution-document.model';
 
 export interface InstitutionOnboardingAddressInput {
   street: string;
   district: string;
   state: string;
   postalCode: string;
+  country?: string;
 }
 
 export interface CreateInstitutionApplicationInput {
@@ -21,6 +24,18 @@ export interface CreateInstitutionApplicationInput {
   address: InstitutionOnboardingAddressInput;
   representativeDesignation: string;
   representativeContactPhone?: string;
+  documentIds: string[];
+  declarationAccepted: true;
+}
+
+export interface SafeInstitutionDocumentDto {
+  id: string;
+  category: InstitutionDocumentCategory;
+  originalFileName: string;
+  mimeType: AllowedDocumentMimeType;
+  sizeBytes: number;
+  uploadedAt: string;
+  contentPath: string;
 }
 
 export interface SafeInstitutionAddressDto {
@@ -50,6 +65,8 @@ export interface SafeInstitutionApplicationDto {
   residentCapacity: number | null;
   address: SafeInstitutionAddressDto;
   representative: SafeInstitutionRepresentativeDto;
+  documents: SafeInstitutionDocumentDto[];
+  declarationAccepted: boolean;
   verificationStatus: VerificationStatus;
   rejectionReason: string | null;
   isActive: boolean;

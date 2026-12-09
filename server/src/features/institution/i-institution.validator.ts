@@ -1,5 +1,9 @@
+import { Types } from 'mongoose';
 import { z } from 'zod';
-import { INSTITUTION_TYPES } from '../../models/institution.model';
+import {
+  INSTITUTION_DOCUMENT_CATEGORIES,
+  INSTITUTION_TYPES,
+} from '../../models/institution.model';
 import { INDIAN_PHONE_REGEX } from '../../validators/auth.validator';
 
 export const INDIAN_POSTAL_CODE_REGEX = /^[1-9]\d{5}$/;
@@ -11,7 +15,20 @@ const FORBIDDEN_CLIENT_FIELDS = [
   'representativeId',
   'representatives',
   'isActive',
+  'documents',
 ] as const;
+
+export const documentCategorySchema = z.enum(INSTITUTION_DOCUMENT_CATEGORIES, {
+  errorMap: () => ({
+    message:
+      'Document category must be REGISTRATION_CERTIFICATE, ADDRESS_PROOF, REPRESENTATIVE_AUTHORIZATION, or SUPPORTING',
+  }),
+});
+
+export const documentIdParamSchema = z
+  .string({ required_error: 'Document ID is required' })
+  .trim()
+  .refine((value) => Types.ObjectId.isValid(value), 'Invalid document identifier');
 
 const addressSchema = z
   .object({
@@ -34,6 +51,12 @@ const addressSchema = z
       .string({ required_error: 'Postal code is required' })
       .trim()
       .regex(INDIAN_POSTAL_CODE_REGEX, 'Postal code must be a valid 6-digit Indian PIN code'),
+    country: z
+      .string()
+      .trim()
+      .min(2, 'Country is required')
+      .max(80, 'Country cannot exceed 80 characters')
+      .optional(),
   })
   .strict();
 
@@ -90,14 +113,24 @@ const institutionPayloadSchema = z
       .trim()
       .regex(INDIAN_PHONE_REGEX, 'Please provide a valid Indian representative phone number')
       .optional(),
+    documentIds: z
+      .array(documentIdParamSchema, {
+        required_error: 'Required verification documents must be uploaded before submission',
+      })
+      .min(3, 'All three required verification documents must be uploaded')
+      .max(10, 'Maximum 10 verification documents allowed per application')
+      .transform((ids) => Array.from(new Set(ids))),
+    declarationAccepted: z.literal(true, {
+      errorMap: () => ({
+        message: 'You must accept the authorization declaration before submitting',
+      }),
+    }),
   })
   .strict();
 
 export const createInstitutionApplicationSchema = institutionPayloadSchema;
 
-export function parseCreateInstitutionApplication(
-  rawBody: unknown
-) {
+export function parseCreateInstitutionApplication(rawBody: unknown) {
   if (typeof rawBody === 'object' && rawBody !== null && !Array.isArray(rawBody)) {
     const record = rawBody as Record<string, unknown>;
     const forbiddenIssues: z.ZodIssue[] = [];

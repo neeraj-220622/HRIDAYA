@@ -20,11 +20,72 @@ export type VerificationStatus =
   | 'APPROVED'
   | 'REJECTED';
 
+export const INSTITUTION_DOCUMENT_MAX_BYTES = 5 * 1024 * 1024; // 5 MB
+
+export const ALLOWED_DOCUMENT_MIME_TYPES = [
+  'application/pdf',
+  'image/jpeg',
+  'image/png',
+] as const;
+
+export type AllowedDocumentMimeType =
+  (typeof ALLOWED_DOCUMENT_MIME_TYPES)[number];
+
+export const REQUIRED_DOCUMENT_CATEGORIES = [
+  'REGISTRATION_CERTIFICATE',
+  'ADDRESS_PROOF',
+  'REPRESENTATIVE_AUTHORIZATION',
+] as const;
+
+export type RequiredDocumentCategory =
+  (typeof REQUIRED_DOCUMENT_CATEGORIES)[number];
+
+export type InstitutionDocumentCategory =
+  | RequiredDocumentCategory
+  | 'SUPPORTING';
+
+export const DOCUMENT_CATEGORY_LABELS: Record<
+  InstitutionDocumentCategory,
+  { title: string; helper: string; required: boolean }
+> = {
+  REGISTRATION_CERTIFICATE: {
+    title: 'Government Registration / Recognition Certificate',
+    helper: 'Official NGO, trust, society, or government care-home registration certificate.',
+    required: true,
+  },
+  ADDRESS_PROOF: {
+    title: 'Institution Address Proof',
+    helper: 'Recent utility bill, lease/property document, or municipal notice showing premise address.',
+    required: true,
+  },
+  REPRESENTATIVE_AUTHORIZATION: {
+    title: 'Representative Authorization Proof',
+    helper: 'Board resolution, authorization letter, or trustee ID confirming signing authority.',
+    required: true,
+  },
+  SUPPORTING: {
+    title: 'Additional Supporting Documents (Optional)',
+    helper: 'Optional fire safety, food safety, or care recognition records (PDF, JPG, PNG).',
+    required: false,
+  },
+};
+
+export interface UploadedDocumentRecord {
+  id: string;
+  category: InstitutionDocumentCategory;
+  originalFileName: string;
+  mimeType: AllowedDocumentMimeType;
+  sizeBytes: number;
+  uploadedAt: string;
+  contentPath: string;
+}
+
 export interface InstitutionAddressInput {
   street: string;
   district: string;
   state: string;
   postalCode: string;
+  country: string;
 }
 
 export interface InstitutionOnboardingPayload {
@@ -38,6 +99,8 @@ export interface InstitutionOnboardingPayload {
   address: InstitutionAddressInput;
   representativeDesignation: string;
   representativeContactPhone: string;
+  documentIds: string[];
+  declarationAccepted: true;
 }
 
 export interface InstitutionApplication {
@@ -49,7 +112,7 @@ export interface InstitutionApplication {
   contactEmail: string;
   contactPhone: string;
   residentCapacity: number | null;
-  address: InstitutionAddressInput & { country: string };
+  address: InstitutionAddressInput;
   representative: {
     userId: string;
     fullName: string;
@@ -57,6 +120,8 @@ export interface InstitutionApplication {
     email: string;
     contactPhone: string;
   };
+  documents: UploadedDocumentRecord[];
+  declarationAccepted: boolean;
   verificationStatus: VerificationStatus;
   rejectionReason: string | null;
   isActive: boolean;
@@ -72,3 +137,34 @@ export interface InstitutionApiResponse {
     institution: InstitutionApplication | null;
   };
 }
+
+export interface InstitutionDocumentUploadResponse {
+  success: boolean;
+  message: string;
+  code?: string;
+  data?: {
+    document: UploadedDocumentRecord;
+  };
+}
+
+export type InstitutionOnboardingStep = 1 | 2 | 3 | 4;
+
+export interface OnboardingFormState {
+  name: string;
+  institutionType: InstitutionType;
+  registrationNumber: string;
+  contactEmail: string;
+  contactPhone: string;
+  description: string;
+  residentCapacity: string;
+  street: string;
+  district: string;
+  state: string;
+  postalCode: string;
+  country: string;
+  representativeDesignation: string;
+  representativeContactPhone: string;
+  declarationAccepted: boolean;
+}
+
+export type OnboardingFieldErrors = Partial<Record<keyof OnboardingFormState, string>>;

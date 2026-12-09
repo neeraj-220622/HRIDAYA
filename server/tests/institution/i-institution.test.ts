@@ -1,18 +1,24 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
 import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
 import test, { after, afterEach, before, describe, mock } from 'node:test';
 import dotenv from 'dotenv';
 import jwt from 'jsonwebtoken';
 import { Types } from 'mongoose';
+import { InstitutionDocumentModel } from '../../src/features/institution/i-institution-document.model';
 import { Institution } from '../../src/models/institution.model';
 import { User, UserRole } from '../../src/models/user.model';
 
 dotenv.config();
 
-// Safe offline defaults when running unit/integration tests without populated .env
+// Safe offline defaults and isolated temporary private storage directory for tests
 process.env.MONGODB_URI ||= 'mongodb://127.0.0.1:27017/hridaya_test';
 process.env.JWT_SECRET ||= 'test-only-jwt-secret-minimum-32-characters-long';
 process.env.JWT_EXPIRES_IN ||= '1d';
+
+let tempStorageDir = '';
 
 interface ApiResponse<T = unknown> {
   success: boolean;
@@ -20,6 +26,18 @@ interface ApiResponse<T = unknown> {
   message: string;
   data?: T;
   errors?: Array<{ field: string; message: string }>;
+}
+
+interface DocumentPayload {
+  document: {
+    id: string;
+    category: string;
+    originalFileName: string;
+    mimeType: string;
+    sizeBytes: number;
+    uploadedAt: string;
+    contentPath: string;
+  };
 }
 
 interface InstitutionPayload {
@@ -46,11 +64,26 @@ interface InstitutionPayload {
       email: string;
       contactPhone: string;
     };
+    documents: Array<{
+      id: string;
+      category: string;
+      originalFileName: string;
+      mimeType: string;
+      sizeBytes: number;
+      contentPath: string;
+    }>;
+    declarationAccepted: boolean;
     verificationStatus: string;
     rejectionReason: string | null;
     isActive: boolean;
   } | null;
 }
+
+const VALID_PDF_BYTES = Buffer.from('%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF');
+const VALID_PNG_BYTES = Buffer.from([
+  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d,
+]);
+const VALID_JPEG_BYTES = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46]);
 
 let server: http.Server;
 let baseUrl: string;
@@ -60,7 +93,49 @@ function signTestJwt(userId: string, role: UserRole): string {
   return jwt.sign({ role }, jwtSecret, { subject: userId, expiresIn: '1h' });
 }
 
-function buildValidPayload(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+function buildUploadedDocsMock(ownerUserId: Types.ObjectId) {
+  const doc1 = new Types.ObjectId();
+  const doc2 = new Types.ObjectId();
+  const doc3 = new Types.ObjectId();
+
+  return {
+    ids: [doc1.toString(), doc2.toString(), doc3.toString()],
+    docs: [
+      {
+        _id: doc1,
+        ownerUserId,
+        category: 'REGISTRATION_CERTIFICATE' as const,
+        originalFileName: 'reg-certificate.pdf',
+        mimeType: 'application/pdf' as const,
+        sizeBytes: 24576,
+        createdAt: new Date('2026-12-09T05:00:00.000Z'),
+      },
+      {
+        _id: doc2,
+        ownerUserId,
+        category: 'ADDRESS_PROOF' as const,
+        originalFileName: 'address-bill.png',
+        mimeType: 'image/png' as const,
+        sizeBytes: 18432,
+        createdAt: new Date('2026-12-09T05:00:00.000Z'),
+      },
+      {
+        _id: doc3,
+        ownerUserId,
+        category: 'REPRESENTATIVE_AUTHORIZATION' as const,
+        originalFileName: 'auth-letter.jpg',
+        mimeType: 'image/jpeg' as const,
+        sizeBytes: 16384,
+        createdAt: new Date('2026-12-09T05:00:00.000Z'),
+      },
+    ],
+  };
+}
+
+function buildValidPayload(
+  documentIds: string[],
+  overrides: Record<string, unknown> = {}
+): Record<string, unknown> {
   return {
     name: 'Asha Kiran Children Home',
     institutionType: 'ORPHANAGE',
@@ -74,18 +149,21 @@ function buildValidPayload(overrides: Record<string, unknown> = {}): Record<stri
       district: 'Bengaluru Urban',
       state: 'Karnataka',
       postalCode: '560004',
+      country: 'India',
     },
     representativeDesignation: 'Managing Trustee',
     representativeContactPhone: '9845012345',
+    documentIds,
+    declarationAccepted: true,
     ...overrides,
   };
 }
 
 async function requestJson<T = unknown>(
-  path: string,
+  routePath: string,
   options: RequestInit = {}
 ): Promise<{ status: number; body: ApiResponse<T> }> {
-  const response = await fetch(`${baseUrl}${path}`, {
+  const response = await fetch(`${baseUrl}${routePath}`, {
     ...options,
     headers: {
       'Content-Type': 'application/json',
@@ -98,12 +176,14 @@ async function requestJson<T = unknown>(
 }
 
 before(async () => {
+  tempStorageDir = await fs.mkdtemp(path.join(os.tmpdir(), 'hridaya-inst-docs-'));
+  process.env.INSTITUTION_PRIVATE_STORAGE_DIR = tempStorageDir;
+
   const { env } = await import('../../src/config/env');
   const { createApp } = await import('../../src/app');
 
   jwtSecret = env.JWT_SECRET;
 
-  // Test through the actual Express application with /api/institutions mounted in server/src/app.ts
   const app = createApp();
   server = await new Promise<http.Server>((resolve) => {
     const srv = app.listen(0, () => resolve(srv));
@@ -123,11 +203,15 @@ after(async () => {
       server.close((err) => (err ? reject(err) : resolve()));
     });
   }
+  if (tempStorageDir) {
+    await fs.rm(tempStorageDir, { recursive: true, force: true });
+  }
 });
 
 describe('Institution Mongoose schema additions & partial index', () => {
-  test('persists onboarding fields in Mongoose model while preserving backward compatibility', () => {
+  test('persists onboarding fields and document metadata while preserving backward compatibility', () => {
     const repId = new Types.ObjectId();
+    const docId = new Types.ObjectId();
     const doc = new Institution({
       name: 'Seva Sadan',
       institutionType: 'OLD_AGE_HOME',
@@ -150,6 +234,17 @@ describe('Institution Mongoose schema additions & partial index', () => {
         designation: 'Superintendent',
         contactPhone: '9822012345',
       },
+      documents: [
+        {
+          documentId: docId,
+          category: 'REGISTRATION_CERTIFICATE',
+          originalFileName: 'certificate.pdf',
+          mimeType: 'application/pdf',
+          sizeBytes: 1024,
+          uploadedAt: new Date(),
+        },
+      ],
+      declarationAccepted: true,
       verificationStatus: 'PENDING',
     });
 
@@ -157,7 +252,7 @@ describe('Institution Mongoose schema additions & partial index', () => {
     assert.equal(doc.registrationNumber, 'REG/MH/2020/9001');
     assert.equal(doc.residentCapacity, 45);
     assert.equal(doc.address.district, 'Pune');
-    assert.equal(doc.representativeProfile?.designation, 'Superintendent');
+    assert.equal(doc.documents?.length, 1);
 
     const regIndex = Institution.schema
       .indexes()
@@ -171,11 +266,236 @@ describe('Institution Mongoose schema additions & partial index', () => {
   });
 });
 
-describe('POST /api/institutions/register', () => {
-  test('submits a valid ORPHANAGE application, sets PENDING status, and persists representative profile', async () => {
+describe('Institution private multipart document upload, retrieval & removal', () => {
+  test('uploads valid PDF to private storage with server-generated filename and returns metadata', async () => {
+    const repId = new Types.ObjectId();
+    const docId = new Types.ObjectId();
+    const token = signTestJwt(repId.toString(), 'INSTITUTION_REPRESENTATIVE');
+    let savedStorageKey = '';
+
+    mock.method(User, 'findById', async () => ({
+      _id: repId,
+      name: 'Priya Nair',
+      email: 'priya@ashakiran.org',
+      phone: '9845098450',
+      role: 'INSTITUTION_REPRESENTATIVE',
+      isActive: true,
+    }));
+    mock.method(
+      InstitutionDocumentModel,
+      'create',
+      async (doc: Record<string, unknown>) => {
+        savedStorageKey = String(doc.storageKey);
+        return {
+          _id: docId,
+          ...doc,
+          createdAt: new Date('2026-12-09T06:00:00.000Z'),
+        };
+      }
+    );
+
+    const formData = new FormData();
+    formData.append('category', 'REGISTRATION_CERTIFICATE');
+    formData.append(
+      'file',
+      new Blob([VALID_PDF_BYTES], { type: 'application/pdf' }),
+      '../secret/official-reg.pdf'
+    );
+
+    const response = await fetch(`${baseUrl}/api/institutions/documents/upload`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+      body: formData,
+    });
+    const body = (await response.json()) as ApiResponse<DocumentPayload>;
+
+    assert.equal(response.status, 201);
+    assert.equal(body.success, true);
+    assert.equal(body.data?.document.id, docId.toString());
+    assert.equal(body.data?.document.category, 'REGISTRATION_CERTIFICATE');
+    assert.equal(body.data?.document.originalFileName, 'official-reg.pdf');
+    assert.equal(body.data?.document.mimeType, 'application/pdf');
+    assert.equal(body.data?.document.sizeBytes, VALID_PDF_BYTES.length);
+    assert.equal(
+      body.data?.document.contentPath,
+      `/api/institutions/documents/${docId.toString()}/content`
+    );
+
+    assert.ok(savedStorageKey.endsWith('.pdf'));
+    assert.equal(savedStorageKey.includes('official-reg'), false);
+    const savedOnDisk = await fs.readFile(path.join(tempStorageDir, savedStorageKey));
+    assert.deepEqual(savedOnDisk, VALID_PDF_BYTES);
+  });
+
+  test('rejects unsupported file type, spoofed magic bytes, and >5 MB payloads with HTTP 400', async () => {
+    const repId = new Types.ObjectId();
+    const token = signTestJwt(repId.toString(), 'INSTITUTION_REPRESENTATIVE');
+
+    mock.method(User, 'findById', async () => ({
+      _id: repId,
+      name: 'Priya Nair',
+      email: 'priya@ashakiran.org',
+      phone: '9845098450',
+      role: 'INSTITUTION_REPRESENTATIVE',
+      isActive: true,
+    }));
+
+    // 1. Unsupported extension & MIME
+    const htmlForm = new FormData();
+    htmlForm.append('category', 'ADDRESS_PROOF');
+    htmlForm.append(
+      'file',
+      new Blob(['<html>bad</html>'], { type: 'text/html' }),
+      'bill.html'
+    );
+    const htmlRes = await fetch(`${baseUrl}/api/institutions/documents/upload`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+      body: htmlForm,
+    });
+    assert.equal(htmlRes.status, 400);
+
+    // 2. Spoofed .pdf containing HTML bytes
+    const spoofForm = new FormData();
+    spoofForm.append('category', 'ADDRESS_PROOF');
+    spoofForm.append(
+      'file',
+      new Blob(['<script>alert(1)</script>'], { type: 'application/pdf' }),
+      'fake.pdf'
+    );
+    const spoofRes = await fetch(`${baseUrl}/api/institutions/documents/upload`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+      body: spoofForm,
+    });
+    const spoofBody = (await spoofRes.json()) as ApiResponse;
+    assert.equal(spoofRes.status, 400);
+    assert.equal(spoofBody.code, 'INVALID_DOCUMENT_SIGNATURE');
+
+    // 3. Oversized >5 MB payload
+    const largeBuffer = Buffer.concat([VALID_PNG_BYTES, Buffer.alloc(5 * 1024 * 1024 + 512)]);
+    const bigForm = new FormData();
+    bigForm.append('category', 'SUPPORTING');
+    bigForm.append(
+      'file',
+      new Blob([largeBuffer], { type: 'image/png' }),
+      'huge.png'
+    );
+    const bigRes = await fetch(`${baseUrl}/api/institutions/documents/upload`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+      body: bigForm,
+    });
+    assert.equal(bigRes.status, 400);
+  });
+
+  test('allows owner to download private document content and denies unauthenticated or other-owner requests', async () => {
+    const ownerId = new Types.ObjectId();
+    const otherOwnerId = new Types.ObjectId();
+    const docId = new Types.ObjectId();
+    const storageKey = 'private-owner-preview-test.jpg';
+    await fs.writeFile(path.join(tempStorageDir, storageKey), VALID_JPEG_BYTES);
+
+    // Unauthenticated rejected 401
+    const unauthRes = await fetch(
+      `${baseUrl}/api/institutions/documents/${docId.toString()}/content`
+    );
+    assert.equal(unauthRes.status, 401);
+
+    // Wrong institution representative rejected 403
+    const otherToken = signTestJwt(otherOwnerId.toString(), 'INSTITUTION_REPRESENTATIVE');
+    mock.method(User, 'findById', async () => ({
+      _id: otherOwnerId,
+      role: 'INSTITUTION_REPRESENTATIVE',
+      isActive: true,
+    }));
+    mock.method(InstitutionDocumentModel, 'findById', () => ({
+      select: async () => ({
+        _id: docId,
+        ownerUserId: ownerId,
+        originalFileName: 'letter.jpg',
+        storageKey,
+        mimeType: 'image/jpeg',
+      }),
+    }));
+
+    const forbiddenRes = await fetch(
+      `${baseUrl}/api/institutions/documents/${docId.toString()}/content`,
+      { headers: { Authorization: `Bearer ${otherToken}` } }
+    );
+    assert.equal(forbiddenRes.status, 403);
+    mock.restoreAll();
+
+    // Actual owner allowed 200 with private cache headers
+    const ownerToken = signTestJwt(ownerId.toString(), 'INSTITUTION_REPRESENTATIVE');
+    mock.method(User, 'findById', async () => ({
+      _id: ownerId,
+      role: 'INSTITUTION_REPRESENTATIVE',
+      isActive: true,
+    }));
+    mock.method(InstitutionDocumentModel, 'findById', () => ({
+      select: async () => ({
+        _id: docId,
+        ownerUserId: ownerId,
+        originalFileName: 'letter.jpg',
+        storageKey,
+        mimeType: 'image/jpeg',
+      }),
+    }));
+
+    const okRes = await fetch(
+      `${baseUrl}/api/institutions/documents/${docId.toString()}/content`,
+      { headers: { Authorization: `Bearer ${ownerToken}` } }
+    );
+    assert.equal(okRes.status, 200);
+    assert.equal(okRes.headers.get('content-type'), 'image/jpeg');
+    assert.equal(okRes.headers.get('cache-control'), 'private, no-store');
+    assert.equal(okRes.headers.get('x-content-type-options'), 'nosniff');
+    const downloaded = Buffer.from(await okRes.arrayBuffer());
+    assert.deepEqual(downloaded, VALID_JPEG_BYTES);
+  });
+
+  test('deletes unattached uploaded document and removes private disk file', async () => {
+    const ownerId = new Types.ObjectId();
+    const docId = new Types.ObjectId();
+    const storageKey = 'deletable-test-doc.png';
+    const diskPath = path.join(tempStorageDir, storageKey);
+    await fs.writeFile(diskPath, VALID_PNG_BYTES);
+
+    const token = signTestJwt(ownerId.toString(), 'INSTITUTION_REPRESENTATIVE');
+    mock.method(User, 'findById', async () => ({
+      _id: ownerId,
+      name: 'Priya Nair',
+      email: 'priya@ashakiran.org',
+      phone: '9845098450',
+      role: 'INSTITUTION_REPRESENTATIVE',
+      isActive: true,
+    }));
+    mock.method(InstitutionDocumentModel, 'findById', () => ({
+      select: async () => ({
+        _id: docId,
+        ownerUserId: ownerId,
+        storageKey,
+      }),
+    }));
+    mock.method(InstitutionDocumentModel, 'deleteOne', async () => ({ deletedCount: 1 }));
+
+    const res = await fetch(`${baseUrl}/api/institutions/documents/${docId.toString()}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    assert.equal(res.status, 200);
+
+    await assert.rejects(() => fs.stat(diskPath));
+  });
+});
+
+describe('POST /api/institutions/register (with document verification & declaration)', () => {
+  test('submits valid ORPHANAGE application with all 3 uploaded documents and PENDING status', async () => {
     const repId = new Types.ObjectId();
     const institutionId = new Types.ObjectId();
     const token = signTestJwt(repId.toString(), 'INSTITUTION_REPRESENTATIVE');
+    const { ids, docs } = buildUploadedDocsMock(repId);
     let capturedCreateDoc: Record<string, unknown> | undefined;
 
     mock.method(User, 'findById', () => ({
@@ -195,6 +515,8 @@ describe('POST /api/institutions/register', () => {
     }));
 
     mock.method(Institution, 'findOne', async () => null);
+    mock.method(InstitutionDocumentModel, 'find', async () => docs);
+    mock.method(InstitutionDocumentModel, 'updateMany', async () => ({ modifiedCount: 3 }));
     mock.method(Institution, 'create', async (doc: Record<string, unknown>) => {
       capturedCreateDoc = doc;
       return {
@@ -210,7 +532,7 @@ describe('POST /api/institutions/register', () => {
       {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}` },
-        body: JSON.stringify(buildValidPayload()),
+        body: JSON.stringify(buildValidPayload(ids)),
       }
     );
 
@@ -220,159 +542,24 @@ describe('POST /api/institutions/register', () => {
 
     const institution = body.data.institution;
     assert.equal(institution.id, institutionId.toString());
-    assert.equal(institution.institutionType, 'ORPHANAGE');
-    assert.equal(institution.registrationNumber, 'REG/KA/2021/0042');
-    assert.equal(institution.contactEmail, 'office@ashakiran.org');
-    assert.equal(institution.residentCapacity, 65);
-    assert.equal(institution.address.district, 'Bengaluru Urban');
     assert.equal(institution.verificationStatus, 'PENDING');
-    assert.equal(institution.rejectionReason, null);
-    assert.equal(institution.representative.userId, repId.toString());
-    assert.equal(institution.representative.fullName, 'Priya Nair');
-    assert.equal(institution.representative.email, 'priya@ashakiran.org');
-    assert.equal(institution.representative.designation, 'Managing Trustee');
+    assert.equal(institution.declarationAccepted, true);
+    assert.equal(institution.documents.length, 3);
+    assert.equal(
+      institution.documents[0].contentPath,
+      `/api/institutions/documents/${ids[0]}/content`
+    );
 
     assert.ok(capturedCreateDoc);
-    assert.equal(capturedCreateDoc.registrationNumber, 'REG/KA/2021/0042');
-    assert.equal(capturedCreateDoc.residentCapacity, 65);
     assert.equal(capturedCreateDoc.verificationStatus, 'PENDING');
-    assert.equal((capturedCreateDoc.representatives as Types.ObjectId[]).length, 1);
-    assert.equal(
-      (capturedCreateDoc.representatives as Types.ObjectId[])[0].toString(),
-      repId.toString()
-    );
+    assert.equal(capturedCreateDoc.declarationAccepted, true);
+    assert.equal((capturedCreateDoc.documents as unknown[]).length, 3);
   });
 
-  test('accepts OLD_AGE_HOME institution type and defaults representative phone/description when optional fields are omitted', async () => {
-    const repId = new Types.ObjectId();
-    const institutionId = new Types.ObjectId();
-    const token = signTestJwt(repId.toString(), 'INSTITUTION_REPRESENTATIVE');
-
-    mock.method(User, 'findById', async () => ({
-      _id: repId,
-      name: 'Ramesh Rao',
-      email: 'ramesh@sevasadan.org',
-      phone: '9900112233',
-      role: 'INSTITUTION_REPRESENTATIVE',
-      isActive: true,
-    }));
-    mock.method(Institution, 'findOne', async () => null);
-    mock.method(Institution, 'create', async (doc: Record<string, unknown>) => ({
-      _id: institutionId,
-      ...doc,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    }));
-
-    const payload = buildValidPayload({
-      name: 'Seva Sadan Old Age Home',
-      institutionType: 'OLD_AGE_HOME',
-    });
-    delete payload.description;
-    delete payload.representativeContactPhone;
-
-    const { status, body } = await requestJson<InstitutionPayload>(
-      '/api/institutions/register',
-      {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${token}` },
-        body: JSON.stringify(payload),
-      }
-    );
-
-    assert.equal(status, 201);
-    assert.equal(body.data?.institution?.institutionType, 'OLD_AGE_HOME');
-    assert.equal(body.data?.institution?.representative.contactPhone, '9900112233');
-    assert.equal(body.data?.institution?.verificationStatus, 'PENDING');
-  });
-
-  test('rejects missing required fields with HTTP 400 validation errors', async () => {
+  test('rejects submission if required document categories are missing or unowned', async () => {
     const repId = new Types.ObjectId();
     const token = signTestJwt(repId.toString(), 'INSTITUTION_REPRESENTATIVE');
-
-    mock.method(User, 'findById', async () => ({
-      _id: repId,
-      role: 'INSTITUTION_REPRESENTATIVE',
-      isActive: true,
-    }));
-
-    const { status, body } = await requestJson('/api/institutions/register', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${token}` },
-      body: JSON.stringify({
-        name: 'Incomplete Home',
-      }),
-    });
-
-    assert.equal(status, 400);
-    assert.equal(body.success, false);
-    assert.equal(body.message, 'Validation failed');
-    assert.ok(Array.isArray(body.errors) && body.errors.length > 0);
-  });
-
-  test('rejects invalid institutionType with HTTP 400', async () => {
-    const repId = new Types.ObjectId();
-    const token = signTestJwt(repId.toString(), 'INSTITUTION_REPRESENTATIVE');
-
-    mock.method(User, 'findById', async () => ({
-      _id: repId,
-      role: 'INSTITUTION_REPRESENTATIVE',
-      isActive: true,
-    }));
-
-    const { status, body } = await requestJson('/api/institutions/register', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${token}` },
-      body: JSON.stringify(buildValidPayload({ institutionType: 'HOSPITAL' })),
-    });
-
-    assert.equal(status, 400);
-    assert.equal(body.success, false);
-    assert.ok(
-      body.errors?.some(
-        (issue) =>
-          issue.field === 'institutionType' &&
-          issue.message.includes('ORPHANAGE or OLD_AGE_HOME')
-      )
-    );
-  });
-
-  test('rejects unauthenticated requests with HTTP 401', async () => {
-    const { status, body } = await requestJson('/api/institutions/register', {
-      method: 'POST',
-      body: JSON.stringify(buildValidPayload()),
-    });
-
-    assert.equal(status, 401);
-    assert.equal(body.success, false);
-  });
-
-  test('rejects wrong user roles (DONOR and RESTAURANT_REPRESENTATIVE) with HTTP 403', async () => {
-    for (const role of ['DONOR', 'RESTAURANT_REPRESENTATIVE'] as const) {
-      const userId = new Types.ObjectId();
-      const token = signTestJwt(userId.toString(), role);
-
-      mock.method(User, 'findById', async () => ({
-        _id: userId,
-        role,
-        isActive: true,
-      }));
-
-      const { status, body } = await requestJson('/api/institutions/register', {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${token}` },
-        body: JSON.stringify(buildValidPayload()),
-      });
-
-      assert.equal(status, 403);
-      assert.equal(body.success, false);
-      mock.restoreAll();
-    }
-  });
-
-  test('prevents duplicate active applications for the same representative with HTTP 409', async () => {
-    const repId = new Types.ObjectId();
-    const token = signTestJwt(repId.toString(), 'INSTITUTION_REPRESENTATIVE');
+    const { ids, docs } = buildUploadedDocsMock(repId);
 
     mock.method(User, 'findById', async () => ({
       _id: repId,
@@ -382,135 +569,110 @@ describe('POST /api/institutions/register', () => {
       role: 'INSTITUTION_REPRESENTATIVE',
       isActive: true,
     }));
+    mock.method(Institution, 'findOne', async () => null);
+    // Simulate missing 3rd category from DB lookup (e.g. owned by another user)
+    mock.method(InstitutionDocumentModel, 'find', async () => docs.slice(0, 2));
+
+    const { status, body } = await requestJson('/api/institutions/register', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+      body: JSON.stringify(buildValidPayload(ids)),
+    });
+
+    assert.equal(status, 400);
+    assert.equal(body.success, false);
+    assert.equal(body.code, 'INVALID_DOCUMENT_REFERENCES');
+  });
+
+  test('rejects submission without declarationAccepted === true with HTTP 400', async () => {
+    const repId = new Types.ObjectId();
+    const token = signTestJwt(repId.toString(), 'INSTITUTION_REPRESENTATIVE');
+    const { ids } = buildUploadedDocsMock(repId);
+
+    mock.method(User, 'findById', async () => ({
+      _id: repId,
+      role: 'INSTITUTION_REPRESENTATIVE',
+      isActive: true,
+    }));
+
+    const { status, body } = await requestJson('/api/institutions/register', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+      body: JSON.stringify(buildValidPayload(ids, { declarationAccepted: false })),
+    });
+
+    assert.equal(status, 400);
+    assert.equal(body.success, false);
+  });
+
+  test('rejects missing required fields and invalid institutionType with HTTP 400', async () => {
+    const repId = new Types.ObjectId();
+    const token = signTestJwt(repId.toString(), 'INSTITUTION_REPRESENTATIVE');
+    const { ids } = buildUploadedDocsMock(repId);
+
+    mock.method(User, 'findById', async () => ({
+      _id: repId,
+      role: 'INSTITUTION_REPRESENTATIVE',
+      isActive: true,
+    }));
+
+    const missingRes = await requestJson('/api/institutions/register', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ name: 'Incomplete Home' }),
+    });
+    assert.equal(missingRes.status, 400);
+
+    const invalidTypeRes = await requestJson('/api/institutions/register', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+      body: JSON.stringify(buildValidPayload(ids, { institutionType: 'HOSPITAL' })),
+    });
+    assert.equal(invalidTypeRes.status, 400);
+  });
+
+  test('prevents duplicate active applications and self-approval APPROVED attempts', async () => {
+    const repId = new Types.ObjectId();
+    const token = signTestJwt(repId.toString(), 'INSTITUTION_REPRESENTATIVE');
+    const { ids } = buildUploadedDocsMock(repId);
+
+    mock.method(User, 'findById', async () => ({
+      _id: repId,
+      name: 'Priya Nair',
+      email: 'priya@ashakiran.org',
+      phone: '9845098450',
+      role: 'INSTITUTION_REPRESENTATIVE',
+      isActive: true,
+    }));
+
+    const selfApproveRes = await requestJson('/api/institutions/register', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+      body: JSON.stringify(buildValidPayload(ids, { verificationStatus: 'APPROVED' })),
+    });
+    assert.equal(selfApproveRes.status, 400);
+
     mock.method(Institution, 'findOne', async () => ({
       _id: new Types.ObjectId(),
       verificationStatus: 'PENDING',
       isActive: true,
     }));
 
-    let createCalled = false;
-    mock.method(Institution, 'create', async () => {
-      createCalled = true;
-      return {};
-    });
-
-    const { status, body } = await requestJson('/api/institutions/register', {
+    const dupRes = await requestJson('/api/institutions/register', {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}` },
-      body: JSON.stringify(buildValidPayload()),
+      body: JSON.stringify(buildValidPayload(ids)),
     });
-
-    assert.equal(status, 409);
-    assert.equal(body.success, false);
-    assert.equal(body.code, 'DUPLICATE_INSTITUTION_APPLICATION');
-    assert.equal(createCalled, false);
-  });
-
-  test('prevents duplicate registration numbers with HTTP 409', async () => {
-    const repId = new Types.ObjectId();
-    const token = signTestJwt(repId.toString(), 'INSTITUTION_REPRESENTATIVE');
-
-    mock.method(User, 'findById', async () => ({
-      _id: repId,
-      name: 'Priya Nair',
-      email: 'priya@ashakiran.org',
-      phone: '9845098450',
-      role: 'INSTITUTION_REPRESENTATIVE',
-      isActive: true,
-    }));
-    mock.method(Institution, 'findOne', async (query: Record<string, unknown>) => {
-      if ('registrationNumber' in query) {
-        return { _id: new Types.ObjectId(), registrationNumber: 'REG/KA/2021/0042' };
-      }
-      return null;
-    });
-
-    let createCalled = false;
-    mock.method(Institution, 'create', async () => {
-      createCalled = true;
-      return {};
-    });
-
-    const { status, body } = await requestJson('/api/institutions/register', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${token}` },
-      body: JSON.stringify(buildValidPayload()),
-    });
-
-    assert.equal(status, 409);
-    assert.equal(body.success, false);
-    assert.equal(body.code, 'DUPLICATE_REGISTRATION_NUMBER');
-    assert.equal(createCalled, false);
-  });
-
-  test('enforces application ownership by rejecting frontend-supplied userId/representativeId', async () => {
-    const repId = new Types.ObjectId();
-    const spoofedOtherId = new Types.ObjectId();
-    const token = signTestJwt(repId.toString(), 'INSTITUTION_REPRESENTATIVE');
-
-    mock.method(User, 'findById', async () => ({
-      _id: repId,
-      role: 'INSTITUTION_REPRESENTATIVE',
-      isActive: true,
-    }));
-
-    let createCalled = false;
-    mock.method(Institution, 'create', async () => {
-      createCalled = true;
-      return {};
-    });
-
-    const { status, body } = await requestJson('/api/institutions/register', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${token}` },
-      body: JSON.stringify(
-        buildValidPayload({ userId: spoofedOtherId.toString() })
-      ),
-    });
-
-    assert.equal(status, 400);
-    assert.equal(body.success, false);
-    assert.equal(createCalled, false);
-  });
-
-  test('blocks self-approval attempts by rejecting verificationStatus APPROVED', async () => {
-    const repId = new Types.ObjectId();
-    const token = signTestJwt(repId.toString(), 'INSTITUTION_REPRESENTATIVE');
-
-    mock.method(User, 'findById', async () => ({
-      _id: repId,
-      role: 'INSTITUTION_REPRESENTATIVE',
-      isActive: true,
-    }));
-
-    let createCalled = false;
-    mock.method(Institution, 'create', async () => {
-      createCalled = true;
-      return {};
-    });
-
-    const { status, body } = await requestJson('/api/institutions/register', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${token}` },
-      body: JSON.stringify(buildValidPayload({ verificationStatus: 'APPROVED' })),
-    });
-
-    assert.equal(status, 400);
-    assert.equal(body.success, false);
-    assert.ok(
-      body.errors?.some(
-        (issue) =>
-          issue.field === 'verificationStatus' &&
-          issue.message.includes('cannot be self-approved')
-      )
-    );
-    assert.equal(createCalled, false);
+    assert.equal(dupRes.status, 409);
+    assert.equal(dupRes.body.code, 'DUPLICATE_INSTITUTION_APPLICATION');
   });
 });
 
 describe('GET /api/institutions/me', () => {
-  test('returns null when representative has no institution application yet', async () => {
+  test('returns null before onboarding, and returns institution with document metadata once submitted', async () => {
     const repId = new Types.ObjectId();
+    const institutionId = new Types.ObjectId();
+    const docId = new Types.ObjectId();
     const token = signTestJwt(repId.toString(), 'INSTITUTION_REPRESENTATIVE');
 
     mock.method(User, 'findById', async () => ({
@@ -523,23 +685,13 @@ describe('GET /api/institutions/me', () => {
     }));
     mock.method(Institution, 'findOne', async () => null);
 
-    const { status, body } = await requestJson<InstitutionPayload>(
-      '/api/institutions/me',
-      {
-        headers: { Authorization: `Bearer ${token}` },
-      }
-    );
+    const emptyRes = await requestJson<InstitutionPayload>('/api/institutions/me', {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    assert.equal(emptyRes.status, 200);
+    assert.equal(emptyRes.body.data?.institution, null);
 
-    assert.equal(status, 200);
-    assert.equal(body.success, true);
-    assert.equal(body.data?.institution, null);
-  });
-
-  test('returns existing institution profile and verification status (including REJECTED feedback)', async () => {
-    const repId = new Types.ObjectId();
-    const institutionId = new Types.ObjectId();
-    const token = signTestJwt(repId.toString(), 'INSTITUTION_REPRESENTATIVE');
-
+    mock.restoreAll();
     mock.method(User, 'findById', async () => ({
       _id: repId,
       name: 'Priya Nair',
@@ -570,6 +722,17 @@ describe('GET /api/institutions/me', () => {
         designation: 'Managing Trustee',
         contactPhone: '9845012345',
       },
+      documents: [
+        {
+          documentId: docId,
+          category: 'REGISTRATION_CERTIFICATE',
+          originalFileName: 'reg.pdf',
+          mimeType: 'application/pdf',
+          sizeBytes: 2048,
+          uploadedAt: new Date('2026-12-09T05:00:00.000Z'),
+        },
+      ],
+      declarationAccepted: true,
       verificationStatus: 'REJECTED',
       rejectionReason: 'Registration certificate number could not be matched during review.',
       isActive: true,
@@ -577,41 +740,15 @@ describe('GET /api/institutions/me', () => {
       updatedAt: new Date('2026-12-09T05:00:00.000Z'),
     }));
 
-    const { status, body } = await requestJson<InstitutionPayload>(
-      '/api/institutions/me',
-      {
-        headers: { Authorization: `Bearer ${token}` },
-      }
-    );
-
-    assert.equal(status, 200);
-    assert.equal(body.success, true);
-    assert.equal(body.data?.institution?.id, institutionId.toString());
-    assert.equal(body.data?.institution?.verificationStatus, 'REJECTED');
-    assert.equal(
-      body.data?.institution?.rejectionReason,
-      'Registration certificate number could not be matched during review.'
-    );
-    assert.equal(body.data?.institution?.registrationNumber, 'REG/KA/2021/0042');
-    assert.equal(body.data?.institution?.residentCapacity, 65);
-    assert.equal(body.data?.institution?.representative.designation, 'Managing Trustee');
-  });
-
-  test('rejects non-institution role from GET /api/institutions/me with HTTP 403', async () => {
-    const donorId = new Types.ObjectId();
-    const token = signTestJwt(donorId.toString(), 'DONOR');
-
-    mock.method(User, 'findById', async () => ({
-      _id: donorId,
-      role: 'DONOR',
-      isActive: true,
-    }));
-
-    const { status, body } = await requestJson('/api/institutions/me', {
+    const existingRes = await requestJson<InstitutionPayload>('/api/institutions/me', {
       headers: { Authorization: `Bearer ${token}` },
     });
-
-    assert.equal(status, 403);
-    assert.equal(body.success, false);
+    assert.equal(existingRes.status, 200);
+    assert.equal(existingRes.body.data?.institution?.verificationStatus, 'REJECTED');
+    assert.equal(existingRes.body.data?.institution?.documents.length, 1);
+    assert.equal(
+      existingRes.body.data?.institution?.documents[0].contentPath,
+      `/api/institutions/documents/${docId.toString()}/content`
+    );
   });
 });

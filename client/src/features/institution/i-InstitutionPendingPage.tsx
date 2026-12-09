@@ -1,8 +1,11 @@
+import { useState } from 'react';
 import {
   AlertCircle,
   Building2,
   CheckCircle2,
   Clock,
+  Eye,
+  FileText,
   Loader2,
   MapPin,
   RefreshCw,
@@ -12,8 +15,14 @@ import {
 import { Navigate, useLocation } from 'react-router-dom';
 import { Button } from '../../components/common/Button';
 import { Card } from '../../components/common/Card';
+import { DocumentPreviewModal } from './i-DocumentPreviewModal';
 import { InstitutionShell } from './i-InstitutionShell';
+import { formatDocumentSize } from './i-institution.service';
 import { getInstitutionRouteForApplication } from './i-institution.routes';
+import {
+  DOCUMENT_CATEGORY_LABELS,
+  type UploadedDocumentRecord,
+} from './i-institution.types';
 import { useInstitutionApplication } from './i-useInstitutionApplication';
 
 interface PendingLocationState {
@@ -30,6 +39,7 @@ export function InstitutionPendingPage() {
     (location.state as PendingLocationState | null)?.justSubmitted
   );
   const { application, isLoading, error, reload } = useInstitutionApplication();
+  const [previewDoc, setPreviewDoc] = useState<UploadedDocumentRecord | null>(null);
 
   if (isLoading) {
     return (
@@ -93,7 +103,7 @@ export function InstitutionPendingPage() {
             <div>
               <p className="font-semibold">Institution application submitted successfully</p>
               <p className="mt-0.5 text-xs text-[#8A6A5C]">
-                Your onboarding details have been recorded and placed in the verification queue.
+                Your onboarding details and verification documents are now queued for review.
               </p>
             </div>
           </div>
@@ -117,7 +127,7 @@ export function InstitutionPendingPage() {
                 <p className="max-w-2xl text-sm leading-relaxed text-[#8A6A5C]">
                   {isUnderReview
                     ? 'Your application is currently under review by the HRIDAYA verification team. Physical inspection coordination and verification checks are in progress.'
-                    : 'Your onboarding application has been submitted and is awaiting verification review. An authorized verification review and physical inspection will take place before public needs can be published.'}
+                    : 'Your onboarding application has been submitted and is awaiting verification review. Physical verification and administrative review are required before public needs can be published.'}
                 </p>
               </div>
 
@@ -194,9 +204,52 @@ export function InstitutionPendingPage() {
                 </div>
               </div>
             </div>
+
+            {application.documents.length > 0 && (
+              <div className="space-y-3 border-t border-[#EBD4C6] pt-5">
+                <h2 className="text-xs font-semibold uppercase tracking-wide text-[#8A6A5C]">
+                  Submitted Verification Documents ({application.documents.length})
+                </h2>
+                <ul className="grid gap-2.5 sm:grid-cols-2">
+                  {application.documents.map((doc) => (
+                    <li
+                      key={doc.id}
+                      className="flex items-center justify-between gap-2 rounded-2xl border border-[#EBD4C6] bg-[#F6E8DF]/65 px-3.5 py-2.5 text-xs"
+                    >
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        <FileText className="h-4 w-4 shrink-0 text-[#B85F38]" aria-hidden="true" />
+                        <div className="min-w-0">
+                          <p className="truncate font-semibold text-[#2B1A12]">
+                            {doc.originalFileName}
+                          </p>
+                          <p className="truncate text-[11px] text-[#8A6A5C]">
+                            {DOCUMENT_CATEGORY_LABELS[doc.category].title} ·{' '}
+                            {formatDocumentSize(doc.sizeBytes)}
+                          </p>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => setPreviewDoc(doc)}
+                        className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full border border-[#EBD4C6] bg-[#FCF4EE] px-2.5 py-1 text-[11px] font-semibold text-[#3A2016] hover:bg-[#F2D9C9]"
+                      >
+                        <Eye className="h-3 w-3" aria-hidden="true" />
+                        Preview
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
           </div>
         </Card>
       </div>
+
+      <DocumentPreviewModal
+        document={previewDoc}
+        onClose={() => setPreviewDoc(null)}
+      />
     </InstitutionShell>
   );
 }
