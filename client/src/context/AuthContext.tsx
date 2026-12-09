@@ -8,13 +8,26 @@ import {
 } from 'react';
 import {
   getCurrentUser,
+  googleAuth,
   loginUser,
   parseAuthServiceError,
   registerUser,
   setApiAuthToken,
   type RegisterResult,
 } from '../services/auth.service';
-import type { AuthUser, LoginRequest, RegisterRequest } from '../types/auth';
+import type {
+  AuthUser,
+  GoogleAuthRequest,
+  LoginRequest,
+  RegisterRequest,
+} from '../types/auth';
+
+export interface GoogleAuthOutcome {
+  ok: boolean;
+  requiresRegistrationDetails?: boolean;
+  code?: string;
+  message?: string;
+}
 
 /**
  * Day 3 Token Strategy (approved by Developer 3):
@@ -30,6 +43,7 @@ interface AuthContextValue {
   isLoading: boolean;
   authError: string | null;
   login: (payload: LoginRequest) => Promise<boolean>;
+  loginWithGoogle: (payload: GoogleAuthRequest) => Promise<GoogleAuthOutcome>;
   register: (payload: RegisterRequest) => Promise<RegisterResult | null>;
   logout: () => void;
   refreshCurrentUser: () => Promise<AuthUser | null>;
@@ -76,6 +90,49 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setIsLoading(false);
     }
   }, []);
+
+  const loginWithGoogle = useCallback(
+    async (payload: GoogleAuthRequest): Promise<GoogleAuthOutcome> => {
+      setIsLoading(true);
+      setAuthError(null);
+
+      try {
+        const data = await googleAuth(payload);
+        setApiAuthToken(data.token);
+        setToken(data.token);
+        setUser(data.user);
+        return { ok: true };
+      } catch (error: unknown) {
+        setApiAuthToken(null);
+        setToken(null);
+        setUser(null);
+        const parsed = parseAuthServiceError(
+          error,
+          'Unable to sign in with Google.'
+        );
+
+        if (parsed.code === 'REGISTRATION_DETAILS_REQUIRED') {
+          setAuthError(null);
+          return {
+            ok: false,
+            requiresRegistrationDetails: true,
+            code: parsed.code,
+            message: parsed.message,
+          };
+        }
+
+        setAuthError(parsed.message);
+        return {
+          ok: false,
+          code: parsed.code,
+          message: parsed.message,
+        };
+      } finally {
+        setIsLoading(false);
+      }
+    },
+    []
+  );
 
   const register = useCallback(
     async (payload: RegisterRequest): Promise<RegisterResult | null> => {
@@ -132,6 +189,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       isLoading,
       authError,
       login,
+      loginWithGoogle,
       register,
       logout,
       refreshCurrentUser,
@@ -142,6 +200,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       clearAuthError,
       isLoading,
       login,
+      loginWithGoogle,
       logout,
       refreshCurrentUser,
       register,

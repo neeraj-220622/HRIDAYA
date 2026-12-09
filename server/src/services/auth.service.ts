@@ -5,7 +5,8 @@ import { env } from '../config/env';
 import { AppError } from '../middleware/error.middleware';
 import { USER_ROLES, User, UserRole } from '../models/user.model';
 import { AuthenticatedUser, SafeUserDto } from '../types/auth.types';
-import { LoginInput, RegisterInput } from '../validators/auth.validator';
+import { verifyGoogleIdToken } from '../utils/googleAuth';
+import { GoogleAuthInput, LoginInput, RegisterInput } from '../validators/auth.validator';
 
 const BCRYPT_SALT_ROUNDS = 10;
 const INVALID_CREDENTIALS_MESSAGE = 'Invalid email or password';
@@ -106,7 +107,7 @@ export async function loginUser(
   input: LoginInput
 ): Promise<{ user: SafeUserDto; token: string }> {
   const user = await User.findOne({ email: input.email }).select('+passwordHash');
-  if (!user) {
+  if (!user || (user.authProvider ?? 'LOCAL') !== 'LOCAL' || !user.passwordHash) {
     throw new AppError(INVALID_CREDENTIALS_MESSAGE, 401);
   }
 
@@ -121,6 +122,92 @@ export async function loginUser(
     user: toSafeUser(user),
     token,
   };
+}
+
+export async function authenticateWithGoogle(
+  input: GoogleAuthInput
+): Promise<{ user: SafeUserDto; token: string; isNewUser: boolean }> {
+  if (!env.GOOGLE_CLIENT_ID) {
+    throw new AppError('Google authentication is not configured on the server', 503);
+  }
+
+  const googleProfile = await verifyGoogleIdToken(input.credential, env.GOOGLE_CLIENT_ID);
+
+  // Case A: Existing Google account
+  const existingByGoogleId = await User.findOne({ googleId: googleProfile.googleId });
+  if (existingByGoogleId) {
+    if (!existingByGoogleId.isActive) {
+      throw new AppError('Account is inactive or no longer exists', 401);
+    }
+
+    const token = signAuthToken(existingByGoogleId._id.toString(), existingByGoogleId.role);
+    return {
+      user: toSafeUser(existingByGoogleId),
+      token,
+      isNewUser: false,
+    };
+  }
+
+  // Case B: Check whether verified email collides with an existing account
+  const existingByEmail = await User.findOne({ email: googleProfile.email });
+  if (existingByEmail) {
+    if ((existingByEmail.authProvider ?? 'LOCAL') === 'LOCAL') {
+      throw new AppError(
+        'An account with this email already exists. Please sign in with your email and password.',
+        409,
+        'ACCOUNT_LINK_REQUIRED'
+      );
+    }
+
+    throw new AppError(
+      'An account with this email is already linked to another Google identity.',
+      409,
+      'ACCOUNT_CONFLICT'
+    );
+  }
+
+  if (!input.phone || !input.role) {
+    throw new AppError(
+      'Phone number and role are required to complete Google registration.',
+      400,
+      'REGISTRATION_DETAILS_REQUIRED'
+    );
+  }
+
+  try {
+    const createdUser = await User.create({
+      name: googleProfile.name,
+      email: googleProfile.email,
+      phone: input.phone,
+      role: input.role,
+      authProvider: 'GOOGLE',
+      googleId: googleProfile.googleId,
+    });
+
+    const token = signAuthToken(createdUser._id.toString(), createdUser.role);
+    return {
+      user: toSafeUser(createdUser),
+      token,
+      isNewUser: true,
+    };
+  } catch (error) {
+    if (isMongoDuplicateKeyError(error)) {
+      const conflictingUser = await User.findOne({ email: googleProfile.email });
+      if (conflictingUser && (conflictingUser.authProvider ?? 'LOCAL') === 'LOCAL') {
+        throw new AppError(
+          'An account with this email already exists. Please sign in with your email and password.',
+          409,
+          'ACCOUNT_LINK_REQUIRED'
+        );
+      }
+
+      throw new AppError(
+        'An account with this email or Google identity already exists.',
+        409
+      );
+    }
+    throw error;
+  }
 }
 
 export async function getCurrentUser(userId: string): Promise<SafeUserDto> {

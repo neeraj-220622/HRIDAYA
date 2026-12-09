@@ -1,9 +1,18 @@
 import { Request, Response } from 'express';
 import { AppError } from '../middleware/error.middleware';
-import { getCurrentUser, loginUser, registerUser } from '../services/auth.service';
+import {
+  authenticateWithGoogle,
+  getCurrentUser,
+  loginUser,
+  registerUser,
+} from '../services/auth.service';
 import '../types/auth.types';
 import { asyncHandler } from '../utils/asyncHandler';
-import { loginSchema, registerSchema } from '../validators/auth.validator';
+import {
+  googleAuthSchema,
+  loginSchema,
+  registerSchema,
+} from '../validators/auth.validator';
 
 export const register = asyncHandler(async (req: Request, res: Response): Promise<void> => {
   const input = registerSchema.parse(req.body);
@@ -44,6 +53,20 @@ export const getMe = asyncHandler(async (req: Request, res: Response): Promise<v
     message: 'User fetched successfully',
     data: {
       user,
+    },
+  });
+});
+
+export const googleAuth = asyncHandler(async (req: Request, res: Response): Promise<void> => {
+  const input = googleAuthSchema.parse(req.body);
+  const { user, token, isNewUser } = await authenticateWithGoogle(input);
+
+  res.status(isNewUser ? 201 : 200).json({
+    success: true,
+    message: isNewUser ? 'Google registration successful' : 'Google login successful',
+    data: {
+      user,
+      token,
     },
   });
 });

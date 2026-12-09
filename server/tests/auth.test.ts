@@ -8,15 +8,19 @@ import jwt from 'jsonwebtoken';
 import { Types } from 'mongoose';
 import { User, UserRole } from '../src/models/user.model';
 
+import { googleOAuthClient } from '../src/utils/googleAuth';
+
 dotenv.config();
 
 // Provide safe test defaults when running offline without a populated .env
 process.env.MONGODB_URI ||= 'mongodb://127.0.0.1:27017/hridaya_test';
 process.env.JWT_SECRET ||= 'test-only-jwt-secret-minimum-32-characters-long';
 process.env.JWT_EXPIRES_IN ||= '1d';
+process.env.GOOGLE_CLIENT_ID ||= 'test-google-client-id.apps.googleusercontent.com';
 
 interface ApiResponse<T = unknown> {
   success: boolean;
+  code?: string;
   message: string;
   data?: T;
   errors?: Array<{ field: string; message: string }>;
@@ -27,6 +31,8 @@ interface ApiResponse<T = unknown> {
 let server: http.Server;
 let baseUrl: string;
 let jwtSecret: string;
+let googleClientId: string | undefined;
+let envConfig: { GOOGLE_CLIENT_ID?: string };
 let authenticateFn: express.RequestHandler;
 let authorizeRolesFn: (...roles: UserRole[]) => express.RequestHandler;
 let errorHandlerFn: express.ErrorRequestHandler;
@@ -54,6 +60,8 @@ before(async () => {
   const { errorHandler } = await import('../src/middleware/error.middleware');
 
   jwtSecret = env.JWT_SECRET;
+  googleClientId = env.GOOGLE_CLIENT_ID;
+  envConfig = env;
   authenticateFn = authenticate;
   authorizeRolesFn = authorizeRoles;
   errorHandlerFn = errorHandler;
@@ -676,5 +684,360 @@ describe('authenticate middleware DB active-user & current-role enforcement', ()
       });
       assert.equal(rExpired.status, 401);
     });
+  });
+});
+
+describe('POST /api/auth/google & Google compatibility', () => {
+  function validGooglePayload(overrides: Record<string, unknown> = {}) {
+    return {
+      aud: googleClientId,
+      iss: 'https://accounts.google.com',
+      exp: Math.floor(Date.now() / 1000) + 3600,
+      sub: 'google-sub-123456',
+      email: 'Google.Donor@Example.COM',
+      email_verified: true,
+      name: 'Google Donor',
+      ...overrides,
+    };
+  }
+
+  test('logs in an existing active Google user with HTTP 200 and HRIDAYA JWT', async () => {
+    const userId = new Types.ObjectId();
+
+    mock.method(googleOAuthClient, 'verifyIdToken', async () => validGooglePayload());
+    mock.method(User, 'findOne', async (query: Record<string, unknown>) => {
+      assert.equal(query.googleId, 'google-sub-123456');
+      return {
+        _id: userId,
+        name: 'Google Donor',
+        email: 'google.donor@example.com',
+        role: 'DONOR' as UserRole,
+        authProvider: 'GOOGLE',
+        googleId: 'google-sub-123456',
+        isActive: true,
+      };
+    });
+    const createMock = mock.method(User, 'create', async () => {
+      throw new Error('Should not create duplicate user');
+    });
+
+    const { status, body } = await requestJson<{
+      user: { id: string; name: string; email: string; role: string };
+      token: string;
+    }>('/api/auth/google', {
+      method: 'POST',
+      body: JSON.stringify({ credential: 'valid-google-id-token' }),
+    });
+
+    assert.equal(status, 200);
+    assert.equal(body.success, true);
+    assert.deepEqual(body.data?.user, {
+      id: userId.toString(),
+      name: 'Google Donor',
+      email: 'google.donor@example.com',
+      role: 'DONOR',
+    });
+    assert.equal('passwordHash' in (body.data?.user ?? {}), false);
+    assert.ok(body.data?.token);
+    assert.equal(createMock.mock.callCount(), 0);
+
+    const decoded = jwt.verify(body.data.token, jwtSecret) as jwt.JwtPayload;
+    assert.equal(decoded.sub, userId.toString());
+    assert.equal(decoded.role, 'DONOR');
+  });
+
+  test('creates a new Google user with verified token claims, phone, and role (HTTP 201)', async () => {
+    const generatedId = new Types.ObjectId();
+    let capturedDoc: Record<string, unknown> | undefined;
+
+    mock.method(googleOAuthClient, 'verifyIdToken', async () => validGooglePayload());
+    mock.method(User, 'findOne', async () => null);
+    mock.method(User, 'create', async (doc: Record<string, unknown>) => {
+      capturedDoc = doc;
+      return {
+        _id: generatedId,
+        name: doc.name,
+        email: doc.email,
+        phone: doc.phone,
+        role: doc.role,
+        authProvider: doc.authProvider,
+        googleId: doc.googleId,
+        isActive: true,
+      };
+    });
+
+    const { status, body } = await requestJson<{
+      user: { id: string; name: string; email: string; role: string };
+      token: string;
+    }>('/api/auth/google', {
+      method: 'POST',
+      body: JSON.stringify({
+        credential: 'valid-google-id-token',
+        phone: '9876543210',
+        role: 'DONOR',
+        email: 'spoofed@evil.com',
+        name: 'Spoofed Name',
+      }),
+    });
+
+    assert.equal(status, 201);
+    assert.equal(body.success, true);
+    assert.equal(body.data?.user.email, 'google.donor@example.com');
+    assert.equal(body.data?.user.name, 'Google Donor');
+    assert.equal('passwordHash' in (body.data?.user ?? {}), false);
+    assert.ok(body.data?.token);
+
+    assert.ok(capturedDoc);
+    assert.equal(capturedDoc.authProvider, 'GOOGLE');
+    assert.equal(capturedDoc.googleId, 'google-sub-123456');
+    assert.equal(capturedDoc.email, 'google.donor@example.com');
+    assert.equal(capturedDoc.name, 'Google Donor');
+    assert.equal('passwordHash' in capturedDoc, false);
+  });
+
+  test('rejects missing credential with HTTP 400', async () => {
+    const { status, body } = await requestJson('/api/auth/google', {
+      method: 'POST',
+      body: JSON.stringify({}),
+    });
+    assert.equal(status, 400);
+    assert.equal(body.success, false);
+  });
+
+  test('rejects invalid, expired, wrong-audience, wrong-issuer, missing-sub, missing-email, and unverified-email tokens with HTTP 401', async () => {
+    // 1. Invalid token (verifyIdToken throws)
+    mock.method(googleOAuthClient, 'verifyIdToken', async () => {
+      throw new Error('Invalid token signature');
+    });
+    const invalidRes = await requestJson('/api/auth/google', {
+      method: 'POST',
+      body: JSON.stringify({ credential: 'bad-token' }),
+    });
+    assert.equal(invalidRes.status, 401);
+    mock.restoreAll();
+
+    const invalidPayloadCases: Array<{ label: string; overrides: Record<string, unknown> }> = [
+      { label: 'expired token', overrides: { exp: Math.floor(Date.now() / 1000) - 60 } },
+      { label: 'wrong audience', overrides: { aud: 'other-client-id' } },
+      { label: 'wrong issuer', overrides: { iss: 'https://evil.example.com' } },
+      { label: 'missing subject', overrides: { sub: '' } },
+      { label: 'missing email', overrides: { email: '' } },
+      { label: 'unverified email', overrides: { email_verified: false } },
+    ];
+
+    for (const c of invalidPayloadCases) {
+      mock.method(googleOAuthClient, 'verifyIdToken', async () =>
+        validGooglePayload(c.overrides)
+      );
+      const res = await requestJson('/api/auth/google', {
+        method: 'POST',
+        body: JSON.stringify({ credential: 'token' }),
+      });
+      assert.equal(res.status, 401, `Expected 401 for ${c.label}`);
+      assert.equal(res.body.success, false);
+      mock.restoreAll();
+    }
+  });
+
+  test('rejects inactive Google account with HTTP 401', async () => {
+    mock.method(googleOAuthClient, 'verifyIdToken', async () => validGooglePayload());
+    mock.method(User, 'findOne', async () => ({
+      _id: new Types.ObjectId(),
+      name: 'Inactive Google User',
+      email: 'google.donor@example.com',
+      role: 'DONOR',
+      authProvider: 'GOOGLE',
+      googleId: 'google-sub-123456',
+      isActive: false,
+    }));
+
+    const { status, body } = await requestJson('/api/auth/google', {
+      method: 'POST',
+      body: JSON.stringify({ credential: 'valid-token' }),
+    });
+
+    assert.equal(status, 401);
+    assert.equal(body.success, false);
+  });
+
+  test('returns HTTP 409 ACCOUNT_LINK_REQUIRED when Google email matches existing LOCAL or legacy user', async () => {
+    for (const authProvider of ['LOCAL', undefined]) {
+      mock.method(googleOAuthClient, 'verifyIdToken', async () => validGooglePayload());
+      mock.method(User, 'findOne', async (query: Record<string, unknown>) => {
+        if (query.googleId) return null;
+        return {
+          _id: new Types.ObjectId(),
+          name: 'Local User',
+          email: 'google.donor@example.com',
+          role: 'DONOR',
+          ...(authProvider ? { authProvider } : {}),
+          isActive: true,
+        };
+      });
+
+      const { status, body } = await requestJson('/api/auth/google', {
+        method: 'POST',
+        body: JSON.stringify({
+          credential: 'valid-token',
+          phone: '9876543210',
+          role: 'DONOR',
+        }),
+      });
+
+      assert.equal(status, 409);
+      assert.equal(body.success, false);
+      assert.equal(body.code, 'ACCOUNT_LINK_REQUIRED');
+      mock.restoreAll();
+    }
+  });
+
+  test('requires phone and role for new Google users (HTTP 400 REGISTRATION_DETAILS_REQUIRED)', async () => {
+    mock.method(googleOAuthClient, 'verifyIdToken', async () => validGooglePayload());
+    mock.method(User, 'findOne', async () => null);
+
+    // Missing both / missing phone
+    const missingPhoneRes = await requestJson('/api/auth/google', {
+      method: 'POST',
+      body: JSON.stringify({ credential: 'valid-token', role: 'DONOR' }),
+    });
+    assert.equal(missingPhoneRes.status, 400);
+    assert.equal(missingPhoneRes.body.code, 'REGISTRATION_DETAILS_REQUIRED');
+
+    // Missing role
+    const missingRoleRes = await requestJson('/api/auth/google', {
+      method: 'POST',
+      body: JSON.stringify({ credential: 'valid-token', phone: '9876543210' }),
+    });
+    assert.equal(missingRoleRes.status, 400);
+    assert.equal(missingRoleRes.body.code, 'REGISTRATION_DETAILS_REQUIRED');
+  });
+
+  test('rejects invalid phone, invalid role, ADMIN, and VERIFICATION_OFFICER on Google registration', async () => {
+    const createMock = mock.method(User, 'create', async () => {
+      throw new Error('Should not be called');
+    });
+
+    const badCases = [
+      { credential: 'valid-token', phone: '12345', role: 'DONOR' },
+      { credential: 'valid-token', phone: '9876543210', role: 'SUPERUSER' },
+      { credential: 'valid-token', phone: '9876543210', role: 'ADMIN' },
+      { credential: 'valid-token', phone: '9876543210', role: 'VERIFICATION_OFFICER' },
+    ];
+
+    for (const payload of badCases) {
+      const { status, body } = await requestJson('/api/auth/google', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+      assert.equal(status, 400);
+      assert.equal(body.success, false);
+    }
+
+    assert.equal(createMock.mock.callCount(), 0);
+  });
+
+  test('handles concurrent E11000 duplicate-key race during Google registration as HTTP 409', async () => {
+    mock.method(googleOAuthClient, 'verifyIdToken', async () => validGooglePayload());
+    let emailLookupCount = 0;
+    mock.method(User, 'findOne', async (query: Record<string, unknown>) => {
+      if (query.googleId) return null;
+      emailLookupCount += 1;
+      if (emailLookupCount === 1) return null;
+      return {
+        _id: new Types.ObjectId(),
+        email: 'google.donor@example.com',
+        authProvider: 'LOCAL',
+      };
+    });
+    mock.method(User, 'create', async () => {
+      throw Object.assign(new Error('E11000 duplicate key'), { code: 11000 });
+    });
+
+    const { status, body } = await requestJson('/api/auth/google', {
+      method: 'POST',
+      body: JSON.stringify({
+        credential: 'valid-token',
+        phone: '9876543210',
+        role: 'DONOR',
+      }),
+    });
+
+    assert.equal(status, 409);
+    assert.equal(body.code, 'ACCOUNT_LINK_REQUIRED');
+  });
+
+  test('returns HTTP 503 when GOOGLE_CLIENT_ID is not configured', async () => {
+    const previous = envConfig.GOOGLE_CLIENT_ID;
+    envConfig.GOOGLE_CLIENT_ID = undefined;
+
+    try {
+      const { status, body } = await requestJson('/api/auth/google', {
+        method: 'POST',
+        body: JSON.stringify({ credential: 'valid-token' }),
+      });
+      assert.equal(status, 503);
+      assert.equal(body.success, false);
+    } finally {
+      envConfig.GOOGLE_CLIENT_ID = previous;
+    }
+  });
+
+  test('Google-only account attempting local password login returns generic HTTP 401 without 500', async () => {
+    mock.method(User, 'findOne', () => ({
+      select: async () => ({
+        _id: new Types.ObjectId(),
+        name: 'Google Donor',
+        email: 'google.donor@example.com',
+        role: 'DONOR',
+        authProvider: 'GOOGLE',
+        googleId: 'google-sub-123456',
+        isActive: true,
+        passwordHash: undefined,
+      }),
+    }));
+
+    const { status, body } = await requestJson('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({
+        email: 'google.donor@example.com',
+        password: 'AnyPassword123',
+      }),
+    });
+
+    assert.equal(status, 401);
+    assert.equal(body.success, false);
+    assert.equal(body.message, 'Invalid email or password');
+  });
+
+  test('legacy LOCAL user without authProvider field can still sign in with password', async () => {
+    const userId = new Types.ObjectId();
+    const passwordHash = await bcrypt.hash('StrongPass123', 10);
+
+    mock.method(User, 'findOne', () => ({
+      select: async () => ({
+        _id: userId,
+        name: 'Legacy Donor',
+        email: 'legacy@example.com',
+        role: 'DONOR' as UserRole,
+        isActive: true,
+        passwordHash,
+      }),
+    }));
+
+    const { status, body } = await requestJson<{
+      user: { id: string; email: string };
+      token: string;
+    }>('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({
+        email: 'legacy@example.com',
+        password: 'StrongPass123',
+      }),
+    });
+
+    assert.equal(status, 200);
+    assert.equal(body.success, true);
+    assert.equal(body.data?.user.email, 'legacy@example.com');
+    assert.ok(body.data?.token);
   });
 });
