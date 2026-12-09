@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import test, { after, afterEach, before, describe, mock } from 'node:test';
 import dotenv from 'dotenv';
-import express from 'express';
 import jwt from 'jsonwebtoken';
 import { Types } from 'mongoose';
 import { Institution } from '../../src/models/institution.model';
@@ -48,6 +47,7 @@ interface InstitutionPayload {
       contactPhone: string;
     };
     verificationStatus: string;
+    rejectionReason: string | null;
     isActive: boolean;
   } | null;
 }
@@ -99,22 +99,12 @@ async function requestJson<T = unknown>(
 
 before(async () => {
   const { env } = await import('../../src/config/env');
-  const { errorHandler, notFoundHandler } = await import(
-    '../../src/middleware/error.middleware'
-  );
-  const institutionRoutes = (
-    await import('../../src/features/institution/i-institution.routes')
-  ).default;
+  const { createApp } = await import('../../src/app');
 
   jwtSecret = env.JWT_SECRET;
 
-  // Mount feature router in an isolated Express app without touching shared server/src/app.ts
-  const app = express();
-  app.use(express.json());
-  app.use('/api/institutions', institutionRoutes);
-  app.use(notFoundHandler);
-  app.use(errorHandler);
-
+  // Test through the actual Express application with /api/institutions mounted in server/src/app.ts
+  const app = createApp();
   server = await new Promise<http.Server>((resolve) => {
     const srv = app.listen(0, () => resolve(srv));
   });
@@ -135,8 +125,54 @@ after(async () => {
   }
 });
 
+describe('Institution Mongoose schema additions & partial index', () => {
+  test('persists onboarding fields in Mongoose model while preserving backward compatibility', () => {
+    const repId = new Types.ObjectId();
+    const doc = new Institution({
+      name: 'Seva Sadan',
+      institutionType: 'OLD_AGE_HOME',
+      registrationNumber: '  reg/mh/2020/9001  ',
+      description: 'Senior residential care',
+      contactEmail: 'care@sevasadan.org',
+      contactPhone: '9876543210',
+      residentCapacity: 45,
+      address: {
+        street: '18 Karve Road',
+        city: 'Pune',
+        district: 'Pune',
+        state: 'Maharashtra',
+        postalCode: '411004',
+      },
+      location: { area: 'Deccan' },
+      representatives: [repId],
+      representativeProfile: {
+        userId: repId,
+        designation: 'Superintendent',
+        contactPhone: '9822012345',
+      },
+      verificationStatus: 'PENDING',
+    });
+
+    assert.equal(doc.validateSync(), undefined);
+    assert.equal(doc.registrationNumber, 'REG/MH/2020/9001');
+    assert.equal(doc.residentCapacity, 45);
+    assert.equal(doc.address.district, 'Pune');
+    assert.equal(doc.representativeProfile?.designation, 'Superintendent');
+
+    const regIndex = Institution.schema
+      .indexes()
+      .find(
+        ([fields, options]) =>
+          fields.registrationNumber === 1 &&
+          options?.unique === true &&
+          typeof options?.partialFilterExpression === 'object'
+      );
+    assert.ok(regIndex, 'Partial unique index on registrationNumber should exist');
+  });
+});
+
 describe('POST /api/institutions/register', () => {
-  test('submits a valid ORPHANAGE application, sets PENDING status, and binds ownership to authenticated representative', async () => {
+  test('submits a valid ORPHANAGE application, sets PENDING status, and persists representative profile', async () => {
     const repId = new Types.ObjectId();
     const institutionId = new Types.ObjectId();
     const token = signTestJwt(repId.toString(), 'INSTITUTION_REPRESENTATIVE');
@@ -190,12 +226,15 @@ describe('POST /api/institutions/register', () => {
     assert.equal(institution.residentCapacity, 65);
     assert.equal(institution.address.district, 'Bengaluru Urban');
     assert.equal(institution.verificationStatus, 'PENDING');
+    assert.equal(institution.rejectionReason, null);
     assert.equal(institution.representative.userId, repId.toString());
     assert.equal(institution.representative.fullName, 'Priya Nair');
     assert.equal(institution.representative.email, 'priya@ashakiran.org');
     assert.equal(institution.representative.designation, 'Managing Trustee');
 
     assert.ok(capturedCreateDoc);
+    assert.equal(capturedCreateDoc.registrationNumber, 'REG/KA/2021/0042');
+    assert.equal(capturedCreateDoc.residentCapacity, 65);
     assert.equal(capturedCreateDoc.verificationStatus, 'PENDING');
     assert.equal((capturedCreateDoc.representatives as Types.ObjectId[]).length, 1);
     assert.equal(
@@ -308,27 +347,30 @@ describe('POST /api/institutions/register', () => {
     assert.equal(body.success, false);
   });
 
-  test('rejects wrong user roles (including DONOR and RESTAURANT_REPRESENTATIVE) with HTTP 403', async () => {
-    const donorId = new Types.ObjectId();
-    const donorToken = signTestJwt(donorId.toString(), 'DONOR');
+  test('rejects wrong user roles (DONOR and RESTAURANT_REPRESENTATIVE) with HTTP 403', async () => {
+    for (const role of ['DONOR', 'RESTAURANT_REPRESENTATIVE'] as const) {
+      const userId = new Types.ObjectId();
+      const token = signTestJwt(userId.toString(), role);
 
-    mock.method(User, 'findById', async () => ({
-      _id: donorId,
-      role: 'DONOR',
-      isActive: true,
-    }));
+      mock.method(User, 'findById', async () => ({
+        _id: userId,
+        role,
+        isActive: true,
+      }));
 
-    const { status, body } = await requestJson('/api/institutions/register', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${donorToken}` },
-      body: JSON.stringify(buildValidPayload()),
-    });
+      const { status, body } = await requestJson('/api/institutions/register', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+        body: JSON.stringify(buildValidPayload()),
+      });
 
-    assert.equal(status, 403);
-    assert.equal(body.success, false);
+      assert.equal(status, 403);
+      assert.equal(body.success, false);
+      mock.restoreAll();
+    }
   });
 
-  test('prevents duplicate active applications for the same authenticated representative with HTTP 409', async () => {
+  test('prevents duplicate active applications for the same representative with HTTP 409', async () => {
     const repId = new Types.ObjectId();
     const token = signTestJwt(repId.toString(), 'INSTITUTION_REPRESENTATIVE');
 
@@ -361,6 +403,43 @@ describe('POST /api/institutions/register', () => {
     assert.equal(status, 409);
     assert.equal(body.success, false);
     assert.equal(body.code, 'DUPLICATE_INSTITUTION_APPLICATION');
+    assert.equal(createCalled, false);
+  });
+
+  test('prevents duplicate registration numbers with HTTP 409', async () => {
+    const repId = new Types.ObjectId();
+    const token = signTestJwt(repId.toString(), 'INSTITUTION_REPRESENTATIVE');
+
+    mock.method(User, 'findById', async () => ({
+      _id: repId,
+      name: 'Priya Nair',
+      email: 'priya@ashakiran.org',
+      phone: '9845098450',
+      role: 'INSTITUTION_REPRESENTATIVE',
+      isActive: true,
+    }));
+    mock.method(Institution, 'findOne', async (query: Record<string, unknown>) => {
+      if ('registrationNumber' in query) {
+        return { _id: new Types.ObjectId(), registrationNumber: 'REG/KA/2021/0042' };
+      }
+      return null;
+    });
+
+    let createCalled = false;
+    mock.method(Institution, 'create', async () => {
+      createCalled = true;
+      return {};
+    });
+
+    const { status, body } = await requestJson('/api/institutions/register', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+      body: JSON.stringify(buildValidPayload()),
+    });
+
+    assert.equal(status, 409);
+    assert.equal(body.success, false);
+    assert.equal(body.code, 'DUPLICATE_REGISTRATION_NUMBER');
     assert.equal(createCalled, false);
   });
 
@@ -430,7 +509,33 @@ describe('POST /api/institutions/register', () => {
 });
 
 describe('GET /api/institutions/me', () => {
-  test('returns existing institution profile for authenticated representative', async () => {
+  test('returns null when representative has no institution application yet', async () => {
+    const repId = new Types.ObjectId();
+    const token = signTestJwt(repId.toString(), 'INSTITUTION_REPRESENTATIVE');
+
+    mock.method(User, 'findById', async () => ({
+      _id: repId,
+      name: 'Priya Nair',
+      email: 'priya@ashakiran.org',
+      phone: '9845098450',
+      role: 'INSTITUTION_REPRESENTATIVE',
+      isActive: true,
+    }));
+    mock.method(Institution, 'findOne', async () => null);
+
+    const { status, body } = await requestJson<InstitutionPayload>(
+      '/api/institutions/me',
+      {
+        headers: { Authorization: `Bearer ${token}` },
+      }
+    );
+
+    assert.equal(status, 200);
+    assert.equal(body.success, true);
+    assert.equal(body.data?.institution, null);
+  });
+
+  test('returns existing institution profile and verification status (including REJECTED feedback)', async () => {
     const repId = new Types.ObjectId();
     const institutionId = new Types.ObjectId();
     const token = signTestJwt(repId.toString(), 'INSTITUTION_REPRESENTATIVE');
@@ -447,17 +552,26 @@ describe('GET /api/institutions/me', () => {
       _id: institutionId,
       name: 'Asha Kiran Children Home',
       institutionType: 'ORPHANAGE',
+      registrationNumber: 'REG/KA/2021/0042',
       description: 'Residential care for children',
       contactEmail: 'office@ashakiran.org',
       contactPhone: '9876543210',
+      residentCapacity: 65,
       address: {
         street: '42 Gandhi Bazaar Main Road',
         city: 'Bengaluru Urban',
+        district: 'Bengaluru Urban',
         state: 'Karnataka',
         postalCode: '560004',
         country: 'India',
       },
-      verificationStatus: 'PENDING',
+      representativeProfile: {
+        userId: repId,
+        designation: 'Managing Trustee',
+        contactPhone: '9845012345',
+      },
+      verificationStatus: 'REJECTED',
+      rejectionReason: 'Registration certificate number could not be matched during review.',
       isActive: true,
       createdAt: new Date('2026-12-09T05:00:00.000Z'),
       updatedAt: new Date('2026-12-09T05:00:00.000Z'),
@@ -473,7 +587,31 @@ describe('GET /api/institutions/me', () => {
     assert.equal(status, 200);
     assert.equal(body.success, true);
     assert.equal(body.data?.institution?.id, institutionId.toString());
-    assert.equal(body.data?.institution?.verificationStatus, 'PENDING');
-    assert.equal(body.data?.institution?.representative.userId, repId.toString());
+    assert.equal(body.data?.institution?.verificationStatus, 'REJECTED');
+    assert.equal(
+      body.data?.institution?.rejectionReason,
+      'Registration certificate number could not be matched during review.'
+    );
+    assert.equal(body.data?.institution?.registrationNumber, 'REG/KA/2021/0042');
+    assert.equal(body.data?.institution?.residentCapacity, 65);
+    assert.equal(body.data?.institution?.representative.designation, 'Managing Trustee');
+  });
+
+  test('rejects non-institution role from GET /api/institutions/me with HTTP 403', async () => {
+    const donorId = new Types.ObjectId();
+    const token = signTestJwt(donorId.toString(), 'DONOR');
+
+    mock.method(User, 'findById', async () => ({
+      _id: donorId,
+      role: 'DONOR',
+      isActive: true,
+    }));
+
+    const { status, body } = await requestJson('/api/institutions/me', {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+
+    assert.equal(status, 403);
+    assert.equal(body.success, false);
   });
 });

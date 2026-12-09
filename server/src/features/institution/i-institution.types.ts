@@ -51,6 +51,7 @@ export interface SafeInstitutionApplicationDto {
   address: SafeInstitutionAddressDto;
   representative: SafeInstitutionRepresentativeDto;
   verificationStatus: VerificationStatus;
+  rejectionReason: string | null;
   isActive: boolean;
   createdAt: string;
   updatedAt: string;

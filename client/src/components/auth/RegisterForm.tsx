@@ -8,8 +8,10 @@ import {
 } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
+import { resolvePostAuthPath } from '../../routes/roleRedirect';
 import {
   SIGNUP_ROLE_OPTIONS,
+  type AuthUser,
   type SignupRole,
 } from '../../types/auth';
 import { Button } from '../common/Button';
@@ -126,9 +128,16 @@ export function RegisterForm({ onGoToLogin }: RegisterFormProps) {
     }
   };
 
-  const handleGoogleSuccess = () => {
+  const handleGoogleSuccess = (authenticatedUser?: AuthUser) => {
     const fromPath = (location.state as { from?: { pathname?: string } } | null)?.from
       ?.pathname;
+    if (authenticatedUser) {
+      navigate(resolvePostAuthPath(authenticatedUser.role, fromPath), {
+        replace: true,
+      });
+      return;
+    }
+
     if (fromPath && fromPath !== '/login' && fromPath !== '/register') {
       navigate(fromPath, { replace: true });
     }

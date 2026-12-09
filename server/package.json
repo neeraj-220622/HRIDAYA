@@ -7,7 +7,7 @@
     "dev": "tsx watch src/server.ts",
     "build": "tsc",
     "start": "node dist/server.js",
-    "test": "tsx --test tests/models.test.ts tests/auth.test.ts"
+    "test": "tsx --test tests/models.test.ts tests/auth.test.ts tests/institution/i-institution.test.ts"
   },
   "private": true,
   "dependencies": {

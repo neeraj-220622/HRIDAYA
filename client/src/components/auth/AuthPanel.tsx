@@ -1,5 +1,7 @@
-import { CheckCircle2, LogOut, RefreshCw, X } from 'lucide-react';
+import { ArrowRight, CheckCircle2, LogOut, RefreshCw, X } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
+import { getRoleHomePath } from '../../routes/roleRedirect';
 import { Button } from '../common/Button';
 import { LoginForm } from './LoginForm';
 import { RegisterForm } from './RegisterForm';
@@ -50,6 +52,7 @@ export function AuthPanel({
     refreshCurrentUser,
     clearAuthError,
   } = useAuth();
+  const navigate = useNavigate();
 
   const handleTabSelect = (nextMode: AuthMode) => {
     if (isTransitioning || nextMode === mode) {
@@ -73,7 +76,7 @@ export function AuthPanel({
               <div>
                 <h2 className="font-display text-2xl text-[#2B1A12]">Signed in</h2>
                 <p className="text-xs text-[#8A6A5C]">
-                  Active HRIDAYA session (in-memory)
+                  Active HRIDAYA session
                 </p>
               </div>
             </div>
@@ -112,27 +115,41 @@ export function AuthPanel({
             </p>
           )}
 
-          <div className="flex flex-col gap-3 sm:flex-row">
-            <Button
-              variant="secondary"
-              icon={RefreshCw}
-              iconPosition="left"
-              disabled={isLoading || isTransitioning}
-              onClick={() => void refreshCurrentUser()}
-              className="flex-1"
-            >
-              Verify Session
-            </Button>
-            <Button
-              variant="primary"
-              icon={LogOut}
-              iconPosition="left"
-              disabled={isLoading || isTransitioning}
-              onClick={logout}
-              className="flex-1"
-            >
-              Logout
-            </Button>
+          <div className="space-y-3">
+            {getRoleHomePath(user.role) !== '/' && (
+              <Button
+                variant="primary"
+                icon={ArrowRight}
+                disabled={isLoading || isTransitioning}
+                onClick={() => navigate(getRoleHomePath(user.role))}
+                className="w-full"
+              >
+                Continue to Workspace
+              </Button>
+            )}
+
+            <div className="flex flex-col gap-3 sm:flex-row">
+              <Button
+                variant="secondary"
+                icon={RefreshCw}
+                iconPosition="left"
+                disabled={isLoading || isTransitioning}
+                onClick={() => void refreshCurrentUser()}
+                className="flex-1"
+              >
+                Verify Session
+              </Button>
+              <Button
+                variant={getRoleHomePath(user.role) !== '/' ? 'secondary' : 'primary'}
+                icon={LogOut}
+                iconPosition="left"
+                disabled={isLoading || isTransitioning}
+                onClick={logout}
+                className="flex-1"
+              >
+                Logout
+              </Button>
+            </div>
           </div>
         </div>
       ) : (

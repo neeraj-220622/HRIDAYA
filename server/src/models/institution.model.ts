@@ -15,9 +15,16 @@ export type VerificationStatus = (typeof VERIFICATION_STATUSES)[number];
 export interface IInstitutionAddress {
   street: string;
   city: string;
+  district?: string;
   state: string;
   postalCode: string;
   country: string;
+}
+
+export interface IInstitutionRepresentativeProfile {
+  userId: Types.ObjectId;
+  designation: string;
+  contactPhone: string;
 }
 
 export interface IInstitutionLocation {
@@ -29,13 +36,18 @@ export interface IInstitutionLocation {
 export interface IInstitution {
   name: string;
   institutionType: InstitutionType;
+  registrationNumber?: string;
   description: string;
   contactEmail: string;
   contactPhone: string;
+  residentCapacity?: number;
   address: IInstitutionAddress;
   location: IInstitutionLocation;
   representatives: Types.ObjectId[];
+  representativeProfile?: IInstitutionRepresentativeProfile;
   verificationStatus: VerificationStatus;
+  rejectionReason?: string;
+  submittedAt?: Date;
   isActive: boolean;
   createdAt: Date;
   updatedAt: Date;
@@ -56,6 +68,11 @@ const institutionAddressSchema = new Schema<IInstitutionAddress>(
       required: [true, 'City is required'],
       trim: true,
       minlength: [1, 'City cannot be empty'],
+    },
+    district: {
+      type: String,
+      trim: true,
+      minlength: [1, 'District cannot be empty'],
     },
     state: {
       type: String,
@@ -99,6 +116,30 @@ const institutionLocationSchema = new Schema<IInstitutionLocation>(
   { _id: false }
 );
 
+const institutionRepresentativeProfileSchema =
+  new Schema<IInstitutionRepresentativeProfile>(
+    {
+      userId: {
+        type: Schema.Types.ObjectId,
+        ref: 'User',
+        required: [true, 'Representative user ID is required'],
+      },
+      designation: {
+        type: String,
+        required: [true, 'Representative designation is required'],
+        trim: true,
+        minlength: [1, 'Representative designation cannot be empty'],
+      },
+      contactPhone: {
+        type: String,
+        required: [true, 'Representative contact phone is required'],
+        trim: true,
+        minlength: [1, 'Representative contact phone cannot be empty'],
+      },
+    },
+    { _id: false }
+  );
+
 const institutionSchema = new Schema<IInstitution>(
   {
     name: {
@@ -114,6 +155,12 @@ const institutionSchema = new Schema<IInstitution>(
         values: INSTITUTION_TYPES,
         message: '{VALUE} is not a valid institution type',
       },
+    },
+    registrationNumber: {
+      type: String,
+      trim: true,
+      uppercase: true,
+      minlength: [3, 'Government registration number must be at least 3 characters'],
     },
     description: {
       type: String,
@@ -134,6 +181,16 @@ const institutionSchema = new Schema<IInstitution>(
       trim: true,
       minlength: [1, 'Contact phone cannot be empty'],
     },
+    residentCapacity: {
+      type: Number,
+      min: [1, 'Resident capacity must be at least 1'],
+      max: [10000, 'Resident capacity cannot exceed 10000'],
+      validate: {
+        validator: (value: number | undefined): boolean =>
+          value === undefined || Number.isInteger(value),
+        message: 'Resident capacity must be a whole number',
+      },
+    },
     address: {
       type: institutionAddressSchema,
       required: [true, 'Address is required'],
@@ -151,6 +208,9 @@ const institutionSchema = new Schema<IInstitution>(
       ],
       default: [],
     },
+    representativeProfile: {
+      type: institutionRepresentativeProfileSchema,
+    },
     verificationStatus: {
       type: String,
       enum: {
@@ -159,6 +219,13 @@ const institutionSchema = new Schema<IInstitution>(
       },
       default: 'NOT_SUBMITTED',
     },
+    rejectionReason: {
+      type: String,
+      trim: true,
+    },
+    submittedAt: {
+      type: Date,
+    },
     isActive: {
       type: Boolean,
       default: true,
@@ -166,6 +233,14 @@ const institutionSchema = new Schema<IInstitution>(
   },
   {
     timestamps: true,
+  }
+);
+
+institutionSchema.index(
+  { registrationNumber: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { registrationNumber: { $type: 'string' } },
   }
 );
 

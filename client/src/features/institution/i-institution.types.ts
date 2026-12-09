@@ -58,6 +58,7 @@ export interface InstitutionApplication {
     contactPhone: string;
   };
   verificationStatus: VerificationStatus;
+  rejectionReason: string | null;
   isActive: boolean;
   createdAt: string;
   updatedAt: string;

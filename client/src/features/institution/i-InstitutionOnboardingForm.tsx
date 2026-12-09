@@ -83,7 +83,15 @@ function formatInstitutionType(type: InstitutionType): string {
   return type === 'ORPHANAGE' ? 'Orphanage' : 'Old-Age Home';
 }
 
-export function InstitutionOnboardingForm() {
+export interface InstitutionOnboardingFormProps {
+  onSubmitted?: (application: InstitutionApplication) => void;
+  skipStatusCheck?: boolean;
+}
+
+export function InstitutionOnboardingForm({
+  onSubmitted,
+  skipStatusCheck = false,
+}: InstitutionOnboardingFormProps = {}) {
   const { user, isAuthenticated, logout } = useAuth();
   const typeGroupId = useId();
   const descriptionId = useId();
@@ -100,7 +108,7 @@ export function InstitutionOnboardingForm() {
     isAuthenticated && user?.role === 'INSTITUTION_REPRESENTATIVE';
 
   useEffect(() => {
-    if (!isEligibleRole) {
+    if (!isEligibleRole || skipStatusCheck) {
       return;
     }
 
@@ -125,7 +133,7 @@ export function InstitutionOnboardingForm() {
     return () => {
       cancelled = true;
     };
-  }, [isEligibleRole]);
+  }, [isEligibleRole, skipStatusCheck]);
 
   const updateField = <K extends keyof OnboardingFormState>(
     field: K,
@@ -241,6 +249,11 @@ export function InstitutionOnboardingForm() {
         representativeDesignation: form.representativeDesignation.trim(),
         representativeContactPhone: form.representativeContactPhone.trim(),
       });
+
+      if (onSubmitted) {
+        onSubmitted(created);
+        return;
+      }
 
       setSubmittedApplication(created);
     } catch (error: unknown) {

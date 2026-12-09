@@ -2,6 +2,8 @@ import { useState, type FormEvent } from 'react';
 import { AlertCircle, Eye, EyeOff } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
+import { resolvePostAuthPath } from '../../routes/roleRedirect';
+import type { AuthUser } from '../../types/auth';
 import { Button } from '../common/Button';
 import { Input } from '../common/Input';
 import { GoogleButton } from './GoogleButton';
@@ -46,8 +48,15 @@ export function LoginForm() {
     return valid;
   };
 
-  const handleRedirectAfterAuth = () => {
+  const handleRedirectAfterAuth = (authenticatedUser?: AuthUser) => {
     const fromPath = (location.state as RedirectState | null)?.from?.pathname;
+    if (authenticatedUser) {
+      navigate(resolvePostAuthPath(authenticatedUser.role, fromPath), {
+        replace: true,
+      });
+      return;
+    }
+
     if (fromPath && fromPath !== '/login' && fromPath !== '/register') {
       navigate(fromPath, { replace: true });
     }
@@ -61,13 +70,13 @@ export function LoginForm() {
       return;
     }
 
-    const ok = await login({
+    const authenticatedUser = await login({
       email: email.trim(),
       password,
     });
 
-    if (ok) {
-      handleRedirectAfterAuth();
+    if (authenticatedUser) {
+      handleRedirectAfterAuth(authenticatedUser);
     }
   };
 

@@ -2,6 +2,7 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
   useState,
   type ReactNode,
@@ -22,19 +23,41 @@ import type {
   RegisterRequest,
 } from '../types/auth';
 
+const SESSION_TOKEN_KEY = 'hridaya_auth_token';
+
+function readStoredToken(): string | null {
+  try {
+    const raw = window.sessionStorage.getItem(SESSION_TOKEN_KEY);
+    return raw && raw.trim() ? raw.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredToken(token: string | null): void {
+  try {
+    if (token) {
+      window.sessionStorage.setItem(SESSION_TOKEN_KEY, token);
+    } else {
+      window.sessionStorage.removeItem(SESSION_TOKEN_KEY);
+    }
+  } catch {
+    // Ignore sessionStorage restrictions in private browsing/sandboxes
+  }
+}
+
 export interface GoogleAuthOutcome {
   ok: boolean;
+  user?: AuthUser;
   requiresRegistrationDetails?: boolean;
   code?: string;
   message?: string;
 }
 
 /**
- * Day 3 Token Strategy (approved by Developer 3):
- * Tokens and authenticated user state are stored strictly in React memory only.
- * Browser refresh loses the in-memory session by design until persistence is approved.
- * No localStorage, sessionStorage, or client-side cookies are used.
- * Passwords are never persisted in browser storage or context state.
+ * Token Strategy:
+ * Stores only the JWT in sessionStorage to survive tab refreshes cleanly while validating
+ * the active user on restore via GET /api/auth/me. Passwords are never persisted.
  */
 interface AuthContextValue {
   user: AuthUser | null;
@@ -42,7 +65,7 @@ interface AuthContextValue {
   isAuthenticated: boolean;
   isLoading: boolean;
   authError: string | null;
-  login: (payload: LoginRequest) => Promise<boolean>;
+  login: (payload: LoginRequest) => Promise<AuthUser | null>;
   loginWithGoogle: (payload: GoogleAuthRequest) => Promise<GoogleAuthOutcome>;
   register: (payload: RegisterRequest) => Promise<RegisterResult | null>;
   logout: () => void;
@@ -54,38 +77,76 @@ const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
-  const [token, setToken] = useState<string | null>(null);
-  const [isLoading, setIsLoading] = useState<boolean>(false);
+  const [token, setToken] = useState<string | null>(() => readStoredToken());
+  const [isLoading, setIsLoading] = useState<boolean>(() => Boolean(readStoredToken()));
   const [authError, setAuthError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const storedToken = readStoredToken();
+    if (!storedToken) {
+      return;
+    }
+
+    let cancelled = false;
+    setApiAuthToken(storedToken);
+
+    void getCurrentUser(storedToken)
+      .then((currentUser) => {
+        if (!cancelled) {
+          setToken(storedToken);
+          setUser(currentUser);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          writeStoredToken(null);
+          setApiAuthToken(null);
+          setToken(null);
+          setUser(null);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setIsLoading(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const clearAuthError = useCallback(() => {
     setAuthError(null);
   }, []);
 
   const logout = useCallback(() => {
+    writeStoredToken(null);
     setApiAuthToken(null);
     setToken(null);
     setUser(null);
     setAuthError(null);
   }, []);
 
-  const login = useCallback(async (payload: LoginRequest): Promise<boolean> => {
+  const login = useCallback(async (payload: LoginRequest): Promise<AuthUser | null> => {
     setIsLoading(true);
     setAuthError(null);
 
     try {
       const data = await loginUser(payload);
+      writeStoredToken(data.token);
       setApiAuthToken(data.token);
       setToken(data.token);
       setUser(data.user);
-      return true;
+      return data.user;
     } catch (error: unknown) {
+      writeStoredToken(null);
       setApiAuthToken(null);
       setToken(null);
       setUser(null);
       const parsed = parseAuthServiceError(error, 'Unable to sign in.');
       setAuthError(parsed.message);
-      return false;
+      return null;
     } finally {
       setIsLoading(false);
     }
@@ -98,11 +159,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       try {
         const data = await googleAuth(payload);
+        writeStoredToken(data.token);
         setApiAuthToken(data.token);
         setToken(data.token);
         setUser(data.user);
-        return { ok: true };
+        return { ok: true, user: data.user };
       } catch (error: unknown) {
+        writeStoredToken(null);
         setApiAuthToken(null);
         setToken(null);
         setUser(null);
@@ -170,6 +233,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const parsed = parseAuthServiceError(error, 'Session is no longer valid.');
       // HTTP 401 clears invalid/expired session; HTTP 403 preserves session and surfaces permission error.
       if (parsed.status === 401) {
+        writeStoredToken(null);
         setApiAuthToken(null);
         setToken(null);
         setUser(null);

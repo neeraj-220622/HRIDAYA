@@ -2,6 +2,7 @@ import { Types } from 'mongoose';
 import { AppError } from '../../middleware/error.middleware';
 import {
   IInstitution,
+  IInstitutionRepresentativeProfile,
   Institution,
   InstitutionType,
   VerificationStatus,
@@ -33,21 +34,25 @@ interface InstitutionRecord {
   id?: string;
   name: string;
   institutionType: InstitutionType;
+  registrationNumber?: string;
   description: string;
   contactEmail: string;
   contactPhone: string;
+  residentCapacity?: number;
   address: IInstitution['address'];
+  representativeProfile?: Partial<IInstitutionRepresentativeProfile>;
   verificationStatus: VerificationStatus;
+  rejectionReason?: string;
   isActive: boolean;
   createdAt?: Date | string;
   updatedAt?: Date | string;
 }
 
-interface OnboardingMetadataFallback {
-  registrationNumber: string | null;
+interface DtoFallback {
+  registrationNumber?: string | null;
   district?: string;
-  residentCapacity: number | null;
-  designation: string;
+  residentCapacity?: number | null;
+  designation?: string;
   representativeContactPhone?: string;
 }
 
@@ -83,6 +88,17 @@ function resolveEntityId(record: { _id?: { toString(): string }; id?: string }):
   return record._id ? record._id.toString() : '';
 }
 
+function isRegistrationNumberConflictError(error: unknown): boolean {
+  if (typeof error !== 'object' || error === null || !('code' in error)) {
+    return false;
+  }
+  const candidate = error as { code?: unknown; keyPattern?: Record<string, unknown> };
+  return (
+    candidate.code === 11000 &&
+    Boolean(candidate.keyPattern && 'registrationNumber' in candidate.keyPattern)
+  );
+}
+
 function toSafeInstitutionDto(
   institution: InstitutionRecord,
   representative: {
@@ -91,20 +107,25 @@ function toSafeInstitutionDto(
     email: string;
     phone: string;
   },
-  metadata: OnboardingMetadataFallback
+  fallback: DtoFallback = {}
 ): SafeInstitutionApplicationDto {
   return {
     id: resolveEntityId(institution),
     name: institution.name,
     institutionType: institution.institutionType,
-    registrationNumber: metadata.registrationNumber,
+    registrationNumber:
+      institution.registrationNumber ?? fallback.registrationNumber ?? null,
     description: institution.description,
     contactEmail: institution.contactEmail,
     contactPhone: institution.contactPhone,
-    residentCapacity: metadata.residentCapacity,
+    residentCapacity:
+      institution.residentCapacity ?? fallback.residentCapacity ?? null,
     address: {
       street: institution.address.street,
-      district: metadata.district ?? institution.address.city,
+      district:
+        institution.address.district ??
+        fallback.district ??
+        institution.address.city,
       state: institution.address.state,
       postalCode: institution.address.postalCode,
       country: institution.address.country || 'India',
@@ -112,11 +133,21 @@ function toSafeInstitutionDto(
     representative: {
       userId: representative.userId,
       fullName: representative.fullName,
-      designation: metadata.designation,
+      designation:
+        institution.representativeProfile?.designation ??
+        fallback.designation ??
+        'Institution Representative',
       email: representative.email,
-      contactPhone: metadata.representativeContactPhone || representative.phone,
+      contactPhone:
+        institution.representativeProfile?.contactPhone ??
+        fallback.representativeContactPhone ??
+        representative.phone,
     },
     verificationStatus: institution.verificationStatus,
+    rejectionReason:
+      institution.verificationStatus === 'REJECTED'
+        ? (institution.rejectionReason ?? null)
+        : null,
     isActive: institution.isActive,
     createdAt: toIsoString(institution.createdAt),
     updatedAt: toIsoString(institution.updatedAt),
@@ -180,43 +211,75 @@ export async function createInstitutionApplication(
     );
   }
 
+  const existingRegNumber = (await Institution.findOne({
+    registrationNumber: input.registrationNumber,
+  })) as InstitutionRecord | null;
+
+  if (existingRegNumber) {
+    throw new AppError(
+      'An institution with this government registration number is already registered',
+      409,
+      'DUPLICATE_REGISTRATION_NUMBER'
+    );
+  }
+
   const institutionLabel =
     input.institutionType === 'ORPHANAGE' ? 'Orphanage' : 'Old-age home';
   const resolvedDescription =
     input.description?.trim() ||
     `${institutionLabel} serving ${input.residentCapacity} residents in ${input.address.district}, ${input.address.state}.`;
+  const resolvedRepresentativePhone =
+    input.representativeContactPhone?.trim() || representative.phone;
 
-  // TODO(schema-approval): Persist registrationNumber, residentCapacity, address.district,
-  // and representativeDesignation directly once approved in server/src/models/institution.model.ts.
-  const createdInstitution = (await Institution.create({
-    name: input.name,
-    institutionType: input.institutionType,
-    description: resolvedDescription,
-    contactEmail: input.contactEmail,
-    contactPhone: input.contactPhone,
-    address: {
-      street: input.address.street,
-      city: input.address.district,
-      state: input.address.state,
-      postalCode: input.address.postalCode,
-      country: 'India',
-    },
-    location: {
-      area: input.address.district,
-    },
-    representatives: [representativeObjectId],
-    // Security invariant: initial submitted status is always forced to PENDING on the server.
-    verificationStatus: 'PENDING',
-    isActive: true,
-  })) as unknown as InstitutionRecord;
+  try {
+    const createdInstitution = (await Institution.create({
+      name: input.name,
+      institutionType: input.institutionType,
+      registrationNumber: input.registrationNumber,
+      description: resolvedDescription,
+      contactEmail: input.contactEmail,
+      contactPhone: input.contactPhone,
+      residentCapacity: input.residentCapacity,
+      address: {
+        street: input.address.street,
+        city: input.address.district,
+        district: input.address.district,
+        state: input.address.state,
+        postalCode: input.address.postalCode,
+        country: 'India',
+      },
+      location: {
+        area: input.address.district,
+      },
+      representatives: [representativeObjectId],
+      representativeProfile: {
+        userId: representativeObjectId,
+        designation: input.representativeDesignation,
+        contactPhone: resolvedRepresentativePhone,
+      },
+      // Security invariant: initial submitted status is always forced to PENDING on the server.
+      verificationStatus: 'PENDING',
+      submittedAt: new Date(),
+      isActive: true,
+    })) as unknown as InstitutionRecord;
 
-  return toSafeInstitutionDto(createdInstitution, representative, {
-    registrationNumber: input.registrationNumber,
-    district: input.address.district,
-    residentCapacity: input.residentCapacity,
-    designation: input.representativeDesignation,
-    representativeContactPhone: input.representativeContactPhone?.trim(),
-  });
+    return toSafeInstitutionDto(createdInstitution, representative, {
+      registrationNumber: input.registrationNumber,
+      district: input.address.district,
+      residentCapacity: input.residentCapacity,
+      designation: input.representativeDesignation,
+      representativeContactPhone: resolvedRepresentativePhone,
+    });
+  } catch (error: unknown) {
+    if (isRegistrationNumberConflictError(error)) {
+      throw new AppError(
+        'An institution with this government registration number is already registered',
+        409,
+        'DUPLICATE_REGISTRATION_NUMBER'
+      );
+    }
+    throw error;
+  }
 }
 
 export async function getMyInstitutionApplication(
@@ -234,9 +297,5 @@ export async function getMyInstitutionApplication(
     return null;
   }
 
-  return toSafeInstitutionDto(institution, representative, {
-    registrationNumber: null,
-    residentCapacity: null,
-    designation: 'Institution Representative',
-  });
+  return toSafeInstitutionDto(institution, representative);
 }

@@ -3,6 +3,7 @@ import { Loader2 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import {
   SIGNUP_ROLE_OPTIONS,
+  type AuthUser,
   type SignupRole,
 } from '../../types/auth';
 import { loadGoogleIdentityScript } from '../../utils/googleIdentity';
@@ -12,7 +13,7 @@ import { Input } from '../common/Input';
 const INDIAN_PHONE_PATTERN = /^(?:\+91[\s-]?)?[6-9]\d{9}$/;
 
 export interface GoogleButtonProps {
-  onSuccess?: () => void;
+  onSuccess?: (user?: AuthUser) => void;
 }
 
 export function GoogleButton({ onSuccess }: GoogleButtonProps) {
@@ -35,7 +36,7 @@ export function GoogleButton({ onSuccess }: GoogleButtonProps) {
 
       if (outcome.ok) {
         setPendingCredential(null);
-        onSuccess?.();
+        onSuccess?.(outcome.user);
         return;
       }
 
@@ -129,7 +130,7 @@ export function GoogleButton({ onSuccess }: GoogleButtonProps) {
     if (outcome.ok) {
       setPendingCredential(null);
       setPhone('');
-      onSuccess?.();
+      onSuccess?.(outcome.user);
     } else if (!outcome.requiresRegistrationDetails) {
       setPendingCredential(null);
     }
