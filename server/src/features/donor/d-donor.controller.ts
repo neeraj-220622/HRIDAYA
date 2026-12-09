@@ -10,10 +10,14 @@ import {
   createDonation,
   createSpecialOccasionRequest,
   getCommunityDetails,
+  getCommunityDonations,
+  getDonationById,
   getDonorWorkspaceData,
+  getNeedById,
   getOnboardingState,
   listCommunities,
   listDonorNeeds,
+  listMyCommunities,
   listMyDonations,
   listMyOccasionRequests,
   requestToJoinCommunity,
@@ -31,6 +35,8 @@ import {
   donorOnboardingSchema,
   driveInventorySchema,
   drivePickupSchema,
+  listCommunitiesQuerySchema,
+  listNeedsQuerySchema,
   scheduleDeliverySchema,
   updateMembershipSchema,
 } from './d-donor.validator';
@@ -88,12 +94,24 @@ export const skipOnboarding = asyncHandler(
 );
 
 export const getNeeds = asyncHandler(
-  async (_req: Request, res: Response): Promise<void> => {
-    const needs = await listDonorNeeds();
+  async (req: Request, res: Response): Promise<void> => {
+    const query = listNeedsQuerySchema.parse(req.query);
+    const needs = await listDonorNeeds(query);
     res.status(200).json({
       success: true,
       message: 'Needs fetched successfully',
       data: { needs },
+    });
+  }
+);
+
+export const getNeedByIdController = asyncHandler(
+  async (req: Request, res: Response): Promise<void> => {
+    const need = await getNeedById(String(req.params.id));
+    res.status(200).json({
+      success: true,
+      message: 'Need fetched successfully',
+      data: { need },
     });
   }
 );
@@ -117,6 +135,20 @@ export const getMyDonations = asyncHandler(
       success: true,
       message: 'Donations fetched successfully',
       data: { donations },
+    });
+  }
+);
+
+export const getDonationByIdController = asyncHandler(
+  async (req: Request, res: Response): Promise<void> => {
+    const donation = await getDonationById(
+      requireDonorId(req),
+      String(req.params.id)
+    );
+    res.status(200).json({
+      success: true,
+      message: 'Donation fetched successfully',
+      data: { donation },
     });
   }
 );
@@ -153,10 +185,22 @@ export const confirmReceipt = asyncHandler(
 
 export const getCommunities = asyncHandler(
   async (req: Request, res: Response): Promise<void> => {
-    const communities = await listCommunities(requireDonorId(req));
+    const query = listCommunitiesQuerySchema.parse(req.query);
+    const communities = await listCommunities(requireDonorId(req), query);
     res.status(200).json({
       success: true,
       message: 'Communities fetched successfully',
+      data: { communities },
+    });
+  }
+);
+
+export const getMyCommunities = asyncHandler(
+  async (req: Request, res: Response): Promise<void> => {
+    const communities = await listMyCommunities(requireDonorId(req));
+    res.status(200).json({
+      success: true,
+      message: 'Your communities fetched successfully',
       data: { communities },
     });
   }
@@ -172,6 +216,17 @@ export const getCommunityById = asyncHandler(
       success: true,
       message: 'Community details fetched successfully',
       data: result,
+    });
+  }
+);
+
+export const getCommunityDonationsController = asyncHandler(
+  async (req: Request, res: Response): Promise<void> => {
+    const donations = await getCommunityDonations(String(req.params.id));
+    res.status(200).json({
+      success: true,
+      message: 'Community donations fetched successfully',
+      data: { donations },
     });
   }
 );

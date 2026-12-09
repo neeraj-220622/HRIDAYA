@@ -16,7 +16,7 @@ import type {
   DonorNeedPreview,
   SubmitDonationDraft,
 } from './d-donor.types';
-import { DemoPreviewBadge, UrgencyBadge } from './d-status-badge';
+import { UrgencyBadge } from './d-status-badge';
 
 export interface NeedDetailPanelProps {
   need: DonorNeedPreview;
@@ -25,7 +25,7 @@ export interface NeedDetailPanelProps {
   initialCommunityId?: string;
   embedded?: boolean;
   onBack?: () => void;
-  onSubmitDonation: (draft: SubmitDonationDraft) => void;
+  onSubmitDonation: (draft: SubmitDonationDraft) => Promise<boolean>;
 }
 
 export function NeedDetailPanel({
@@ -59,6 +59,7 @@ export function NeedDetailPanel({
   const [note, setNote] = useState<string>('');
   const [quantityError, setQuantityError] = useState<string | undefined>();
   const [formError, setFormError] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
     setQuantityInput(String(Math.min(10, Math.max(1, need.remainingQuantity))));
@@ -78,7 +79,7 @@ export function NeedDetailPanel({
     )
   ).slice(0, 4);
 
-  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setFormError(null);
 
@@ -106,14 +107,24 @@ export function NeedDetailPanel({
     }
 
     setQuantityError(undefined);
-    onSubmitDonation({
-      needId: need.id,
-      quantity: parsedQuantity,
-      contributionType,
-      communityId:
-        contributionType === 'COMMUNITY' ? selectedCommunityId : undefined,
-      note: note.trim() || undefined,
-    });
+    setIsSubmitting(true);
+    try {
+      const ok = await onSubmitDonation({
+        needId: need.id,
+        quantity: parsedQuantity,
+        contributionType,
+        communityId:
+          contributionType === 'COMMUNITY' ? selectedCommunityId : undefined,
+        note: note.trim() || undefined,
+      });
+      if (!ok) {
+        setFormError(
+          'Donation could not be confirmed by the server. Please check details and retry.'
+        );
+      }
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -135,7 +146,6 @@ export function NeedDetailPanel({
             {need.category}
           </span>
           <UrgencyBadge urgency={need.urgency} />
-          {need.isDemoData && <DemoPreviewBadge />}
           {need.occasionTag && (
             <span className="inline-flex items-center gap-1 rounded-full border border-[#B85F38]/35 bg-[#F6E8DF] px-2.5 py-0.5 text-[11px] font-semibold text-[#B85F38]">
               <Sparkles className="h-3 w-3" aria-hidden="true" />
@@ -156,7 +166,8 @@ export function NeedDetailPanel({
           </span>
           <span className="inline-flex items-center gap-1">
             <MapPin className="h-3.5 w-3.5 text-[#B85F38]" aria-hidden="true" />
-            {need.area}, {need.city} · {need.distanceKm} km
+            {need.area}, {need.city}
+            {typeof need.distanceKm === 'number' ? ` · ${need.distanceKm} km` : ''}
           </span>
         </div>
 
@@ -187,7 +198,7 @@ export function NeedDetailPanel({
           </div>
         </div>
 
-        <form onSubmit={handleSubmit} noValidate className="mt-5 space-y-4">
+        <form onSubmit={(e) => void handleSubmit(e)} noValidate className="mt-5 space-y-4">
           <div>
             <span className="block text-xs font-semibold tracking-wide text-[#8A6A5C]">
               Contribute as
@@ -327,12 +338,14 @@ export function NeedDetailPanel({
           <Button
             type="submit"
             variant="primary"
-            disabled={need.remainingQuantity <= 0}
+            disabled={need.remainingQuantity <= 0 || isSubmitting}
             className="w-full"
           >
             {need.remainingQuantity <= 0
               ? 'Need Already Fulfilled'
-              : 'Submit & Coordinate Delivery →'}
+              : isSubmitting
+                ? 'Submitting Donation...'
+                : 'Submit & Coordinate Delivery →'}
           </Button>
         </form>
       </div>

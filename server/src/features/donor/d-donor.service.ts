@@ -1,23 +1,24 @@
 import crypto from 'node:crypto';
-import mongoose, { ClientSession, Types } from 'mongoose';
+import mongoose, { ClientSession, FilterQuery, Types } from 'mongoose';
 import { AppError } from '../../middleware/error.middleware';
 import { Institution } from '../../models/institution.model';
 import { User } from '../../models/user.model';
 import { DonorCommunity, DonorCommunityDocument } from './d-community.model';
 import { DonorDonation, DonorDonationDocument } from './d-donation.model';
 import { DonorProfile, DonorProfileDocument } from './d-donor-profile.model';
-import { ensureDonorCatalogSeeded } from './d-donor.seed';
 import type {
   CreateCommunityInput,
   CreateDonationInput,
   CreateDriveInput,
   CreateOccasionInput,
   DonorOnboardingInput,
+  ListCommunitiesQueryInput,
+  ListNeedsQueryInput,
   ScheduleDeliveryInput,
   UpdateMembershipInput,
 } from './d-donor.validator';
 import { CommunityDrive, CommunityDriveDocument } from './d-drive.model';
-import { DonorNeed, DonorNeedDocument } from './d-need.model';
+import { DonorNeed, DonorNeedDocument, IDonorNeed } from './d-need.model';
 import {
   SpecialOccasionRequest,
   SpecialOccasionRequestDocument,
@@ -63,6 +64,10 @@ function serializeOnboardingProfile(doc: DonorProfileDocument | null) {
   };
 }
 
+function escapeRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
 function serializeNeed(doc: DonorNeedDocument) {
   return {
     id: doc._id.toString(),
@@ -80,8 +85,10 @@ function serializeNeed(doc: DonorNeedDocument) {
     requiredQuantity: doc.requiredQuantity,
     remainingQuantity: doc.remainingQuantity,
     status: doc.status,
-    occasionTag: doc.occasionTag,
-    isDemoData: false as const,
+    occasionTag: doc.occasionTag ?? doc.occasionType,
+    occasionType: doc.occasionType ?? doc.occasionTag,
+    createdAt: doc.createdAt,
+    updatedAt: doc.updatedAt,
   };
 }
 
@@ -100,6 +107,7 @@ function serializeCommunity(doc: DonorCommunityDocument, viewerUserId?: string) 
     area: doc.area,
     city: doc.city,
     description: doc.description,
+    creatorId: doc.creatorId?.toString(),
     creatorName: doc.creatorName,
     activeMemberCount,
     activeDriveCount: 0,
@@ -110,6 +118,7 @@ function serializeCommunity(doc: DonorCommunityDocument, viewerUserId?: string) 
       name: m.name,
       role: m.role,
       status: m.status,
+      joinedAt: m.joinedAt,
       joinedAtLabel: m.joinedAtLabel,
     })),
     activities: doc.activities.map((a) => ({
@@ -118,7 +127,8 @@ function serializeCommunity(doc: DonorCommunityDocument, viewerUserId?: string) 
       summary: a.summary,
       timestampLabel: a.timestampLabel,
     })),
-    isDemoData: false as const,
+    createdAt: doc.createdAt,
+    updatedAt: doc.updatedAt,
   };
 }
 
@@ -139,21 +149,23 @@ function serializeDrive(doc: CommunityDriveDocument) {
     targetItems: doc.targetItems,
     status: doc.status,
     pickupScheduleLabel: doc.pickupScheduleLabel,
-    isDemoData: false as const,
   };
 }
 
 function serializeDonation(doc: DonorDonationDocument) {
   return {
     id: doc._id.toString(),
+    donorId: doc.donorId.toString(),
     needId: doc.needId.toString(),
     needTitle: doc.needTitle,
     category: doc.category,
+    institutionId: doc.institutionId.toString(),
     institutionName: doc.institutionName,
     institutionAddress: doc.institutionAddress,
     quantity: doc.quantity,
     unit: doc.unit,
     contributionType: doc.contributionType,
+    donationType: doc.contributionType,
     actualDonorName: doc.actualDonorName,
     communityId: doc.communityId?.toString(),
     communityName: doc.communityName,
@@ -165,7 +177,8 @@ function serializeDonation(doc: DonorDonationDocument) {
     receivedAtLabel: doc.receivedAtLabel,
     receiptRemarks: doc.receiptRemarks,
     note: doc.note,
-    isDemoData: false as const,
+    createdAt: doc.createdAt,
+    updatedAt: doc.updatedAt,
   };
 }
 
@@ -184,7 +197,6 @@ function serializeOccasion(doc: SpecialOccasionRequestDocument) {
     status: doc.status,
     submittedAtLabel: doc.submittedAtLabel,
     institutionRemarks: doc.institutionRemarks,
-    isDemoData: false as const,
   };
 }
 
@@ -262,11 +274,8 @@ export async function skipOnboardingForDonor(userId: string) {
 }
 
 export async function getDonorWorkspaceData(userId: string) {
-  await ensureDonorCatalogSeeded();
-
   const [
     onboardingDoc,
-    needsDocs,
     institutionDocs,
     communityDocs,
     driveDocs,
@@ -274,7 +283,6 @@ export async function getDonorWorkspaceData(userId: string) {
     occasionDocs,
   ] = await Promise.all([
     DonorProfile.findOne({ userId }),
-    DonorNeed.find({ isActive: true }).sort({ createdAt: -1 }),
     Institution.find({ verificationStatus: 'APPROVED', isActive: true }).sort({
       createdAt: 1,
     }),
@@ -283,6 +291,17 @@ export async function getDonorWorkspaceData(userId: string) {
     DonorDonation.find({ donorId: userId }).sort({ createdAt: -1 }),
     SpecialOccasionRequest.find({ donorId: userId }).sort({ createdAt: -1 }),
   ]);
+
+  const approvedInstIds = institutionDocs.map((inst) => inst._id);
+  const needsDocs =
+    approvedInstIds.length > 0
+      ? await DonorNeed.find({
+          isActive: true,
+          status: 'OPEN',
+          remainingQuantity: { $gt: 0 },
+          institutionId: { $in: approvedInstIds },
+        }).sort({ createdAt: -1 })
+      : [];
 
   const drivesByCommunity = new Map<string, number>();
   for (const drive of driveDocs) {
@@ -308,7 +327,6 @@ export async function getDonorWorkspaceData(userId: string) {
     city: inst.address.city,
     residentLabel:
       inst.institutionType === 'ORPHANAGE' ? 'Children care' : 'Senior care',
-    distanceKm: 3.5,
     needsSummary: needsDocs
       .filter((n) => n.institutionId.toString() === inst._id.toString())
       .map((n) => n.category),
@@ -323,14 +341,86 @@ export async function getDonorWorkspaceData(userId: string) {
     drives: driveDocs.map(serializeDrive),
     donations: donationDocs.map(serializeDonation),
     occasionRequests: occasionDocs.map(serializeOccasion),
-    isDemoData: false as const,
   };
 }
 
-export async function listDonorNeeds() {
-  await ensureDonorCatalogSeeded();
-  const docs = await DonorNeed.find({ isActive: true }).sort({ createdAt: -1 });
+export async function listDonorNeeds(filters: ListNeedsQueryInput = {}) {
+  const approvedInstitutions = await Institution.find({
+    verificationStatus: 'APPROVED',
+    isActive: true,
+  });
+  const approvedInstIds = approvedInstitutions.map((inst) => inst._id);
+  if (approvedInstIds.length === 0) {
+    return [];
+  }
+
+  const query: FilterQuery<IDonorNeed> = {
+    isActive: true,
+    status: 'OPEN',
+    remainingQuantity: { $gt: 0 },
+    institutionId: { $in: approvedInstIds },
+  };
+
+  if (filters.category) {
+    query.category = filters.category;
+  }
+  if (filters.urgency) {
+    query.urgency = filters.urgency;
+  }
+  if (filters.institutionType) {
+    query.institutionType = filters.institutionType;
+  }
+  if (filters.city) {
+    query.city = new RegExp(`^${escapeRegex(filters.city)}$`, 'i');
+  }
+  if (filters.occasion === 'true') {
+    query.$or = [
+      { occasionTag: { $exists: true, $nin: [''] } },
+      { occasionType: { $exists: true, $nin: [''] } },
+    ];
+  }
+  if (filters.search && filters.search.trim()) {
+    const pattern = new RegExp(escapeRegex(filters.search.trim()), 'i');
+    const searchConds = [
+      { title: pattern },
+      { institutionName: pattern },
+      { city: pattern },
+      { area: pattern },
+      { category: pattern },
+      { description: pattern },
+    ];
+    if (query.$or) {
+      query.$and = [{ $or: query.$or }, { $or: searchConds }];
+      delete query.$or;
+    } else {
+      query.$or = searchConds;
+    }
+  }
+
+  const docs = await DonorNeed.find(query).sort({ createdAt: -1 });
   return docs.map(serializeNeed);
+}
+
+export async function getNeedById(needId: string) {
+  if (!Types.ObjectId.isValid(needId)) {
+    throw new AppError('Invalid need identifier', 400);
+  }
+
+  const need = await DonorNeed.findById(needId);
+  if (!need || !need.isActive) {
+    throw new AppError('Need not found', 404);
+  }
+
+  const institution = await Institution.findById(need.institutionId);
+  if (
+    !institution ||
+    !institution.isActive ||
+    institution.verificationStatus !== 'APPROVED'
+  ) {
+    throw new AppError('Need not found', 404);
+  }
+
+  return serializeNeed(need);
 }
 
 export async function listMyDonations(userId: string) {
@@ -340,7 +430,52 @@ export async function listMyDonations(userId: string) {
   return docs.map(serializeDonation);
 }
 
-async function runWithOptionalTransaction<T>(
+export async function getDonationById(userId: string, donationId: string) {
+  if (!Types.ObjectId.isValid(donationId)) {
+    throw new AppError('Invalid donation identifier', 400);
+  }
+
+  const donation = await DonorDonation.findById(donationId);
+  if (!donation) {
+    throw new AppError('Donation not found', 404);
+  }
+
+  const isOwner = donation.donorId.toString() === userId;
+  if (!isOwner) {
+    let isCommunityMember = false;
+    if (donation.contributionType === 'COMMUNITY' && donation.communityId) {
+      const community = await DonorCommunity.findById(donation.communityId);
+      const membership = community?.members.find(
+        (m) => m.userId?.toString() === userId
+      );
+      isCommunityMember = Boolean(
+        community?.isActive && membership?.status === 'ACTIVE'
+      );
+    }
+
+    if (!isCommunityMember) {
+      throw new AppError(
+        'You do not have permission to view this donation',
+        403
+      );
+    }
+  }
+
+  return serializeDonation(donation);
+}
+
+function isTransactionUnsupportedError(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  const msg = error.message.toLowerCase();
+  const code = 'code' in error ? (error as { code?: unknown }).code : undefined;
+  return (
+    code === 20 ||
+    msg.includes('transaction numbers are only allowed on a replica set') ||
+    msg.includes('does not support transactions')
+  );
+}
+
+async function runWithTransaction<T>(
   work: (session?: ClientSession) => Promise<T>
 ): Promise<T> {
   if (mongoose.connection.readyState !== 1) {
@@ -354,6 +489,11 @@ async function runWithOptionalTransaction<T>(
       result = await work(session);
     });
     return result;
+  } catch (error) {
+    if (isTransactionUnsupportedError(error)) {
+      return work(undefined);
+    }
+    throw error;
   } finally {
     await session.endSession();
   }
@@ -391,7 +531,7 @@ export async function createDonation(
     }
   }
 
-  return runWithOptionalTransaction(async (session) => {
+  return runWithTransaction(async (session) => {
     const updatedNeed = await DonorNeed.findOneAndUpdate(
       {
         _id: input.needId,
@@ -412,7 +552,10 @@ export async function createDonation(
       if (!existingNeed || !existingNeed.isActive) {
         throw new AppError('Need not found', 404);
       }
-      if (existingNeed.status === 'FULFILLED' || existingNeed.remainingQuantity === 0) {
+      if (
+        existingNeed.status === 'FULFILLED' ||
+        existingNeed.remainingQuantity === 0
+      ) {
         throw new AppError('This need has already been fulfilled', 409);
       }
       throw new AppError(
@@ -421,69 +564,92 @@ export async function createDonation(
       );
     }
 
-    if (updatedNeed.remainingQuantity === 0) {
-      updatedNeed.status = 'FULFILLED';
-      await updatedNeed.save({ session });
-    }
+    const rollbackNeedUpdate = async () => {
+      if (!session && mongoose.connection.readyState === 1) {
+        await DonorNeed.updateOne(
+          { _id: updatedNeed._id },
+          { $inc: { remainingQuantity: input.quantity }, $set: { status: 'OPEN' } }
+        ).catch(() => undefined);
+      }
+    };
 
-    const institution = await Institution.findById(updatedNeed.institutionId).session(
-      session ?? null
-    );
-    const institutionAddress = institution
-      ? `${institution.address.street}, ${institution.address.city}`
-      : `${updatedNeed.area}, ${updatedNeed.city}`;
+    try {
+      const institution = await Institution.findById(
+        updatedNeed.institutionId
+      ).session(session ?? null);
+      if (
+        !institution ||
+        !institution.isActive ||
+        institution.verificationStatus !== 'APPROVED'
+      ) {
+        throw new AppError(
+          'Contributions are only permitted for verified and approved institutions',
+          403
+        );
+      }
 
-    const [createdDonation] = await DonorDonation.create(
-      [
-        {
-          donorId: new Types.ObjectId(userId),
-          actualDonorName: donorName,
-          needId: updatedNeed._id,
-          needTitle: updatedNeed.title,
-          category: updatedNeed.category,
-          institutionId: updatedNeed.institutionId,
-          institutionName: updatedNeed.institutionName,
-          institutionAddress,
-          quantity: input.quantity,
-          unit: updatedNeed.unit,
-          contributionType: input.contributionType,
-          communityId: verifiedCommunity?._id,
-          communityName: verifiedCommunity?.name,
-          status: 'SUBMITTED',
-          method: 'DELIVER_BY_DONOR',
-          scheduledDateLabel: 'Not scheduled yet',
-          submittedAtLabel: formatTodayLabel(),
-          note: input.note,
-        },
-      ],
-      { session }
-    );
+      if (updatedNeed.remainingQuantity === 0) {
+        updatedNeed.status = 'FULFILLED';
+        await updatedNeed.save({ session });
+      }
 
-    if (verifiedCommunity) {
-      await DonorCommunity.updateOne(
-        { _id: verifiedCommunity._id },
-        {
-          $push: {
-            activities: {
-              $each: [
-                {
-                  actorName: donorName,
-                  summary: `Contributed ${input.quantity} ${updatedNeed.unit} toward ${updatedNeed.title}`,
-                  timestampLabel: formatTodayLabel(),
-                },
-              ],
-              $position: 0,
-            },
+      const institutionAddress = `${institution.address.street}, ${institution.address.city}`;
+
+      const [createdDonation] = await DonorDonation.create(
+        [
+          {
+            donorId: new Types.ObjectId(userId),
+            actualDonorName: donorName,
+            needId: updatedNeed._id,
+            needTitle: updatedNeed.title,
+            category: updatedNeed.category,
+            institutionId: updatedNeed.institutionId,
+            institutionName: updatedNeed.institutionName,
+            institutionAddress,
+            quantity: input.quantity,
+            unit: updatedNeed.unit,
+            contributionType: input.contributionType,
+            communityId: verifiedCommunity?._id,
+            communityName: verifiedCommunity?.name,
+            status: 'SUBMITTED',
+            method: 'DELIVER_BY_DONOR',
+            scheduledDateLabel: 'Not scheduled yet',
+            submittedAtLabel: formatTodayLabel(),
+            note: input.note,
           },
-        },
+        ],
         { session }
       );
-    }
 
-    return {
-      donation: serializeDonation(createdDonation),
-      need: serializeNeed(updatedNeed),
-    };
+      if (verifiedCommunity) {
+        await DonorCommunity.updateOne(
+          { _id: verifiedCommunity._id },
+          {
+            $push: {
+              activities: {
+                $each: [
+                  {
+                    actorName: donorName,
+                    summary: `Contributed ${input.quantity} ${updatedNeed.unit} toward ${updatedNeed.title}`,
+                    timestampLabel: formatTodayLabel(),
+                  },
+                ],
+                $position: 0,
+              },
+            },
+          },
+          { session }
+        );
+      }
+
+      return {
+        donation: serializeDonation(createdDonation),
+        need: serializeNeed(updatedNeed),
+      };
+    } catch (error) {
+      await rollbackNeedUpdate();
+      throw error;
+    }
   });
 }
 
@@ -541,10 +707,53 @@ export async function confirmDonationReceipt(
   return serializeDonation(donation);
 }
 
-export async function listCommunities(userId: string) {
-  await ensureDonorCatalogSeeded();
+export async function listCommunities(
+  userId: string,
+  filters: ListCommunitiesQueryInput = {}
+) {
+  const communityQuery: Record<string, unknown> = { isActive: true };
+  if (filters.city) {
+    communityQuery.city = new RegExp(`^${escapeRegex(filters.city)}$`, 'i');
+  }
+  if (filters.area) {
+    communityQuery.area = new RegExp(`^${escapeRegex(filters.area)}$`, 'i');
+  }
+  if (filters.search && filters.search.trim()) {
+    const pattern = new RegExp(escapeRegex(filters.search.trim()), 'i');
+    communityQuery.$or = [
+      { name: pattern },
+      { area: pattern },
+      { city: pattern },
+      { description: pattern },
+    ];
+  }
+
   const [communities, drives] = await Promise.all([
-    DonorCommunity.find({ isActive: true }).sort({ createdAt: -1 }),
+    DonorCommunity.find(communityQuery).sort({ createdAt: -1 }),
+    CommunityDrive.find({ status: { $ne: 'COMPLETED' } }),
+  ]);
+
+  const driveCountByCommunity = new Map<string, number>();
+  for (const drive of drives) {
+    const key = drive.communityId.toString();
+    driveCountByCommunity.set(key, (driveCountByCommunity.get(key) ?? 0) + 1);
+  }
+
+  return communities.map((c) => {
+    const serialized = serializeCommunity(c, userId);
+    return {
+      ...serialized,
+      activeDriveCount: driveCountByCommunity.get(serialized.id) ?? 0,
+    };
+  });
+}
+
+export async function listMyCommunities(userId: string) {
+  const [communities, drives] = await Promise.all([
+    DonorCommunity.find({
+      isActive: true,
+      'members.userId': new Types.ObjectId(userId),
+    }).sort({ createdAt: -1 }),
     CommunityDrive.find({ status: { $ne: 'COMPLETED' } }),
   ]);
 
@@ -586,6 +795,24 @@ export async function getCommunityDetails(userId: string, communityId: string) {
   };
 }
 
+export async function getCommunityDonations(communityId: string) {
+  if (!Types.ObjectId.isValid(communityId)) {
+    throw new AppError('Invalid community identifier', 400);
+  }
+
+  const community = await DonorCommunity.findById(communityId);
+  if (!community || !community.isActive) {
+    throw new AppError('Community not found', 404);
+  }
+
+  const donations = await DonorDonation.find({
+    contributionType: 'COMMUNITY',
+    communityId,
+  }).sort({ createdAt: -1 });
+
+  return donations.map(serializeDonation);
+}
+
 export async function createCommunity(
   userId: string,
   input: CreateCommunityInput
@@ -607,6 +834,7 @@ export async function createCommunity(
         name: creatorName,
         role: 'CREATOR',
         status: 'ACTIVE',
+        joinedAt: new Date(),
         joinedAtLabel: `Created ${formatTodayLabel()}`,
       },
     ],
@@ -634,6 +862,8 @@ export async function requestToJoinCommunity(
   const donor = await resolveAuthenticatedDonor(userId);
   const onboardingDoc = await DonorProfile.findOne({ userId });
   const donorName = onboardingDoc?.name || donor.name;
+  const userObjectId = new Types.ObjectId(userId);
+  const now = new Date();
 
   const community = await DonorCommunity.findById(communityId);
   if (!community || !community.isActive) {
@@ -651,27 +881,57 @@ export async function requestToJoinCommunity(
       throw new AppError('Your join request is already pending approval', 409);
     }
     existingMember.status = 'PENDING';
+    existingMember.joinedAt = now;
     existingMember.joinedAtLabel = `Requested ${formatTodayLabel()}`;
-  } else {
-    community.members.push({
+    community.activities.unshift({
       _id: new Types.ObjectId(),
-      userId: new Types.ObjectId(userId),
-      name: donorName,
-      role: 'MEMBER',
-      status: 'PENDING',
-      joinedAtLabel: `Requested ${formatTodayLabel()}`,
+      actorName: donorName,
+      summary: `Requested to join ${community.name}`,
+      timestampLabel: formatTodayLabel(),
     });
+    await community.save();
+    return serializeCommunity(community, userId);
   }
 
-  community.activities.unshift({
-    _id: new Types.ObjectId(),
-    actorName: donorName,
-    summary: `Requested to join ${community.name}`,
-    timestampLabel: formatTodayLabel(),
-  });
+  // Atomic conditional push prevents concurrent duplicate join records for the same user
+  const updated = await DonorCommunity.findOneAndUpdate(
+    {
+      _id: communityId,
+      isActive: true,
+      'members.userId': { $ne: userObjectId },
+    },
+    {
+      $push: {
+        members: {
+          _id: new Types.ObjectId(),
+          userId: userObjectId,
+          name: donorName,
+          role: 'MEMBER',
+          status: 'PENDING',
+          joinedAt: now,
+          joinedAtLabel: `Requested ${formatTodayLabel()}`,
+        },
+        activities: {
+          $each: [
+            {
+              _id: new Types.ObjectId(),
+              actorName: donorName,
+              summary: `Requested to join ${community.name}`,
+              timestampLabel: formatTodayLabel(),
+            },
+          ],
+          $position: 0,
+        },
+      },
+    },
+    { new: true }
+  );
 
-  await community.save();
-  return serializeCommunity(community, userId);
+  if (!updated) {
+    throw new AppError('Your join request is already pending or active', 409);
+  }
+
+  return serializeCommunity(updated, userId);
 }
 
 export async function updateCommunityMemberStatus(
@@ -714,8 +974,12 @@ export async function updateCommunityMemberStatus(
   }
 
   targetMember.status = input.status;
-  if (input.role && input.status === 'ACTIVE') {
-    targetMember.role = input.role;
+  if (input.status === 'ACTIVE') {
+    targetMember.joinedAt = new Date();
+    targetMember.joinedAtLabel = `Joined ${formatTodayLabel()}`;
+    if (input.role) {
+      targetMember.role = input.role;
+    }
   }
 
   community.activities.unshift({

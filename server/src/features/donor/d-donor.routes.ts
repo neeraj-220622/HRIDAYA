@@ -4,8 +4,12 @@ import {
   confirmReceipt,
   getCommunities,
   getCommunityById,
+  getCommunityDonationsController,
+  getDonationByIdController,
+  getMyCommunities,
   getMyDonations,
   getMyOccasions,
+  getNeedByIdController,
   getNeeds,
   getOnboarding,
   getWorkspace,
@@ -34,15 +38,20 @@ router.put('/onboarding', upsertOnboarding);
 router.post('/onboarding/skip', skipOnboarding);
 
 router.get('/needs', getNeeds);
+router.get('/needs/:id', getNeedByIdController);
 
 router.get('/donations', getMyDonations);
+router.get('/donations/my', getMyDonations);
 router.post('/donations', submitDonation);
+router.get('/donations/:id', getDonationByIdController);
 router.patch('/donations/:id/delivery', updateDonationDelivery);
 router.patch('/donations/:id/receipt', confirmReceipt);
 
 router.get('/communities', getCommunities);
+router.get('/communities/my', getMyCommunities);
 router.post('/communities', postCommunity);
 router.get('/communities/:id', getCommunityById);
+router.get('/communities/:id/donations', getCommunityDonationsController);
 router.post('/communities/:id/join', joinCommunity);
 router.patch('/communities/:id/members/:memberId', patchCommunityMember);
 

@@ -15,7 +15,7 @@ import type {
   SubmitDonationDraft,
 } from './d-donor.types';
 import { NeedDetailPanel } from './d-need-detail-panel';
-import { DemoPreviewBadge, UrgencyBadge } from './d-status-badge';
+import { UrgencyBadge } from './d-status-badge';
 
 type InstitutionScopeFilter =
   | 'ALL'
@@ -25,13 +25,12 @@ type InstitutionScopeFilter =
 
 export interface NeedsBrowserProps {
   needs: DonorNeedPreview[];
-  isDemoData: boolean;
   donorName: string;
   activeCommunities: DonorCommunityPreview[];
   selectedNeed: DonorNeedPreview | null;
   initialCommunityId?: string;
   onSelectNeed: (need: DonorNeedPreview | null) => void;
-  onSubmitDonation: (draft: SubmitDonationDraft) => void;
+  onSubmitDonation: (draft: SubmitDonationDraft) => Promise<boolean>;
 }
 
 const URGENCY_ORDER: Record<NeedUrgency, number> = {
@@ -43,7 +42,6 @@ const URGENCY_ORDER: Record<NeedUrgency, number> = {
 
 export function NeedsBrowser({
   needs,
-  isDemoData,
   donorName,
   activeCommunities,
   selectedNeed,
@@ -135,8 +133,7 @@ export function NeedsBrowser({
             filteredNeeds={filteredNeeds}
             spotlightNeed={spotlightNeed}
             activeNeed={desktopInspectorNeed}
-            isDemoData={isDemoData}
-            donorName={donorName}
+            donorName={donorDisplayNameSafe(donorName)}
             activeCommunities={activeCommunities}
             initialCommunityId={initialCommunityId}
             onSelectNeed={onSelectNeed}
@@ -162,7 +159,6 @@ export function NeedsBrowser({
         filteredNeeds={filteredNeeds}
         spotlightNeed={spotlightNeed}
         activeNeed={desktopInspectorNeed}
-        isDemoData={isDemoData}
         donorName={donorName}
         activeCommunities={activeCommunities}
         initialCommunityId={initialCommunityId}
@@ -171,6 +167,10 @@ export function NeedsBrowser({
       />
     </section>
   );
+}
+
+function donorDisplayNameSafe(name: string): string {
+  return name;
 }
 
 interface ExploreWorkspaceContentProps {
@@ -186,12 +186,11 @@ interface ExploreWorkspaceContentProps {
   filteredNeeds: DonorNeedPreview[];
   spotlightNeed: DonorNeedPreview | null;
   activeNeed: DonorNeedPreview | null;
-  isDemoData: boolean;
   donorName: string;
   activeCommunities: DonorCommunityPreview[];
   initialCommunityId?: string;
   onSelectNeed: (need: DonorNeedPreview | null) => void;
-  onSubmitDonation: (draft: SubmitDonationDraft) => void;
+  onSubmitDonation: (draft: SubmitDonationDraft) => Promise<boolean>;
 }
 
 function ExploreWorkspaceContent({
@@ -207,7 +206,6 @@ function ExploreWorkspaceContent({
   filteredNeeds,
   spotlightNeed,
   activeNeed,
-  isDemoData,
   donorName,
   activeCommunities,
   initialCommunityId,
@@ -224,7 +222,6 @@ function ExploreWorkspaceContent({
               <p className="text-xs font-bold uppercase tracking-widest text-[#B85F38]">
                 Explore Verified Needs
               </p>
-              {isDemoData && <DemoPreviewBadge />}
             </div>
             <h2 className="mt-1.5 font-display text-2xl text-[#2B1A12] sm:text-3xl">
               Find where a little from you helps most
@@ -325,7 +322,9 @@ function ExploreWorkspaceContent({
                   Priority Spotlight · {spotlightNeed.urgency}
                 </span>
                 <span className="rounded-full border border-[#E9B68F]/40 px-3 py-1 text-[11px] font-medium text-[#E9B68F]">
-                  {spotlightNeed.distanceKm} km away · {spotlightNeed.area}
+                  {typeof spotlightNeed.distanceKm === 'number'
+                    ? `${spotlightNeed.distanceKm} km away · ${spotlightNeed.area}`
+                    : `${spotlightNeed.area}, ${spotlightNeed.city}`}
                 </span>
               </div>
               <h3 className="font-display text-2xl text-[#FCF4EE] sm:text-3xl">
@@ -427,7 +426,10 @@ function ExploreWorkspaceContent({
                         className="h-3.5 w-3.5 text-[#B85F38]"
                         aria-hidden="true"
                       />
-                      {need.area} · {need.distanceKm} km
+                      {need.area}, {need.city}
+                      {typeof need.distanceKm === 'number'
+                        ? ` · ${need.distanceKm} km`
+                        : ''}
                     </span>
                   </div>
 

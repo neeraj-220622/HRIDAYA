@@ -19,13 +19,15 @@ import type {
 import {
   CommunityRoleBadge,
   ContributionStatusBadge,
-  DemoPreviewBadge,
   MembershipStatusBadge,
 } from './d-status-badge';
 
 export interface CommunityDetailProps {
   community: DonorCommunityPreview;
   communityDonations: DonorDonationPreview[];
+  isLoadingDonations?: boolean;
+  donationsError?: string | null;
+  onRetryDonations?: () => void;
   onBack: () => void;
   onJoinRequest: (communityId: string) => void;
   onUpdateMemberStatus: (
@@ -39,6 +41,9 @@ export interface CommunityDetailProps {
 export function CommunityDetail({
   community,
   communityDonations,
+  isLoadingDonations = false,
+  donationsError = null,
+  onRetryDonations,
   onBack,
   onJoinRequest,
   onUpdateMemberStatus,
@@ -67,7 +72,6 @@ export function CommunityDetail({
         <div className="flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-between">
           <div className="space-y-2.5">
             <div className="flex flex-wrap items-center gap-2">
-              {community.isDemoData && <DemoPreviewBadge />}
               {community.currentUserRole && (
                 <CommunityRoleBadge role={community.currentUserRole} />
               )}
@@ -260,7 +264,30 @@ export function CommunityDetail({
             <p className="mt-1 text-xs text-[#8A6A5C]">
               Shows the actual donor behind every contribution.
             </p>
-            {communityDonations.length === 0 ? (
+            {isLoadingDonations ? (
+              <p
+                role="status"
+                className="mt-4 rounded-2xl border border-[#EBD4C6] bg-[#F6E8DF]/65 p-4 text-xs text-[#8A6A5C]"
+              >
+                Loading community contributions...
+              </p>
+            ) : donationsError ? (
+              <div
+                role="alert"
+                className="mt-4 space-y-2 rounded-2xl border border-[#A8382A]/30 bg-[#A8382A]/10 p-4 text-xs text-[#A8382A]"
+              >
+                <p>{donationsError}</p>
+                {onRetryDonations && (
+                  <button
+                    type="button"
+                    onClick={onRetryDonations}
+                    className="cursor-pointer rounded-full bg-[#3A2016] px-3 py-1 text-[11px] font-semibold text-[#FCF4EE] hover:bg-[#B85F38]"
+                  >
+                    Retry
+                  </button>
+                )}
+              </div>
+            ) : communityDonations.length === 0 ? (
               <p className="mt-4 rounded-2xl border border-[#EBD4C6] bg-[#F6E8DF]/65 p-4 text-xs text-[#8A6A5C]">
                 No community donations recorded yet.
               </p>

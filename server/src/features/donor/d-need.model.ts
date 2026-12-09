@@ -26,6 +26,7 @@ export interface IDonorNeed {
   remainingQuantity: number;
   status: NeedStatus;
   occasionTag?: string;
+  occasionType?: string;
   isActive: boolean;
   createdAt: Date;
   updatedAt: Date;
@@ -102,6 +103,15 @@ const donorNeedSchema = new Schema<IDonorNeed>(
       type: Number,
       required: true,
       min: 0,
+      validate: {
+        validator: function (this: IDonorNeed, value: number): boolean {
+          return (
+            typeof this.requiredQuantity !== 'number' ||
+            value <= this.requiredQuantity
+          );
+        },
+        message: 'Remaining quantity cannot exceed required quantity',
+      },
     },
     status: {
       type: String,
@@ -110,6 +120,10 @@ const donorNeedSchema = new Schema<IDonorNeed>(
       default: 'OPEN',
     },
     occasionTag: {
+      type: String,
+      trim: true,
+    },
+    occasionType: {
       type: String,
       trim: true,
     },
@@ -122,5 +136,19 @@ const donorNeedSchema = new Schema<IDonorNeed>(
     timestamps: true,
   }
 );
+
+donorNeedSchema.pre('validate', function (next) {
+  if (this.isNew && this.remainingQuantity === undefined) {
+    this.remainingQuantity = this.requiredQuantity;
+  }
+  if (this.remainingQuantity === 0) {
+    this.status = 'FULFILLED';
+  }
+  next();
+});
+
+donorNeedSchema.index({ status: 1, isActive: 1, urgency: 1, createdAt: -1 });
+donorNeedSchema.index({ institutionId: 1, status: 1 });
+donorNeedSchema.index({ category: 1 });
 
 export const DonorNeed = model<IDonorNeed>('DonorNeed', donorNeedSchema);

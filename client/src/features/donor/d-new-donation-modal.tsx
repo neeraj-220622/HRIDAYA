@@ -23,7 +23,7 @@ export interface NewDonationModalProps {
   donorName: string;
   activeCommunities: DonorCommunityPreview[];
   onClose: () => void;
-  onSubmitDonation: (draft: SubmitDonationDraft) => void;
+  onSubmitDonation: (draft: SubmitDonationDraft) => Promise<boolean>;
 }
 
 export function NewDonationModal({
@@ -50,6 +50,7 @@ export function NewDonationModal({
   const [note, setNote] = useState<string>('');
   const [quantityError, setQuantityError] = useState<string | undefined>();
   const [formError, setFormError] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const selectedNeed =
     openNeeds.find((n) => n.id === selectedNeedId) ?? openNeeds[0] ?? null;
@@ -90,7 +91,7 @@ export function NewDonationModal({
       ).slice(0, 4)
     : [];
 
-  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setFormError(null);
 
@@ -122,16 +123,27 @@ export function NewDonationModal({
     }
 
     setQuantityError(undefined);
-    onSubmitDonation({
-      needId: selectedNeed.id,
-      quantity: parsedQuantity,
-      contributionType,
-      communityId:
-        contributionType === 'COMMUNITY' ? selectedCommunityId : undefined,
-      note: note.trim() || undefined,
-    });
-    setNote('');
-    onClose();
+    setIsSubmitting(true);
+    try {
+      const ok = await onSubmitDonation({
+        needId: selectedNeed.id,
+        quantity: parsedQuantity,
+        contributionType,
+        communityId:
+          contributionType === 'COMMUNITY' ? selectedCommunityId : undefined,
+        note: note.trim() || undefined,
+      });
+      if (ok) {
+        setNote('');
+        onClose();
+      } else {
+        setFormError(
+          'Donation could not be confirmed by the server. Please verify and retry.'
+        );
+      }
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -174,7 +186,7 @@ export function NewDonationModal({
             institutional requests.
           </div>
         ) : (
-          <form onSubmit={handleSubmit} noValidate className="mt-5 space-y-4">
+          <form onSubmit={(e) => void handleSubmit(e)} noValidate className="mt-5 space-y-4">
             <div>
               <label
                 htmlFor={needSelectId}
@@ -358,13 +370,19 @@ export function NewDonationModal({
               <Button
                 type="button"
                 variant="secondary"
+                disabled={isSubmitting}
                 onClick={onClose}
                 className="flex-1"
               >
                 Cancel
               </Button>
-              <Button type="submit" variant="primary" className="flex-1">
-                Submit Donation →
+              <Button
+                type="submit"
+                variant="primary"
+                disabled={isSubmitting}
+                className="flex-1"
+              >
+                {isSubmitting ? 'Submitting...' : 'Submit Donation →'}
               </Button>
             </div>
           </form>

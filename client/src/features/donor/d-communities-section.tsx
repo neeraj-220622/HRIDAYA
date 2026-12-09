@@ -40,7 +40,7 @@ export interface CommunitiesSectionProps {
   communities: DonorCommunityPreview[];
   drives: CommunityDrivePreview[];
   institutions: VerifiedInstitutionPreview[];
-  onCreateCommunity: (draft: CreateCommunityDraft) => void;
+  onCreateCommunity: (draft: CreateCommunityDraft) => Promise<boolean>;
   onJoinCommunity: (communityId: string) => void;
   onCreateDrive: (draft: CreateDriveDraft) => void;
   onSelectCommunity: (community: DonorCommunityPreview) => void;
@@ -66,6 +66,7 @@ export function CommunitiesSection({
   const [commCity, setCommCity] = useState('');
   const [commDescription, setCommDescription] = useState('');
   const [commError, setCommError] = useState<string | null>(null);
+  const [isCreatingCommunity, setIsCreatingCommunity] = useState(false);
 
   // Create Drive 4-step wizard state (C2 -> C3 -> C4 -> Review)
   const activeCommunities = useMemo(
@@ -105,7 +106,9 @@ export function CommunitiesSection({
     });
   }, [communities, searchTerm]);
 
-  const handleCreateCommunitySubmit = (event: FormEvent<HTMLFormElement>) => {
+  const handleCreateCommunitySubmit = async (
+    event: FormEvent<HTMLFormElement>
+  ) => {
     event.preventDefault();
     if (
       !commName.trim() ||
@@ -119,17 +122,26 @@ export function CommunitiesSection({
       return;
     }
     setCommError(null);
-    onCreateCommunity({
-      name: commName.trim(),
-      area: commArea.trim(),
-      city: commCity.trim(),
-      description: commDescription.trim(),
-    });
-    setCommName('');
-    setCommArea('');
-    setCommCity('');
-    setCommDescription('');
-    setSubView('home');
+    setIsCreatingCommunity(true);
+    try {
+      const ok = await onCreateCommunity({
+        name: commName.trim(),
+        area: commArea.trim(),
+        city: commCity.trim(),
+        description: commDescription.trim(),
+      });
+      if (ok) {
+        setCommName('');
+        setCommArea('');
+        setCommCity('');
+        setCommDescription('');
+        setSubView('home');
+      } else {
+        setCommError('Unable to create community. Please verify details and retry.');
+      }
+    } finally {
+      setIsCreatingCommunity(false);
+    }
   };
 
   const toggleDriveItem = (item: string) => {
@@ -378,7 +390,10 @@ export function CommunitiesSection({
                       {inst.name}
                     </p>
                     <p className="text-xs text-[#8A6A5C]">
-                      Needs: {inst.needsSummary.join(', ')} · {inst.distanceKm} km away
+                      Needs: {inst.needsSummary.join(', ') || 'General support'} ·{' '}
+                      {typeof inst.distanceKm === 'number'
+                        ? `${inst.distanceKm} km away`
+                        : `${inst.area}, ${inst.city}`}
                     </p>
                   </div>
                 </label>
@@ -470,7 +485,7 @@ export function CommunitiesSection({
         </button>
 
         <form
-          onSubmit={handleCreateCommunitySubmit}
+          onSubmit={(e) => void handleCreateCommunitySubmit(e)}
           noValidate
           className="mx-auto max-w-2xl space-y-4 rounded-[26px] border border-[#EBD4C6] bg-[#FCF4EE] p-6 shadow-[0_4px_18px_rgba(80,40,20,0.08)] sm:p-8"
         >
@@ -525,8 +540,13 @@ export function CommunitiesSection({
             </p>
           )}
 
-          <Button type="submit" variant="primary" className="w-full">
-            Create Community
+          <Button
+            type="submit"
+            variant="primary"
+            disabled={isCreatingCommunity}
+            className="w-full"
+          >
+            {isCreatingCommunity ? 'Creating Community...' : 'Create Community'}
           </Button>
         </form>
       </section>
@@ -565,6 +585,12 @@ export function CommunitiesSection({
           </div>
         </div>
 
+        {discoverCommunities.length === 0 ? (
+          <div className="rounded-[24px] border border-[#EBD4C6] bg-[#FCF4EE] p-10 text-center text-sm text-[#8A6A5C]">
+            No open communities match your search right now. Create a new
+            neighbourhood community to start collaborating.
+          </div>
+        ) : (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           {discoverCommunities.map((comm) => (
             <article
@@ -612,6 +638,7 @@ export function CommunitiesSection({
             </article>
           ))}
         </div>
+        )}
       </section>
     );
   }
@@ -684,7 +711,13 @@ export function CommunitiesSection({
           </div>
 
           <div className="space-y-3">
-            {myCommunities.map((comm) => (
+            {myCommunities.length === 0 ? (
+              <div className="rounded-2xl border border-[#EBD4C6] bg-[#F6E8DF]/60 p-5 text-center text-xs text-[#8A6A5C]">
+                You haven&apos;t joined any communities yet. Create one or request
+                to join an active neighbourhood circle.
+              </div>
+            ) : (
+            myCommunities.map((comm) => (
               <button
                 key={comm.id}
                 type="button"
@@ -712,13 +745,20 @@ export function CommunitiesSection({
                   aria-hidden="true"
                 />
               </button>
-            ))}
+            ))
+            )}
           </div>
         </div>
 
         <div className="space-y-3 rounded-[24px] border border-[#EBD4C6] bg-[#FCF4EE] p-6 shadow-[0_2px_10px_rgba(80,40,20,0.06)] lg:col-span-5">
           <h3 className="font-display text-xl text-[#2B1A12]">Active Drives</h3>
-          {drives.map((drive) => {
+          {drives.length === 0 ? (
+            <div className="rounded-2xl border border-[#EBD4C6] bg-[#F6E8DF]/60 p-5 text-center text-xs text-[#8A6A5C]">
+              No active community drives yet. Active community members can launch
+              a drive above.
+            </div>
+          ) : (
+          drives.map((drive) => {
             const pct =
               drive.targetItems > 0
                 ? Math.min(
@@ -760,7 +800,8 @@ export function CommunitiesSection({
                 </p>
               </button>
             );
-          })}
+          })
+          )}
         </div>
       </div>
     </section>

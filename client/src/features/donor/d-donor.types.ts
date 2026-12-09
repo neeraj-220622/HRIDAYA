@@ -41,7 +41,7 @@ export interface VerifiedInstitutionPreview {
   area: string;
   city: string;
   residentLabel: string;
-  distanceKm: number;
+  distanceKm?: number;
   needsSummary: string[];
   verified: boolean;
 }
@@ -55,14 +55,15 @@ export interface DonorNeedPreview {
   institutionType: InstitutionType;
   city: string;
   area: string;
-  distanceKm: number;
+  distanceKm?: number;
   description: string;
   urgency: NeedUrgency;
   unit: string;
   requiredQuantity: number;
   remainingQuantity: number;
+  status?: 'OPEN' | 'FULFILLED';
   occasionTag?: string;
-  isDemoData?: boolean;
+  occasionType?: string;
 }
 
 export interface CommunityMemberPreview {
@@ -70,6 +71,7 @@ export interface CommunityMemberPreview {
   name: string;
   role: CommunityRole;
   status: MembershipStatus;
+  joinedAt?: string;
   joinedAtLabel: string;
 }
 
@@ -86,6 +88,7 @@ export interface DonorCommunityPreview {
   area: string;
   city: string;
   description: string;
+  creatorId?: string;
   creatorName: string;
   activeMemberCount: number;
   activeDriveCount: number;
@@ -93,7 +96,6 @@ export interface DonorCommunityPreview {
   currentUserStatus?: MembershipStatus;
   members: CommunityMemberPreview[];
   activities: CommunityActivityPreview[];
-  isDemoData?: boolean;
 }
 
 export interface CommunityDrivePreview {
@@ -112,19 +114,21 @@ export interface CommunityDrivePreview {
   targetItems: number;
   status: 'ONGOING' | 'PICKUP_SCHEDULED' | 'COMPLETED';
   pickupScheduleLabel?: string;
-  isDemoData?: boolean;
 }
 
 export interface DonorDonationPreview {
   id: string;
+  donorId?: string;
   needId: string;
   needTitle: string;
   category: string;
+  institutionId?: string;
   institutionName: string;
   institutionAddress: string;
   quantity: number;
   unit: string;
   contributionType: DonationContributionType;
+  donationType?: DonationContributionType;
   actualDonorName: string;
   communityId?: string;
   communityName?: string;
@@ -136,7 +140,6 @@ export interface DonorDonationPreview {
   receivedAtLabel?: string;
   receiptRemarks?: string;
   note?: string;
-  isDemoData?: boolean;
 }
 
 export interface OccasionScheduleItem {
@@ -159,7 +162,6 @@ export interface SpecialOccasionRequestPreview {
   status: OccasionRequestStatus;
   submittedAtLabel: string;
   institutionRemarks?: string;
-  isDemoData?: boolean;
 }
 
 export interface SubmitDonationDraft {

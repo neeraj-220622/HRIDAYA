@@ -42,18 +42,6 @@ const OCCASION_STATUS_STYLES: Record<OccasionRequestStatus, string> = {
   REJECTED: 'border-[#A8382A]/30 bg-[#A8382A]/10 text-[#A8382A]',
 };
 
-export function DemoPreviewBadge({
-  label = 'Interactive Preview',
-}: {
-  label?: string;
-}) {
-  return (
-    <span className="inline-flex items-center rounded-full border border-[#B85F38]/35 bg-[#F2D9C9]/80 px-2.5 py-0.5 text-[11px] font-semibold tracking-wide text-[#3A2016]">
-      {label}
-    </span>
-  );
-}
-
 export function UrgencyBadge({ urgency }: { urgency: NeedUrgency }) {
   return (
     <span

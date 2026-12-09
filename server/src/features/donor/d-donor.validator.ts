@@ -1,7 +1,9 @@
 import { Types } from 'mongoose';
 import { z } from 'zod';
+import { INSTITUTION_TYPES } from '../../models/institution.model';
 import { INDIAN_PHONE_REGEX } from '../../validators/auth.validator';
 import { CONTRIBUTION_TYPES, DELIVERY_METHODS } from './d-donation.model';
+import { NEED_URGENCIES } from './d-need.model';
 import { OCCASION_CATEGORIES } from './d-occasion.model';
 
 const objectIdSchema = z
@@ -70,6 +72,21 @@ export const donorOnboardingSchema = z.object({
     .max(500, 'Address cannot exceed 500 characters'),
 });
 
+export const listNeedsQuerySchema = z.object({
+  category: z.string().trim().min(1).optional(),
+  urgency: z.enum(NEED_URGENCIES).optional(),
+  institutionType: z.enum(INSTITUTION_TYPES).optional(),
+  occasion: z.enum(['true', 'false']).optional(),
+  search: z.string().trim().optional(),
+  city: z.string().trim().min(1).optional(),
+});
+
+export const listCommunitiesQuerySchema = z.object({
+  search: z.string().trim().optional(),
+  city: z.string().trim().min(1).optional(),
+  area: z.string().trim().min(1).optional(),
+});
+
 export const createDonationSchema = z
   .object({
     needId: objectIdSchema,
@@ -77,10 +94,25 @@ export const createDonationSchema = z
       .number({ required_error: 'Quantity is required' })
       .int('Quantity must be a whole number')
       .min(1, 'Quantity must be at least 1'),
-    contributionType: z.enum(CONTRIBUTION_TYPES),
+    contributionType: z.enum(CONTRIBUTION_TYPES).optional(),
+    donationType: z.enum(CONTRIBUTION_TYPES).optional(),
     communityId: objectIdSchema.optional(),
     note: z.string().trim().max(300).optional(),
   })
+  .transform((data) => ({
+    needId: data.needId,
+    quantity: data.quantity,
+    contributionType: (data.contributionType ?? data.donationType)!,
+    communityId: data.communityId,
+    note: data.note,
+  }))
+  .refine(
+    (data) => Boolean(data.contributionType),
+    {
+      message: 'Contribution type (INDIVIDUAL or COMMUNITY) is required',
+      path: ['contributionType'],
+    }
+  )
   .refine(
     (data) =>
       data.contributionType !== 'COMMUNITY' || Boolean(data.communityId),
@@ -173,6 +205,8 @@ export const createOccasionSchema = z.object({
   institutionId: objectIdSchema,
 });
 
+export type ListNeedsQueryInput = z.infer<typeof listNeedsQuerySchema>;
+export type ListCommunitiesQueryInput = z.infer<typeof listCommunitiesQuerySchema>;
 export type DonorOnboardingInput = z.infer<typeof donorOnboardingSchema>;
 export type CreateDonationInput = z.infer<typeof createDonationSchema>;
 export type ScheduleDeliveryInput = z.infer<typeof scheduleDeliverySchema>;

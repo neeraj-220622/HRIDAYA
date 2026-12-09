@@ -159,6 +159,11 @@ const donorDonationSchema = new Schema<IDonorDonation>(
   }
 );
 
+donorDonationSchema.index({ donorId: 1, createdAt: -1 });
+donorDonationSchema.index({ communityId: 1, contributionType: 1, createdAt: -1 });
+donorDonationSchema.index({ needId: 1, createdAt: -1 });
+donorDonationSchema.index({ institutionId: 1 });
+
 export const DonorDonation = model<IDonorDonation>(
   'DonorDonation',
   donorDonationSchema

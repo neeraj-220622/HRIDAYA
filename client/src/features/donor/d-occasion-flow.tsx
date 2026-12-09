@@ -267,7 +267,12 @@ export function SpecialOccasionFlow({
           </div>
 
           <div className="mt-5 space-y-3">
-            {filteredReqs.map((req) => (
+            {filteredReqs.length === 0 ? (
+              <div className="rounded-2xl border border-[#EBD4C6] bg-[#F6E8DF]/65 p-5 text-center text-xs text-[#8A6A5C]">
+                No occasion requests match this status yet.
+              </div>
+            ) : (
+            filteredReqs.map((req) => (
               <div
                 key={req.id}
                 className="rounded-2xl border border-[#EBD4C6] bg-[#F6E8DF]/75 p-4"
@@ -289,7 +294,8 @@ export function SpecialOccasionFlow({
                   </p>
                 )}
               </div>
-            ))}
+            ))
+            )}
           </div>
         </div>
       </section>
@@ -589,7 +595,12 @@ export function SpecialOccasionFlow({
               ))}
             </div>
             <div className="space-y-2.5">
-              {filteredInstitutions.map((inst) => (
+              {filteredInstitutions.length === 0 ? (
+                <p className="rounded-2xl border border-[#EBD4C6] bg-[#F6E8DF]/60 p-4 text-center text-xs text-[#8A6A5C]">
+                  No verified institutions match your search.
+                </p>
+              ) : (
+              filteredInstitutions.map((inst) => (
                 <label
                   key={inst.id}
                   className={`flex cursor-pointer items-start gap-3 rounded-2xl border p-4 ${
@@ -614,11 +625,15 @@ export function SpecialOccasionFlow({
                       {inst.name}
                     </p>
                     <p className="text-xs text-[#8A6A5C]">
-                      {inst.residentLabel} · Verified · {inst.distanceKm} km away
+                      {inst.residentLabel} · Verified ·{' '}
+                      {typeof inst.distanceKm === 'number'
+                        ? `${inst.distanceKm} km away`
+                        : `${inst.area}, ${inst.city}`}
                     </p>
                   </div>
                 </label>
-              ))}
+              ))
+              )}
             </div>
           </div>
         )}

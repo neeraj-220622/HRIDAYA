@@ -143,7 +143,12 @@ export function DonorHomeSection({
           </div>
 
           <div className="space-y-3">
-            {urgentNeeds.slice(0, 3).map((need) => (
+            {urgentNeeds.length === 0 ? (
+              <div className="rounded-2xl border border-[#EBD4C6] bg-[#F6E8DF]/65 p-5 text-center text-xs text-[#8A6A5C]">
+                No open institutional needs available right now. Check back soon.
+              </div>
+            ) : (
+            urgentNeeds.slice(0, 3).map((need) => (
               <button
                 key={need.id}
                 type="button"
@@ -166,7 +171,10 @@ export function DonorHomeSection({
                   </p>
                   <p className="inline-flex items-center gap-1 text-xs text-[#8A6A5C]">
                     <MapPin className="h-3 w-3 text-[#B85F38]" aria-hidden="true" />
-                    {need.area}, {need.city} · {need.distanceKm} km away
+                    {need.area}, {need.city}
+                    {typeof need.distanceKm === 'number'
+                      ? ` · ${need.distanceKm} km away`
+                      : ''}
                   </p>
                 </div>
                 <ChevronRight
@@ -174,7 +182,8 @@ export function DonorHomeSection({
                   aria-hidden="true"
                 />
               </button>
-            ))}
+            ))
+            )}
           </div>
         </div>
 
@@ -199,7 +208,12 @@ export function DonorHomeSection({
           </div>
 
           <div className="space-y-3">
-            {occasionRequests.slice(0, 3).map((req) => (
+            {occasionRequests.length === 0 ? (
+              <div className="rounded-2xl border border-[#EBD4C6] bg-[#F6E8DF]/65 p-5 text-center text-xs text-[#8A6A5C]">
+                No special occasion requests yet. Plan a celebration visit below.
+              </div>
+            ) : (
+            occasionRequests.slice(0, 3).map((req) => (
               <button
                 key={req.id}
                 type="button"
@@ -216,7 +230,8 @@ export function DonorHomeSection({
                 </div>
                 <OccasionStatusBadge status={req.status} />
               </button>
-            ))}
+            ))
+            )}
           </div>
 
           <button

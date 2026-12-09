@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
-import { AlertCircle, Info, X } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import { AlertCircle, RefreshCw, X } from 'lucide-react';
 import { Navigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
+import { DonorBackgroundBubbles } from './d-background-bubbles';
 import { CommunitiesSection } from './d-communities-section';
 import { CommunityDetail } from './d-community-detail';
 import {
@@ -12,6 +13,7 @@ import {
   createCommunityApi,
   createDriveApi,
   createOccasionApi,
+  fetchCommunityDetailsApi,
   getDonorApiErrorMessage,
   getDonorOnboardingState,
   joinCommunityApi,
@@ -67,8 +69,8 @@ export function DonorDashboard() {
   const [occasionRequests, setOccasionRequests] = useState<
     SpecialOccasionRequestPreview[]
   >([]);
-  const [isDemoData, setIsDemoData] = useState(false);
   const [isLoadingData, setIsLoadingData] = useState(true);
+  const [hasLoadedWorkspace, setHasLoadedWorkspace] = useState(false);
   const [workspaceError, setWorkspaceError] = useState<string | null>(null);
 
   const [selectedNeedId, setSelectedNeedId] = useState<string | null>(null);
@@ -78,6 +80,14 @@ export function DonorDashboard() {
   const [selectedCommunityId, setSelectedCommunityId] = useState<string | null>(
     null
   );
+  const [selectedCommunityDonations, setSelectedCommunityDonations] = useState<
+    DonorDonationPreview[]
+  >([]);
+  const [isLoadingCommunityDetail, setIsLoadingCommunityDetail] =
+    useState(false);
+  const [communityDetailError, setCommunityDetailError] = useState<
+    string | null
+  >(null);
   const [selectedDriveId, setSelectedDriveId] = useState<string | null>(null);
   const [selectedDonationId, setSelectedDonationId] = useState<string | null>(
     null
@@ -92,43 +102,72 @@ export function DonorDashboard() {
     logout();
   };
 
-  useEffect(() => {
-    let active = true;
-
-    async function load() {
-      setIsLoadingData(true);
-      setWorkspaceError(null);
-      try {
-        const snapshot = await loadDonorWorkspaceSnapshot(user?.id);
-        if (!active) return;
-
-        setOnboardingState(snapshot.onboarding);
-        setNeeds(snapshot.needs);
-        setInstitutions(snapshot.institutions);
-        setCommunities(snapshot.communities);
-        setDrives(snapshot.drives);
-        setDonations(snapshot.donations);
-        setOccasionRequests(snapshot.occasionRequests);
-        setIsDemoData(snapshot.isDemoData);
-      } catch (error: unknown) {
-        if (!active) return;
-        setWorkspaceError(
-          getDonorApiErrorMessage(error, 'Unable to load donor workspace.')
-        );
-      } finally {
-        if (active) {
-          setIsLoadingData(false);
-        }
-      }
+  const loadWorkspace = useCallback(async () => {
+    setIsLoadingData(true);
+    setWorkspaceError(null);
+    try {
+      const snapshot = await loadDonorWorkspaceSnapshot(user?.id);
+      setOnboardingState(snapshot.onboarding);
+      setNeeds(snapshot.needs);
+      setInstitutions(snapshot.institutions);
+      setCommunities(snapshot.communities);
+      setDrives(snapshot.drives);
+      setDonations(snapshot.donations);
+      setOccasionRequests(snapshot.occasionRequests);
+      setHasLoadedWorkspace(true);
+    } catch (error: unknown) {
+      setWorkspaceError(
+        getDonorApiErrorMessage(
+          error,
+          'Unable to connect to HRIDAYA server to load donor workspace.'
+        )
+      );
+    } finally {
+      setIsLoadingData(false);
     }
-
-    void load();
-    return () => {
-      active = false;
-    };
   }, [user?.id]);
 
-  if (!isLoadingData && user && !onboardingState.resolved && !workspaceError) {
+  useEffect(() => {
+    void loadWorkspace();
+  }, [loadWorkspace]);
+
+  const loadCommunityDetail = useCallback(async (communityId: string) => {
+    setIsLoadingCommunityDetail(true);
+    setCommunityDetailError(null);
+    try {
+      const result = await fetchCommunityDetailsApi(communityId);
+      setCommunities((prev) =>
+        prev.map((c) => (c.id === result.community.id ? result.community : c))
+      );
+      setSelectedCommunityDonations(result.donations);
+    } catch (error: unknown) {
+      setCommunityDetailError(
+        getDonorApiErrorMessage(
+          error,
+          'Unable to load community details and contributions.'
+        )
+      );
+    } finally {
+      setIsLoadingCommunityDetail(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!selectedCommunityId) {
+      setSelectedCommunityDonations([]);
+      setCommunityDetailError(null);
+      return;
+    }
+    void loadCommunityDetail(selectedCommunityId);
+  }, [selectedCommunityId, loadCommunityDetail]);
+
+  if (
+    !isLoadingData &&
+    hasLoadedWorkspace &&
+    user &&
+    !onboardingState.resolved &&
+    !workspaceError
+  ) {
     return <Navigate to="/donor/onboarding" replace />;
   }
 
@@ -158,7 +197,9 @@ export function DonorDashboard() {
     setIsNewDonationModalOpen(true);
   };
 
-  const handleSubmitDonation = async (draft: SubmitDonationDraft) => {
+  const handleSubmitDonation = async (
+    draft: SubmitDonationDraft
+  ): Promise<boolean> => {
     setWorkspaceError(null);
     try {
       const { donation, need } = await submitDonationApi(draft);
@@ -174,14 +215,18 @@ export function DonorDashboard() {
       setPreselectedCommunityId(undefined);
       setSelectedDonationId(donation.id);
       setActiveTab('giving');
+      return true;
     } catch (error: unknown) {
       setWorkspaceError(
         getDonorApiErrorMessage(error, 'Unable to submit donation.')
       );
+      return false;
     }
   };
 
-  const handleScheduleDelivery = async (draft: DeliveryScheduleDraft) => {
+  const handleScheduleDelivery = async (
+    draft: DeliveryScheduleDraft
+  ): Promise<boolean> => {
     setWorkspaceError(null);
     try {
       const updated = await scheduleDeliveryApi(draft.donationId, {
@@ -192,37 +237,45 @@ export function DonorDashboard() {
       setDonations((prev) =>
         prev.map((d) => (d.id === updated.id ? updated : d))
       );
+      return true;
     } catch (error: unknown) {
       setWorkspaceError(
         getDonorApiErrorMessage(error, 'Unable to schedule delivery.')
       );
+      return false;
     }
   };
 
-  const handleConfirmReceipt = async (donationId: string) => {
+  const handleConfirmReceipt = async (donationId: string): Promise<boolean> => {
     setWorkspaceError(null);
     try {
       const updated = await confirmReceiptApi(donationId);
       setDonations((prev) =>
         prev.map((d) => (d.id === updated.id ? updated : d))
       );
+      return true;
     } catch (error: unknown) {
       setWorkspaceError(
         getDonorApiErrorMessage(error, 'Unable to confirm receipt.')
       );
+      return false;
     }
   };
 
-  const handleCreateCommunity = async (draft: CreateCommunityDraft) => {
+  const handleCreateCommunity = async (
+    draft: CreateCommunityDraft
+  ): Promise<boolean> => {
     setWorkspaceError(null);
     try {
       const created = await createCommunityApi(draft);
       setCommunities((prev) => [created, ...prev]);
       setSelectedCommunityId(created.id);
+      return true;
     } catch (error: unknown) {
       setWorkspaceError(
         getDonorApiErrorMessage(error, 'Unable to create community.')
       );
+      return false;
     }
   };
 
@@ -352,7 +405,9 @@ export function DonorDashboard() {
   };
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#F6E8DF] pb-16 text-[#2B1A12] md:pb-0">
+    <div className="relative flex min-h-screen flex-col overflow-x-hidden bg-[#F6E8DF] pb-16 text-[#2B1A12] md:pb-0">
+      <DonorBackgroundBubbles />
+
       <DonorNavigation
         activeTab={activeTab}
         onTabChange={handleTabChange}
@@ -360,7 +415,7 @@ export function DonorDashboard() {
         user={user}
       />
 
-      <main className="mx-auto w-full max-w-6xl flex-1 space-y-6 px-4 py-6 sm:px-6 sm:py-8 lg:px-8">
+      <main className="relative z-10 mx-auto w-full max-w-6xl flex-1 space-y-6 px-4 py-6 sm:px-6 sm:py-8 lg:px-8">
         {workspaceError && (
           <div
             role="alert"
@@ -384,25 +439,33 @@ export function DonorDashboard() {
           </div>
         )}
 
-        {isDemoData && (
-          <div
-            role="note"
-            className="flex items-start gap-2.5 rounded-2xl border border-[#B85F38]/35 bg-[#FCF4EE] px-4 py-3 text-xs leading-relaxed text-[#3A2016]"
-          >
-            <Info
-              className="mt-0.5 h-4 w-4 shrink-0 text-[#B85F38]"
-              aria-hidden="true"
-            />
-            <span>Preview mode active.</span>
-          </div>
-        )}
-
         {isLoadingData ? (
           <div
             role="status"
             className="rounded-[24px] border border-[#EBD4C6] bg-[#FCF4EE] p-10 text-center text-sm font-medium text-[#8A6A5C]"
           >
             Loading donor workspace from MongoDB...
+          </div>
+        ) : !hasLoadedWorkspace && workspaceError ? (
+          <div
+            role="alert"
+            className="mx-auto max-w-lg space-y-4 rounded-[24px] border border-[#A8382A]/30 bg-[#FCF4EE] p-8 text-center shadow-[0_4px_18px_rgba(80,40,20,0.08)]"
+          >
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-[44%_56%_50%_50%] bg-[#A8382A]/12 text-[#A8382A]">
+              <AlertCircle className="h-6 w-6" aria-hidden="true" />
+            </div>
+            <h2 className="font-display text-2xl text-[#2B1A12]">
+              Unable to connect to HRIDAYA
+            </h2>
+            <p className="text-sm text-[#8A6A5C]">{workspaceError}</p>
+            <button
+              type="button"
+              onClick={() => void loadWorkspace()}
+              className="inline-flex cursor-pointer items-center justify-center gap-2 rounded-full bg-[#3A2016] px-6 py-2.5 text-xs font-semibold text-[#FCF4EE] transition-colors hover:bg-[#B85F38]"
+            >
+              <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+              Retry Connection
+            </button>
           </div>
         ) : occasionMode !== 'none' ? (
           <div className="auth-copy-transition">
@@ -436,13 +499,12 @@ export function DonorDashboard() {
             {activeTab === 'explore' && (
               <NeedsBrowser
                 needs={needs}
-                isDemoData={isDemoData}
                 donorName={donorDisplayName}
                 activeCommunities={activeCommunities}
                 selectedNeed={selectedNeed}
                 initialCommunityId={preselectedCommunityId}
                 onSelectNeed={(need) => setSelectedNeedId(need ? need.id : null)}
-                onSubmitDonation={(draft) => void handleSubmitDonation(draft)}
+                onSubmitDonation={handleSubmitDonation}
               />
             )}
 
@@ -466,11 +528,12 @@ export function DonorDashboard() {
               ) : selectedCommunity ? (
                 <CommunityDetail
                   community={selectedCommunity}
-                  communityDonations={donations.filter(
-                    (d) =>
-                      d.contributionType === 'COMMUNITY' &&
-                      d.communityId === selectedCommunity.id
-                  )}
+                  communityDonations={selectedCommunityDonations}
+                  isLoadingDonations={isLoadingCommunityDetail}
+                  donationsError={communityDetailError}
+                  onRetryDonations={() =>
+                    void loadCommunityDetail(selectedCommunity.id)
+                  }
                   onBack={() => setSelectedCommunityId(null)}
                   onJoinRequest={(id) => void handleJoinCommunity(id)}
                   onUpdateMemberStatus={(cid, mid, status) =>
@@ -488,9 +551,7 @@ export function DonorDashboard() {
                   communities={communities}
                   drives={drives}
                   institutions={institutions}
-                  onCreateCommunity={(draft) =>
-                    void handleCreateCommunity(draft)
-                  }
+                  onCreateCommunity={handleCreateCommunity}
                   onJoinCommunity={(id) => void handleJoinCommunity(id)}
                   onCreateDrive={(draft) => void handleCreateDrive(draft)}
                   onSelectCommunity={(comm) => setSelectedCommunityId(comm.id)}
@@ -503,8 +564,8 @@ export function DonorDashboard() {
                 donations={donations}
                 selectedDonationId={selectedDonationId}
                 onSelectDonation={setSelectedDonationId}
-                onScheduleDelivery={(draft) => void handleScheduleDelivery(draft)}
-                onMarkReceivedPreview={(id) => void handleConfirmReceipt(id)}
+                onScheduleDelivery={handleScheduleDelivery}
+                onConfirmReceipt={handleConfirmReceipt}
               />
             )}
 
@@ -531,10 +592,10 @@ export function DonorDashboard() {
         donorName={donorDisplayName}
         activeCommunities={activeCommunities}
         onClose={() => setIsNewDonationModalOpen(false)}
-        onSubmitDonation={(draft) => void handleSubmitDonation(draft)}
+        onSubmitDonation={handleSubmitDonation}
       />
 
-      <footer className="border-t border-[#EBD4C6] bg-[#FCF4EE] py-5 text-center text-xs text-[#8A6A5C]">
+      <footer className="relative z-10 border-t border-[#EBD4C6] bg-[#FCF4EE]/90 py-5 text-center text-xs text-[#8A6A5C]">
         <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
           <p>
             &copy; {new Date().getFullYear()} HRIDAYA — A Little From You. All

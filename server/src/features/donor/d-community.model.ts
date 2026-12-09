@@ -17,6 +17,7 @@ export interface ICommunityMember {
   name: string;
   role: CommunityRole;
   status: MembershipStatus;
+  joinedAt: Date;
   joinedAtLabel: string;
 }
 
@@ -65,6 +66,10 @@ const communityMemberSchema = new Schema<ICommunityMember>(
       required: true,
       enum: MEMBERSHIP_STATUSES,
       default: 'PENDING',
+    },
+    joinedAt: {
+      type: Date,
+      default: Date.now,
     },
     joinedAtLabel: {
       type: String,
@@ -146,6 +151,11 @@ const donorCommunitySchema = new Schema<IDonorCommunity>(
     timestamps: true,
   }
 );
+
+donorCommunitySchema.index({ isActive: 1, createdAt: -1 });
+donorCommunitySchema.index({ creatorId: 1 });
+donorCommunitySchema.index({ 'members.userId': 1 });
+donorCommunitySchema.index({ city: 1, area: 1 });
 
 export const DonorCommunity = model<IDonorCommunity>(
   'DonorCommunity',

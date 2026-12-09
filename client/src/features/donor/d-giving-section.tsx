@@ -34,8 +34,8 @@ export interface GivingSectionProps {
   donations: DonorDonationPreview[];
   selectedDonationId: string | null;
   onSelectDonation: (donationId: string | null) => void;
-  onScheduleDelivery: (draft: DeliveryScheduleDraft) => void;
-  onMarkReceivedPreview: (donationId: string) => void;
+  onScheduleDelivery: (draft: DeliveryScheduleDraft) => Promise<boolean>;
+  onConfirmReceipt: (donationId: string) => Promise<boolean>;
 }
 
 const TIME_SLOTS = [
@@ -50,7 +50,7 @@ export function GivingSection({
   selectedDonationId,
   onSelectDonation,
   onScheduleDelivery,
-  onMarkReceivedPreview,
+  onConfirmReceipt,
 }: GivingSectionProps) {
   const [viewMode, setViewMode] = useState<GivingViewMode>(
     selectedDonationId ? 'details' : 'history'
@@ -66,8 +66,11 @@ export function GivingSection({
 
   const [deliveryMethod, setDeliveryMethod] =
     useState<DeliveryMethod>('DELIVER_BY_DONOR');
-  const [deliveryDate, setDeliveryDate] = useState('2026-12-12');
+  const [deliveryDate, setDeliveryDate] = useState(
+    () => new Date().toISOString().split('T')[0]
+  );
   const [deliverySlot, setDeliverySlot] = useState(TIME_SLOTS[1]);
+  const [isUpdating, setIsUpdating] = useState(false);
 
   const counts = useMemo(() => {
     const completed = donations.filter((d) => d.status === 'RECEIVED').length;
@@ -110,17 +113,37 @@ export function GivingSection({
     setViewMode(donation.status === 'RECEIVED' ? 'receipt' : 'details');
   };
 
-  const handleConfirmSchedule = (event: FormEvent<HTMLFormElement>) => {
+  const handleConfirmSchedule = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!activeDonation) return;
 
-    onScheduleDelivery({
-      donationId: activeDonation.id,
-      method: deliveryMethod,
-      scheduledDate: deliveryDate,
-      scheduledTimeSlot: deliverySlot,
-    });
-    setViewMode('details');
+    setIsUpdating(true);
+    try {
+      const ok = await onScheduleDelivery({
+        donationId: activeDonation.id,
+        method: deliveryMethod,
+        scheduledDate: deliveryDate,
+        scheduledTimeSlot: deliverySlot,
+      });
+      if (ok) {
+        setViewMode('details');
+      }
+    } finally {
+      setIsUpdating(false);
+    }
+  };
+
+  const handleConfirmReceiptClick = async () => {
+    if (!activeDonation) return;
+    setIsUpdating(true);
+    try {
+      const ok = await onConfirmReceipt(activeDonation.id);
+      if (ok) {
+        setViewMode('receipt');
+      }
+    } finally {
+      setIsUpdating(false);
+    }
   };
 
   // D13. Receipt Confirmation
@@ -227,7 +250,7 @@ export function GivingSection({
         </button>
 
         <form
-          onSubmit={handleConfirmSchedule}
+          onSubmit={(e) => void handleConfirmSchedule(e)}
           className="mx-auto max-w-2xl space-y-5 rounded-[26px] border border-[#EBD4C6] bg-[#FCF4EE] p-6 shadow-[0_4px_18px_rgba(80,40,20,0.08)] sm:p-8"
         >
           <div className="flex items-start justify-between gap-3">
@@ -334,8 +357,14 @@ export function GivingSection({
             </span>
           </div>
 
-          <Button type="submit" variant="primary" icon={ArrowRight} className="w-full">
-            Confirm Schedule
+          <Button
+            type="submit"
+            variant="primary"
+            icon={ArrowRight}
+            disabled={isUpdating}
+            className="w-full"
+          >
+            {isUpdating ? 'Saving Schedule...' : 'Confirm Schedule'}
           </Button>
         </form>
       </section>
@@ -456,13 +485,13 @@ export function GivingSection({
               {activeDonation.status !== 'RECEIVED' ? (
                 <Button
                   variant="secondary"
-                  onClick={() => {
-                    onMarkReceivedPreview(activeDonation.id);
-                    setViewMode('receipt');
-                  }}
+                  disabled={isUpdating}
+                  onClick={() => void handleConfirmReceiptClick()}
                   className="flex-1"
                 >
-                  Preview Receipt Confirmation
+                  {isUpdating
+                    ? 'Confirming Receipt...'
+                    : 'Confirm Delivery Receipt'}
                 </Button>
               ) : (
                 <Button
@@ -570,7 +599,9 @@ export function GivingSection({
 
       {filteredDonations.length === 0 ? (
         <div className="rounded-[24px] border border-[#EBD4C6] bg-[#FCF4EE] p-10 text-center text-sm text-[#8A6A5C]">
-          No contributions match your current filters.
+          {donations.length === 0
+            ? 'You have not submitted any donations yet. Browse open needs to make your first contribution.'
+            : 'No contributions match your current filters.'}
         </div>
       ) : (
         <div className="space-y-3.5">

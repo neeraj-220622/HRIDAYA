@@ -17,8 +17,6 @@ import type {
   VerifiedInstitutionPreview,
 } from './d-donor.types';
 
-export const IS_DONOR_BACKEND_INTEGRATED = true;
-
 export interface DonorWorkspaceSnapshot {
   onboarding: DonorOnboardingState;
   needs: DonorNeedPreview[];
@@ -27,7 +25,6 @@ export interface DonorWorkspaceSnapshot {
   drives: CommunityDrivePreview[];
   donations: DonorDonationPreview[];
   occasionRequests: SpecialOccasionRequestPreview[];
-  isDemoData: boolean;
 }
 
 const donorOnboardingCache = new Map<string, DonorOnboardingState>();
@@ -132,13 +129,27 @@ export async function loadDonorWorkspaceSnapshot(
   return snapshot;
 }
 
+export async function fetchNeedsApi(): Promise<DonorNeedPreview[]> {
+  const response = await api.get<{ data: { needs: DonorNeedPreview[] } }>(
+    '/needs'
+  );
+  return response.data.data.needs;
+}
+
+export async function fetchMyDonationsApi(): Promise<DonorDonationPreview[]> {
+  const response = await api.get<{ data: { donations: DonorDonationPreview[] } }>(
+    '/donations/my'
+  );
+  return response.data.data.donations;
+}
+
 export async function submitDonationApi(draft: SubmitDonationDraft): Promise<{
   donation: DonorDonationPreview;
   need: DonorNeedPreview;
 }> {
   const response = await api.post<{
     data: { donation: DonorDonationPreview; need: DonorNeedPreview };
-  }>('/donor/donations', draft);
+  }>('/donations', draft);
   return response.data.data;
 }
 
@@ -152,7 +163,7 @@ export async function scheduleDeliveryApi(
 ): Promise<DonorDonationPreview> {
   const response = await api.patch<{
     data: { donation: DonorDonationPreview };
-  }>(`/donor/donations/${donationId}/delivery`, payload);
+  }>(`/donations/${donationId}/delivery`, payload);
   return response.data.data.donation;
 }
 
@@ -161,8 +172,30 @@ export async function confirmReceiptApi(
 ): Promise<DonorDonationPreview> {
   const response = await api.patch<{
     data: { donation: DonorDonationPreview };
-  }>(`/donor/donations/${donationId}/receipt`);
+  }>(`/donations/${donationId}/receipt`);
   return response.data.data.donation;
+}
+
+export async function fetchCommunityDetailsApi(communityId: string): Promise<{
+  community: DonorCommunityPreview;
+  donations: DonorDonationPreview[];
+}> {
+  const response = await api.get<{
+    data: {
+      community: DonorCommunityPreview;
+      donations: DonorDonationPreview[];
+    };
+  }>(`/communities/${communityId}`);
+  return response.data.data;
+}
+
+export async function fetchCommunityDonationsApi(
+  communityId: string
+): Promise<DonorDonationPreview[]> {
+  const response = await api.get<{ data: { donations: DonorDonationPreview[] } }>(
+    `/communities/${communityId}/donations`
+  );
+  return response.data.data.donations;
 }
 
 export async function createCommunityApi(
@@ -170,7 +203,7 @@ export async function createCommunityApi(
 ): Promise<DonorCommunityPreview> {
   const response = await api.post<{
     data: { community: DonorCommunityPreview };
-  }>('/donor/communities', draft);
+  }>('/communities', draft);
   return response.data.data.community;
 }
 
@@ -179,7 +212,7 @@ export async function joinCommunityApi(
 ): Promise<DonorCommunityPreview> {
   const response = await api.post<{
     data: { community: DonorCommunityPreview };
-  }>(`/donor/communities/${communityId}/join`);
+  }>(`/communities/${communityId}/join`);
   return response.data.data.community;
 }
 
@@ -190,7 +223,7 @@ export async function updateCommunityMemberApi(
 ): Promise<DonorCommunityPreview> {
   const response = await api.patch<{
     data: { community: DonorCommunityPreview };
-  }>(`/donor/communities/${communityId}/members/${memberId}`, { status });
+  }>(`/communities/${communityId}/members/${memberId}`, { status });
   return response.data.data.community;
 }
 

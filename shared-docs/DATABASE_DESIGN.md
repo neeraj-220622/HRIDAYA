@@ -1,7 +1,7 @@
 # HRIDAYA — Database Design
 
-> **Document Status:** Day 1 Baseline (Conceptual Domain Design)  
-> **Disclaimer:** **These are proposed domain entities, not final Mongoose schemas.** Exact field names, data types, indexes, and validation schemas will be finalized before backend model implementation.
+> **Document Status:** Updated — Donor, Need, Community & Donation Schemas Implemented  
+> **Database:** `hridaya_db` (MongoDB Atlas via Mongoose)
 
 ---
 
@@ -76,8 +76,15 @@ erDiagram
 
 ---
 
-## 4. Day 1 Implementation Boundary
+## 4. Implemented Donor Domain Mongoose Collections (`server/src/features/donor/`)
 
-- On Day 1, **no domain Mongoose schemas** are implemented in `server/`.
-- Only the MongoDB Atlas connection and `GET /api/health` database connectivity check are in scope for Day 1.
-- Final Mongoose schema definitions in `server/` must align with this document and receive team review before implementation.
+- **`DonorNeed`** (`donorneeds` collection, `d-need.model.ts`):
+  - Fields: `institutionId` (ref `Institution`, indexed), `institutionName`, `institutionType` (`ORPHANAGE | OLD_AGE_HOME`), `city`, `area`, `distanceKm`, `title`, `category`, `description`, `urgency` (`LOW | MEDIUM | HIGH | CRITICAL`), `unit`, `requiredQuantity`, `remainingQuantity` (initialized from `requiredQuantity` if omitted; validated `<= requiredQuantity`), `status` (`OPEN | FULFILLED`), `occasionTag`, `occasionType`, `isActive`, `timestamps`.
+  - Indexes: `{ institutionId: 1 }`, `{ status: 1, isActive: 1, urgency: 1, createdAt: -1 }`, `{ institutionId: 1, status: 1 }`, `{ category: 1 }`.
+- **`DonorCommunity`** (`donorcommunities` collection, `d-community.model.ts`):
+  - Fields: `name`, `area`, `city`, `description`, `creatorId` (ref `User`), `creatorName`, `members` (`userId` ref `User`, `name`, `role`: `CREATOR | ADMIN | MEMBER`, `status`: `PENDING | ACTIVE | REJECTED | REMOVED`, `joinedAt`, `joinedAtLabel`), `activities`, `isActive`, `timestamps`.
+  - Indexes: `{ isActive: 1, createdAt: -1 }`, `{ creatorId: 1 }`, `{ 'members.userId': 1 }`, `{ city: 1, area: 1 }`.
+- **`DonorDonation`** (`donordonations` collection, `d-donation.model.ts`):
+  - Fields: `donorId` (ref `User`, always derived from JWT), `actualDonorName`, `needId` (ref `DonorNeed`), `needTitle`, `category`, `institutionId` (ref `Institution`), `institutionName`, `institutionAddress`, `quantity`, `unit`, `contributionType` (`INDIVIDUAL | COMMUNITY`), `communityId` (optional ref `DonorCommunity`), `communityName`, `status` (`SUBMITTED | ACCEPTED | IN_TRANSIT | RECEIVED | CANCELLED`), `method`, `scheduledDateLabel`, `scheduledTimeSlot`, `submittedAtLabel`, `receivedAtLabel`, `receiptRemarks`, `note`, `timestamps`.
+  - Indexes: `{ donorId: 1, createdAt: -1 }`, `{ communityId: 1, contributionType: 1, createdAt: -1 }`, `{ needId: 1, createdAt: -1 }`, `{ institutionId: 1 }`.
+- **`DonorProfile`** (`donorprofiles`), **`CommunityDrive`** (`communitydrives`), **`SpecialOccasionRequest`** (`specialoccasionrequests`): supporting donor onboarding, community drives, and occasion visit requests.

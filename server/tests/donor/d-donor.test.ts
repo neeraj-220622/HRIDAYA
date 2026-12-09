@@ -3,12 +3,14 @@ import http from 'node:http';
 import test, { after, afterEach, before, describe, mock } from 'node:test';
 import dotenv from 'dotenv';
 import jwt from 'jsonwebtoken';
-import { Types } from 'mongoose';
+import mongoose, { Types } from 'mongoose';
+import { connectDatabase } from '../../src/config/database';
 import { Institution } from '../../src/models/institution.model';
 import { User, UserRole } from '../../src/models/user.model';
 import { DonorCommunity } from '../../src/features/donor/d-community.model';
 import { DonorDonation } from '../../src/features/donor/d-donation.model';
 import { DonorProfile } from '../../src/features/donor/d-donor-profile.model';
+import { CommunityDrive } from '../../src/features/donor/d-drive.model';
 import { DonorNeed } from '../../src/features/donor/d-need.model';
 import { SpecialOccasionRequest } from '../../src/features/donor/d-occasion.model';
 
@@ -185,6 +187,9 @@ describe('Donor Donations, Over-Fulfilment & Community Safety', () => {
 
     mock.method(Institution, 'findById', () => ({
       session: async () => ({
+        _id: instId,
+        isActive: true,
+        verificationStatus: 'APPROVED',
         address: { street: '12th Main', city: 'Bengaluru' },
       }),
     }));
@@ -392,5 +397,480 @@ describe('Donor Donations, Over-Fulfilment & Community Safety', () => {
       body.data?.occasionRequest.institutionName,
       'Sunrise Children Home'
     );
+  });
+});
+
+describe('MongoDB Connection Error Handling & Public/REST Donor APIs', () => {
+  test('connectDatabase handles connection failure cleanly without leaking credentials', async () => {
+    const loggedErrors: string[] = [];
+    mock.method(console, 'error', (...args: unknown[]) => {
+      loggedErrors.push(args.map(String).join(' '));
+    });
+    mock.method(mongoose, 'connect', async () => {
+      throw new Error(
+        'MongoNetworkError: failed connecting to mongodb+srv://secretuser:secretpass@cluster0.mongodb.net/hridaya_db'
+      );
+    });
+
+    await assert.rejects(() => connectDatabase(), /Database connection failed/);
+    const combinedLogs = loggedErrors.join('\n');
+    assert.equal(combinedLogs.includes('secretpass'), false);
+    assert.equal(combinedLogs.includes('secretuser'), false);
+    assert.equal(combinedLogs.includes('[REDACTED_URI]'), true);
+  });
+
+  test('GET /api/needs retrieves only OPEN needs from APPROVED institutions and rejects invalid/missing IDs', async () => {
+    const approvedInstId = new Types.ObjectId();
+    const needId = new Types.ObjectId();
+
+    mock.method(Institution, 'find', async () => [{ _id: approvedInstId }]);
+    mock.method(DonorNeed, 'find', () => ({
+      sort: async () => [
+        {
+          _id: needId,
+          institutionId: approvedInstId,
+          institutionName: 'Sunrise Children Home',
+          institutionType: 'ORPHANAGE',
+          city: 'Bengaluru',
+          area: 'Indiranagar',
+          distanceKm: 2.4,
+          title: 'School Notebooks',
+          category: 'Education & Stationery',
+          description: 'Notebooks for children',
+          urgency: 'HIGH',
+          unit: 'items',
+          requiredQuantity: 50,
+          remainingQuantity: 30,
+          status: 'OPEN',
+          isActive: true,
+        },
+      ],
+    }));
+
+    const listRes = await requestJson<{ needs: Array<{ id: string; remainingQuantity: number }> }>(
+      '/api/needs'
+    );
+    assert.equal(listRes.status, 200);
+    assert.equal(listRes.body.data?.needs.length, 1);
+    assert.equal(listRes.body.data?.needs[0].id, needId.toString());
+
+    const invalidRes = await requestJson('/api/needs/not-a-valid-object-id');
+    assert.equal(invalidRes.status, 400);
+
+    mock.method(DonorNeed, 'findById', async () => null);
+    const missingRes = await requestJson(`/api/needs/${new Types.ObjectId().toString()}`);
+    assert.equal(missingRes.status, 404);
+
+    // Unapproved institution need must not be exposed
+    const pendingInstId = new Types.ObjectId();
+    mock.method(DonorNeed, 'findById', async () => ({
+      _id: needId,
+      institutionId: pendingInstId,
+      isActive: true,
+    }));
+    mock.method(Institution, 'findById', async () => ({
+      _id: pendingInstId,
+      verificationStatus: 'PENDING',
+      isActive: true,
+    }));
+    const unapprovedRes = await requestJson(`/api/needs/${needId.toString()}`);
+    assert.equal(unapprovedRes.status, 404);
+  });
+
+  test('POST /api/donations validates invalid quantities and derives donorId strictly from JWT', async () => {
+    const donorId = new Types.ObjectId();
+    const spoofedDonorId = new Types.ObjectId();
+    const needId = new Types.ObjectId();
+    const instId = new Types.ObjectId();
+    mockAuthenticatedUser(donorId, 'DONOR', 'JWT Donor');
+    const token = makeToken(donorId, 'DONOR');
+
+    for (const badQty of [0, -3, 1.5, 'ten']) {
+      const badRes = await requestJson('/api/donations', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          needId: needId.toString(),
+          quantity: badQty,
+          donationType: 'INDIVIDUAL',
+        }),
+      });
+      assert.equal(badRes.status, 400, `Expected 400 for quantity=${String(badQty)}`);
+    }
+
+    mock.method(DonorProfile, 'findOne', async () => null);
+    mock.method(DonorNeed, 'findOneAndUpdate', async () => ({
+      _id: needId,
+      institutionId: instId,
+      institutionName: 'Sunrise Children Home',
+      institutionType: 'ORPHANAGE',
+      city: 'Bengaluru',
+      area: 'Indiranagar',
+      distanceKm: 2.4,
+      title: 'Rice Packs',
+      category: 'Groceries',
+      description: 'Daily staples',
+      urgency: 'HIGH',
+      unit: 'kg',
+      requiredQuantity: 50,
+      remainingQuantity: 40,
+      status: 'OPEN',
+    }));
+    mock.method(Institution, 'findById', () => ({
+      session: async () => ({
+        _id: instId,
+        isActive: true,
+        verificationStatus: 'APPROVED',
+        address: { street: '12th Main', city: 'Bengaluru' },
+      }),
+    }));
+    let storedDonorId = '';
+    mock.method(DonorDonation, 'create', async (docs: Record<string, unknown>[]) => {
+      storedDonorId = String(docs[0].donorId);
+      return [{ _id: new Types.ObjectId(), ...docs[0] }];
+    });
+
+    const { status, body } = await requestJson<{
+      donation: { donorId: string; actualDonorName: string; donationType: string };
+    }>('/api/donations', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+      body: JSON.stringify({
+        donorId: spoofedDonorId.toString(),
+        needId: needId.toString(),
+        quantity: 10,
+        donationType: 'INDIVIDUAL',
+      }),
+    });
+
+    assert.equal(status, 201);
+    assert.equal(storedDonorId, donorId.toString());
+    assert.notEqual(storedDonorId, spoofedDonorId.toString());
+    assert.equal(body.data?.donation.donorId, donorId.toString());
+    assert.equal(body.data?.donation.actualDonorName, 'JWT Donor');
+  });
+
+  test('POST /api/donations handles concurrent contributions safely without over-fulfilment', async () => {
+    const donor1 = new Types.ObjectId();
+    const donor2 = new Types.ObjectId();
+    const needId = new Types.ObjectId();
+    const instId = new Types.ObjectId();
+    const token1 = makeToken(donor1, 'DONOR');
+    const token2 = makeToken(donor2, 'DONOR');
+
+    mock.method(User, 'findById', (id: string) => {
+      const record = {
+        _id: new Types.ObjectId(id),
+        id: id.toString(),
+        name: id === donor1.toString() ? 'Donor One' : 'Donor Two',
+        role: 'DONOR' as UserRole,
+        isActive: true,
+      };
+      return Object.assign(Promise.resolve(record), {
+        select: async () => record,
+      });
+    });
+    mock.method(DonorProfile, 'findOne', async () => null);
+
+    let simulatedRemaining = 10;
+    mock.method(
+      DonorNeed,
+      'findOneAndUpdate',
+      async (filter: { remainingQuantity?: { $gte?: number } }) => {
+        const requested = filter.remainingQuantity?.$gte ?? 0;
+        if (simulatedRemaining < requested) {
+          return null;
+        }
+        simulatedRemaining -= requested;
+        return {
+          _id: needId,
+          institutionId: instId,
+          institutionName: 'Sunrise Children Home',
+          institutionType: 'ORPHANAGE',
+          city: 'Bengaluru',
+          area: 'Indiranagar',
+          distanceKm: 2.4,
+          title: 'School Bags',
+          category: 'Education',
+          description: 'Bags for students',
+          urgency: 'HIGH',
+          unit: 'items',
+          requiredQuantity: 10,
+          remainingQuantity: simulatedRemaining,
+          status: 'OPEN',
+        };
+      }
+    );
+    mock.method(DonorNeed, 'findById', () => ({
+      session: async () => ({
+        _id: needId,
+        isActive: true,
+        status: 'OPEN',
+        remainingQuantity: simulatedRemaining,
+        unit: 'items',
+      }),
+    }));
+    mock.method(Institution, 'findById', () => ({
+      session: async () => ({
+        _id: instId,
+        isActive: true,
+        verificationStatus: 'APPROVED',
+        address: { street: '12th Main', city: 'Bengaluru' },
+      }),
+    }));
+    mock.method(DonorDonation, 'create', async (docs: Record<string, unknown>[]) => [
+      { _id: new Types.ObjectId(), ...docs[0] },
+    ]);
+
+    const [res1, res2] = await Promise.all([
+      requestJson('/api/donations', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token1}` },
+        body: JSON.stringify({
+          needId: needId.toString(),
+          quantity: 8,
+          donationType: 'INDIVIDUAL',
+        }),
+      }),
+      requestJson('/api/donations', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token2}` },
+        body: JSON.stringify({
+          needId: needId.toString(),
+          quantity: 8,
+          donationType: 'INDIVIDUAL',
+        }),
+      }),
+    ]);
+
+    const statuses = [res1.status, res2.status].sort((a, b) => a - b);
+    assert.deepEqual(statuses, [201, 409]);
+    assert.equal(simulatedRemaining, 2);
+  });
+
+  test('creates community donation with ACTIVE member and attributes actual individual donor on /api/communities/:id/donations', async () => {
+    const donorId = new Types.ObjectId();
+    const needId = new Types.ObjectId();
+    const instId = new Types.ObjectId();
+    const communityId = new Types.ObjectId();
+    mockAuthenticatedUser(donorId, 'DONOR', 'Meera Nair');
+    const token = makeToken(donorId, 'DONOR');
+
+    mock.method(DonorProfile, 'findOne', async () => null);
+    mock.method(DonorCommunity, 'findById', async () => ({
+      _id: communityId,
+      name: 'Indiranagar Circle',
+      isActive: true,
+      members: [
+        {
+          _id: new Types.ObjectId(),
+          userId: donorId,
+          name: 'Meera Nair',
+          role: 'MEMBER',
+          status: 'ACTIVE',
+          joinedAt: new Date(),
+          joinedAtLabel: 'Today',
+        },
+      ],
+    }));
+    mock.method(DonorNeed, 'findOneAndUpdate', async () => ({
+      _id: needId,
+      institutionId: instId,
+      institutionName: 'Seva Old Age Home',
+      institutionType: 'OLD_AGE_HOME',
+      city: 'Bengaluru',
+      area: 'Jayanagar',
+      distanceKm: 4.8,
+      title: 'Cotton Blankets',
+      category: 'Clothing & Bedding',
+      description: 'Warm blankets',
+      urgency: 'HIGH',
+      unit: 'items',
+      requiredQuantity: 30,
+      remainingQuantity: 25,
+      status: 'OPEN',
+    }));
+    mock.method(Institution, 'findById', () => ({
+      session: async () => ({
+        _id: instId,
+        isActive: true,
+        verificationStatus: 'APPROVED',
+        address: { street: '4th Block', city: 'Bengaluru' },
+      }),
+    }));
+    let createdDoc: Record<string, unknown> | undefined;
+    mock.method(DonorDonation, 'create', async (docs: Record<string, unknown>[]) => {
+      createdDoc = { _id: new Types.ObjectId(), ...docs[0] };
+      return [createdDoc];
+    });
+    mock.method(DonorCommunity, 'updateOne', async () => ({ modifiedCount: 1 }));
+
+    const postRes = await requestJson<{
+      donation: {
+        donorId: string;
+        actualDonorName: string;
+        communityId: string;
+        communityName: string;
+        contributionType: string;
+      };
+    }>('/api/donations', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+      body: JSON.stringify({
+        needId: needId.toString(),
+        quantity: 5,
+        contributionType: 'COMMUNITY',
+        communityId: communityId.toString(),
+      }),
+    });
+
+    assert.equal(postRes.status, 201);
+    assert.equal(postRes.body.data?.donation.donorId, donorId.toString());
+    assert.equal(postRes.body.data?.donation.actualDonorName, 'Meera Nair');
+    assert.equal(postRes.body.data?.donation.communityId, communityId.toString());
+    assert.equal(postRes.body.data?.donation.communityName, 'Indiranagar Circle');
+    assert.equal(postRes.body.data?.donation.contributionType, 'COMMUNITY');
+
+    mock.method(DonorDonation, 'find', () => ({
+      sort: async () => [createdDoc],
+    }));
+    const commDonRes = await requestJson<{
+      donations: Array<{
+        donorId: string;
+        actualDonorName: string;
+        communityId: string;
+      }>;
+    }>(`/api/communities/${communityId.toString()}/donations`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    assert.equal(commDonRes.status, 200);
+    assert.equal(commDonRes.body.data?.donations.length, 1);
+    assert.equal(commDonRes.body.data?.donations[0].donorId, donorId.toString());
+    assert.equal(commDonRes.body.data?.donations[0].actualDonorName, 'Meera Nair');
+  });
+
+  test('POST /api/communities creates community with CREATOR+ACTIVE, GET /api/communities/my lists it, and duplicate join returns 409', async () => {
+    const creatorId = new Types.ObjectId();
+    const communityId = new Types.ObjectId();
+    mockAuthenticatedUser(creatorId, 'DONOR', 'Asha Rao');
+    const token = makeToken(creatorId, 'DONOR');
+
+    mock.method(DonorProfile, 'findOne', async () => null);
+    let savedCommunity: Record<string, unknown> | undefined;
+    mock.method(DonorCommunity, 'create', async (doc: Record<string, unknown>) => {
+      savedCommunity = {
+        _id: communityId,
+        ...doc,
+        members: (doc.members as Array<Record<string, unknown>>).map((m) => ({
+          _id: new Types.ObjectId(),
+          ...m,
+        })),
+        activities: (doc.activities as Array<Record<string, unknown>>).map((a) => ({
+          _id: new Types.ObjectId(),
+          ...a,
+        })),
+      };
+      return savedCommunity;
+    });
+
+    const createRes = await requestJson<{
+      community: {
+        id: string;
+        currentUserRole: string;
+        currentUserStatus: string;
+        activeMemberCount: number;
+      };
+    }>('/api/communities', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+      body: JSON.stringify({
+        name: 'Koramangala Helpers',
+        area: 'Koramangala',
+        city: 'Bengaluru',
+        description: 'Neighbourhood group supporting local orphanages.',
+      }),
+    });
+
+    assert.equal(createRes.status, 201);
+    assert.equal(createRes.body.data?.community.currentUserRole, 'CREATOR');
+    assert.equal(createRes.body.data?.community.currentUserStatus, 'ACTIVE');
+    assert.equal(createRes.body.data?.community.activeMemberCount, 1);
+
+    mock.method(DonorCommunity, 'find', () => ({
+      sort: async () => [savedCommunity],
+    }));
+    mock.method(CommunityDrive, 'find', async () => []);
+
+    const myRes = await requestJson<{ communities: Array<{ id: string }> }>(
+      '/api/communities/my',
+      { headers: { Authorization: `Bearer ${token}` } }
+    );
+    assert.equal(myRes.status, 200);
+    assert.equal(myRes.body.data?.communities[0].id, communityId.toString());
+
+    // Duplicate join request when ACTIVE or PENDING returns 409
+    mock.method(DonorCommunity, 'findById', async () => savedCommunity);
+    const dupRes = await requestJson(`/api/communities/${communityId.toString()}/join`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    assert.equal(dupRes.status, 409);
+  });
+
+  test('GET /api/donations/my and GET /api/donations/:id return donor history and enforce ownership', async () => {
+    const donorId = new Types.ObjectId();
+    const otherUserId = new Types.ObjectId();
+    const donationId = new Types.ObjectId();
+    const needId = new Types.ObjectId();
+    const instId = new Types.ObjectId();
+    mockAuthenticatedUser(donorId, 'DONOR', 'Asha Rao');
+    const token = makeToken(donorId, 'DONOR');
+
+    const sampleDonation = {
+      _id: donationId,
+      donorId,
+      actualDonorName: 'Asha Rao',
+      needId,
+      needTitle: 'School Stationery',
+      category: 'Education',
+      institutionId: instId,
+      institutionName: 'Sunrise Children Home',
+      institutionAddress: '12th Main, Bengaluru',
+      quantity: 5,
+      unit: 'items',
+      contributionType: 'INDIVIDUAL',
+      status: 'SUBMITTED',
+      method: 'DELIVER_BY_DONOR',
+      scheduledDateLabel: 'Not scheduled yet',
+      submittedAtLabel: '09 Dec 2026',
+    };
+
+    mock.method(DonorDonation, 'find', () => ({
+      sort: async () => [sampleDonation],
+    }));
+    const myRes = await requestJson<{ donations: Array<{ id: string }> }>(
+      '/api/donations/my',
+      { headers: { Authorization: `Bearer ${token}` } }
+    );
+    assert.equal(myRes.status, 200);
+    assert.equal(myRes.body.data?.donations.length, 1);
+    assert.equal(myRes.body.data?.donations[0].id, donationId.toString());
+
+    mock.method(DonorDonation, 'findById', async () => ({
+      ...sampleDonation,
+      donorId: otherUserId,
+    }));
+    const forbiddenRes = await requestJson(`/api/donations/${donationId.toString()}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    assert.equal(forbiddenRes.status, 403);
+
+    mock.method(DonorDonation, 'findById', async () => sampleDonation);
+    const ownRes = await requestJson<{ donation: { id: string; donorId: string } }>(
+      `/api/donations/${donationId.toString()}`,
+      { headers: { Authorization: `Bearer ${token}` } }
+    );
+    assert.equal(ownRes.status, 200);
+    assert.equal(ownRes.body.data?.donation.donorId, donorId.toString());
   });
 });
