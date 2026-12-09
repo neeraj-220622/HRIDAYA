@@ -1,8 +1,18 @@
-export type PublicUserRole =
+export type SignupRole =
   | 'DONOR'
-  | 'COMMUNITY_REPRESENTATIVE'
   | 'RESTAURANT_REPRESENTATIVE'
   | 'INSTITUTION_REPRESENTATIVE';
+
+export type PublicUserRole = SignupRole | 'COMMUNITY_REPRESENTATIVE';
+
+export const SIGNUP_ROLE_OPTIONS: ReadonlyArray<{
+  value: SignupRole;
+  label: string;
+}> = [
+  { value: 'DONOR', label: 'Individual Donor' },
+  { value: 'RESTAURANT_REPRESENTATIVE', label: 'Restaurant' },
+  { value: 'INSTITUTION_REPRESENTATIVE', label: 'Institution' },
+];
 
 export type UserRole =
   | PublicUserRole
@@ -26,13 +36,13 @@ export interface RegisterRequest {
   email: string;
   phone: string;
   password: string;
-  role: PublicUserRole;
+  role: SignupRole;
 }
 
 export interface GoogleAuthRequest {
   credential: string;
   phone?: string;
-  role?: PublicUserRole;
+  role?: SignupRole;
 }
 
 export interface AuthSuccessData {

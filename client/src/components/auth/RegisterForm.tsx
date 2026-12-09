@@ -8,26 +8,16 @@ import {
 } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
-import type { PublicUserRole } from '../../types/auth';
+import {
+  SIGNUP_ROLE_OPTIONS,
+  type SignupRole,
+} from '../../types/auth';
 import { Button } from '../common/Button';
 import { Input } from '../common/Input';
 import { GoogleButton } from './GoogleButton';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const INDIAN_PHONE_PATTERN = /^(?:\+91[\s-]?)?[6-9]\d{9}$/;
-
-const PUBLIC_ROLE_OPTIONS: ReadonlyArray<{
-  value: PublicUserRole;
-  label: string;
-}> = [
-  { value: 'DONOR', label: 'Individual Donor' },
-  { value: 'COMMUNITY_REPRESENTATIVE', label: 'Apartment / Community Group' },
-  { value: 'RESTAURANT_REPRESENTATIVE', label: 'Restaurant / Hotel Partner' },
-  {
-    value: 'INSTITUTION_REPRESENTATIVE',
-    label: 'Care Institution Representative',
-  },
-];
 
 interface FieldErrors {
   name?: string;
@@ -51,7 +41,7 @@ export function RegisterForm({ onGoToLogin }: RegisterFormProps) {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
-  const [role, setRole] = useState<PublicUserRole>('DONOR');
+  const [role, setRole] = useState<SignupRole>('DONOR');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [errors, setErrors] = useState<FieldErrors>({});
@@ -81,7 +71,7 @@ export function RegisterForm({ onGoToLogin }: RegisterFormProps) {
       nextErrors.phone = 'Enter a valid 10-digit Indian mobile number.';
     }
 
-    const allowedRoles = PUBLIC_ROLE_OPTIONS.map((item) => item.value);
+    const allowedRoles = SIGNUP_ROLE_OPTIONS.map((item) => item.value);
     if (!allowedRoles.includes(role)) {
       nextErrors.role = 'Please select a valid account role.';
     }
@@ -255,12 +245,12 @@ export function RegisterForm({ onGoToLogin }: RegisterFormProps) {
               aria-invalid={Boolean(errors.role)}
               aria-describedby={errors.role ? roleErrorId : undefined}
               onChange={(e) => {
-                setRole(e.target.value as PublicUserRole);
+                setRole(e.target.value as SignupRole);
                 clearFieldError('role');
               }}
               className="mt-1.5 h-12 w-full rounded-[14px] border border-[#EBD4C6] bg-[#FCF4EE] px-4 text-sm text-[#2B1A12] transition-colors focus-visible:border-[#B85F38] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B85F38] disabled:cursor-not-allowed disabled:opacity-55"
             >
-              {PUBLIC_ROLE_OPTIONS.map((option) => (
+              {SIGNUP_ROLE_OPTIONS.map((option) => (
                 <option key={option.value} value={option.value}>
                   {option.label}
                 </option>
