@@ -519,40 +519,97 @@ export function VerificationTracker({ application }: VerificationTrackerProps) {
           })}
         </div>
 
-        {/* Primary Five-Stage Indicator Controls */}
-        <div className="mt-2 flex flex-col items-center gap-2 border-t border-[#EBD4C6] pt-4">
-          <div
-            role="tablist"
-            aria-label="Select verification stage"
-            className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2"
-          >
+        {/* Horizontal Five-Checkpoint Verification Timeline */}
+        <div
+          role="tablist"
+          aria-label="Select verification stage checkpoint"
+          className="mt-2 border-t border-[#EBD4C6] pt-4"
+        >
+          <ol className="grid w-full grid-cols-5 items-start">
             {stages.map((stage, idx) => {
               const isSelected = idx === selectedIndex;
-              const isLive = idx === currentStageIndex;
+              const isLiveStage =
+                stage.state === 'current' || stage.state === 'action_required';
+              const isCompleted = stage.state === 'completed';
+              const isRejectedStage =
+                application.verificationStatus === 'REJECTED' && stage.id === 5;
+              const prevCompleted = idx > 0 && stages[idx - 1].state === 'completed';
+              const nextConnected =
+                idx < stages.length - 1 && isCompleted;
+
+              let circleClasses =
+                'h-8 w-8 border-2 border-[#EBD4C6] bg-[#FCF4EE] text-[#8A6A5C]';
+              if (isCompleted) {
+                circleClasses = isSelected
+                  ? 'h-9 w-9 border-2 border-[#3A2016] bg-[#B85F38] text-[#FCF4EE] ring-4 ring-[#F2D9C9]'
+                  : 'h-8 w-8 border-2 border-[#B85F38] bg-[#B85F38] text-[#FCF4EE]';
+              } else if (isLiveStage) {
+                circleClasses = isRejectedStage
+                  ? 'h-10 w-10 border-2 border-[#A8382A] bg-[#A8382A] text-[#FCF4EE] ring-4 ring-[#A8382A]/20'
+                  : 'h-10 w-10 border-2 border-[#B85F38] bg-[#3A2016] text-[#FCF4EE] ring-4 ring-[#E9B68F]/75 shadow-[0_4px_14px_rgba(184,95,56,0.28)]';
+              } else if (isSelected) {
+                circleClasses =
+                  'h-9 w-9 border-2 border-[#B85F38] bg-[#FCF4EE] text-[#3A2016] ring-4 ring-[#F2D9C9]';
+              }
+
               return (
-                <button
-                  key={stage.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={isSelected}
-                  onClick={() => setSelectedIndex(idx)}
-                  className={`inline-flex min-h-[36px] cursor-pointer items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B85F38] ${
-                    isSelected
-                      ? 'bg-[#3A2016] text-[#FCF4EE] shadow-[0_4px_12px_rgba(58,32,22,0.18)]'
-                      : isLive
-                        ? 'border border-[#B85F38] bg-[#F2D9C9]/75 text-[#3A2016] hover:bg-[#F2D9C9]'
-                        : 'border border-[#EBD4C6] bg-[#FCF4EE] text-[#8A6A5C] hover:bg-[#F6E8DF] hover:text-[#3A2016]'
-                  }`}
-                >
-                  <span>{stage.id}.</span>
-                  <span>{stage.shortTitle}</span>
-                </button>
+                <li key={stage.id} className="min-w-0">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={isSelected}
+                    aria-label={`Stage ${stage.id}: ${stage.title} (${stage.statusLabel})`}
+                    onClick={() => setSelectedIndex(idx)}
+                    className="group flex w-full cursor-pointer flex-col items-center focus-visible:outline-none"
+                  >
+                    <div className="relative flex h-10 w-full items-center justify-center">
+                      {idx > 0 && (
+                        <span
+                          aria-hidden="true"
+                          className={`absolute left-0 right-1/2 top-1/2 h-[3px] -translate-y-1/2 transition-colors ${
+                            prevCompleted ? 'bg-[#B85F38]' : 'bg-[#EBD4C6]'
+                          }`}
+                        />
+                      )}
+                      {idx < stages.length - 1 && (
+                        <span
+                          aria-hidden="true"
+                          className={`absolute left-1/2 right-0 top-1/2 h-[3px] -translate-y-1/2 transition-colors ${
+                            nextConnected ? 'bg-[#B85F38]' : 'bg-[#EBD4C6]'
+                          }`}
+                        />
+                      )}
+
+                      <span
+                        className={`relative z-10 flex items-center justify-center rounded-full text-xs font-bold transition-all group-hover:scale-105 group-focus-visible:ring-2 group-focus-visible:ring-[#B85F38] ${circleClasses}`}
+                      >
+                        {isCompleted ? (
+                          <Check className="h-4 w-4" aria-hidden="true" />
+                        ) : isRejectedStage ? (
+                          <AlertCircle className="h-4 w-4" aria-hidden="true" />
+                        ) : (
+                          stage.id
+                        )}
+                      </span>
+                    </div>
+
+                    <span
+                      className={`mt-1.5 block px-1 text-center text-[10px] leading-tight transition-colors sm:text-[11px] ${
+                        isSelected
+                          ? 'font-bold text-[#2B1A12]'
+                          : isCompleted || isLiveStage
+                            ? 'font-semibold text-[#3A2016]'
+                            : 'font-medium text-[#8A6A5C]'
+                      }`}
+                    >
+                      <span className="sm:hidden">{stage.shortTitle}</span>
+                      <span className="hidden sm:inline">{stage.title}</span>
+                    </span>
+                  </button>
+                </li>
               );
             })}
-          </div>
-          <p className="text-[11px] text-[#8A6A5C]">
-            Click a stage pill, click a side card, or swipe horizontally to inspect stages.
-          </p>
+          </ol>
         </div>
       </Card>
 
