@@ -1,24 +1,29 @@
 import { useState } from 'react';
 import {
   AlertCircle,
+  ArrowRight,
   Building2,
   Clock,
   Eye,
   FileText,
+  LayoutDashboard,
   Loader2,
   MapPin,
   RefreshCw,
   ShieldCheck,
   UserCheck,
 } from 'lucide-react';
-import { Navigate } from 'react-router-dom';
+import { Link, Navigate } from 'react-router-dom';
 import { Button } from '../../components/common/Button';
 import { Card } from '../../components/common/Card';
 import { DocumentPreviewModal } from './i-DocumentPreviewModal';
 import { InstitutionShell } from './i-InstitutionShell';
 import { VerificationTracker } from './i-VerificationTracker';
 import { formatDocumentSize } from './i-institution.service';
-import { getInstitutionRouteForApplication } from './i-institution.routes';
+import {
+  INSTITUTION_ROUTES,
+  getInstitutionRouteForApplication,
+} from './i-institution.routes';
 import {
   DOCUMENT_CATEGORY_LABELS,
   type UploadedDocumentRecord,
@@ -229,6 +234,37 @@ export function InstitutionPendingPage() {
             <VerificationTracker application={application} />
           </div>
         </div>
+
+      <Card className="relative mt-6 overflow-hidden border-[#E9B68F] bg-[#FCF4EE] p-5 sm:p-7">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -right-12 -bottom-12 h-40 w-40 rounded-full bg-[#E9B68F]/25"
+        />
+        <div className="relative flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-start gap-4">
+            <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#F2D9C9] text-[#B85F38]">
+              <LayoutDashboard className="h-6 w-6" aria-hidden="true" />
+            </span>
+            <div className="space-y-1">
+              <h2 className="font-display text-xl text-[#2B1A12] sm:text-2xl">
+                Explore your future dashboard
+              </h2>
+              <p className="max-w-2xl text-xs leading-relaxed text-[#8A6A5C] sm:text-sm">
+                Preview how you will manage institutional needs, incoming donations and
+                fulfilment after your institution is verified.
+              </p>
+            </div>
+          </div>
+
+          <Link
+            to={INSTITUTION_ROUTES.DASHBOARD_PREVIEW}
+            className="inline-flex min-h-[46px] shrink-0 items-center justify-center gap-2 rounded-full bg-[#3A2016] px-6 py-3 text-sm font-semibold text-[#FCF4EE] shadow-[0_2px_10px_rgba(80,40,20,0.14)] transition-colors duration-150 hover:bg-[#B85F38] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B85F38] focus-visible:ring-offset-2 focus-visible:ring-offset-[#FCF4EE]"
+          >
+            <span>Preview Dashboard</span>
+            <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+          </Link>
+        </div>
+      </Card>
 
       <DocumentPreviewModal
         document={previewDoc}

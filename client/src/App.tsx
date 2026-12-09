@@ -1,6 +1,7 @@
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { InstitutionCreateNeedPage } from './features/institution/i-InstitutionCreateNeedPage';
 import { InstitutionDashboardPage } from './features/institution/i-InstitutionDashboardPage';
+import { InstitutionDashboardPreviewPage } from './features/institution/i-InstitutionDashboardPreviewPage';
 import { InstitutionEntryRedirect } from './features/institution/i-InstitutionEntryRedirect';
 import { InstitutionNeedDetailPage } from './features/institution/i-InstitutionNeedDetailPage';
 import { InstitutionNeedsPage } from './features/institution/i-InstitutionNeedsPage';
@@ -46,6 +47,10 @@ export default function App() {
         <Route
           path={INSTITUTION_ROUTES.DASHBOARD}
           element={<InstitutionDashboardPage />}
+        />
+        <Route
+          path={INSTITUTION_ROUTES.DASHBOARD_PREVIEW}
+          element={<InstitutionDashboardPreviewPage />}
         />
         <Route
           path={INSTITUTION_ROUTES.REQUESTS}

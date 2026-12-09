@@ -5,6 +5,7 @@ export const INSTITUTION_ROUTES = {
   ONBOARDING: '/institution/onboarding',
   PENDING: '/institution/pending',
   DASHBOARD: '/institution/dashboard',
+  DASHBOARD_PREVIEW: '/institution/dashboard/preview',
   REQUESTS: '/institution/requests',
   REQUEST_NEW: '/institution/requests/new',
   REQUEST_DETAIL: '/institution/requests/:requestId',

@@ -9,12 +9,19 @@ import {
 import { Link, useLocation } from 'react-router-dom';
 import { INSTITUTION_ROUTES } from './i-institution.routes';
 
+export type InstitutionNavSectionId = 'home' | 'requests' | 'donations' | 'history' | 'profile';
+
 export interface InstitutionNavItem {
-  id: 'home' | 'requests' | 'donations' | 'history' | 'profile';
+  id: InstitutionNavSectionId;
   label: string;
   to: string;
   icon: LucideIcon;
   matches: (pathname: string) => boolean;
+}
+
+export interface InstitutionNavControlProps {
+  activeSection?: InstitutionNavSectionId;
+  onSelectSection?: (section: InstitutionNavSectionId) => void;
 }
 
 export const INSTITUTION_NAV_ITEMS: ReadonlyArray<InstitutionNavItem> = [
@@ -57,7 +64,10 @@ export const INSTITUTION_NAV_ITEMS: ReadonlyArray<InstitutionNavItem> = [
   },
 ];
 
-export function InstitutionDesktopNav() {
+export function InstitutionDesktopNav({
+  activeSection,
+  onSelectSection,
+}: InstitutionNavControlProps = {}) {
   const { pathname } = useLocation();
 
   return (
@@ -67,17 +77,37 @@ export function InstitutionDesktopNav() {
     >
       {INSTITUTION_NAV_ITEMS.map((item) => {
         const Icon = item.icon;
-        const active = item.matches(pathname);
+        const active =
+          activeSection !== undefined
+            ? activeSection === item.id
+            : item.matches(pathname);
+        const className = `inline-flex cursor-pointer items-center gap-2 rounded-full px-3.5 py-2 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B85F38] lg:px-4 lg:text-sm ${
+          active
+            ? 'bg-[#3A2016] text-[#FCF4EE] shadow-xs'
+            : 'text-[#8A6A5C] hover:bg-[#F2D9C9]/70 hover:text-[#3A2016]'
+        }`;
+
+        if (onSelectSection) {
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => onSelectSection(item.id)}
+              aria-current={active ? 'page' : undefined}
+              className={className}
+            >
+              <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>{item.label}</span>
+            </button>
+          );
+        }
+
         return (
           <Link
             key={item.id}
             to={item.to}
             aria-current={active ? 'page' : undefined}
-            className={`inline-flex items-center gap-2 rounded-full px-3.5 py-2 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B85F38] lg:px-4 lg:text-sm ${
-              active
-                ? 'bg-[#3A2016] text-[#FCF4EE] shadow-xs'
-                : 'text-[#8A6A5C] hover:bg-[#F2D9C9]/70 hover:text-[#3A2016]'
-            }`}
+            className={className}
           >
             <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
             <span>{item.label}</span>
@@ -88,7 +118,10 @@ export function InstitutionDesktopNav() {
   );
 }
 
-export function InstitutionMobileBottomNav() {
+export function InstitutionMobileBottomNav({
+  activeSection,
+  onSelectSection,
+}: InstitutionNavControlProps = {}) {
   const { pathname } = useLocation();
 
   return (
@@ -100,18 +133,18 @@ export function InstitutionMobileBottomNav() {
       <div className="grid grid-cols-5">
         {INSTITUTION_NAV_ITEMS.map((item) => {
           const Icon = item.icon;
-          const active = item.matches(pathname);
-          return (
-            <Link
-              key={item.id}
-              to={item.to}
-              aria-current={active ? 'page' : undefined}
-              className={`flex min-h-[60px] flex-col items-center justify-center gap-1 px-1 py-2 text-[11px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#B85F38] ${
-                active
-                  ? 'text-[#B85F38]'
-                  : 'text-[#8A6A5C] hover:text-[#3A2016]'
-              }`}
-            >
+          const active =
+            activeSection !== undefined
+              ? activeSection === item.id
+              : item.matches(pathname);
+          const className = `flex min-h-[60px] w-full cursor-pointer flex-col items-center justify-center gap-1 px-1 py-2 text-[11px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#B85F38] ${
+            active
+              ? 'text-[#B85F38]'
+              : 'text-[#8A6A5C] hover:text-[#3A2016]'
+          }`;
+
+          const content = (
+            <>
               <span
                 className={`flex h-7 w-11 items-center justify-center rounded-full transition-colors ${
                   active ? 'bg-[#F2D9C9]' : ''
@@ -120,6 +153,31 @@ export function InstitutionMobileBottomNav() {
                 <Icon className="h-4 w-4" aria-hidden="true" />
               </span>
               <span className="truncate leading-none">{item.label}</span>
+            </>
+          );
+
+          if (onSelectSection) {
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => onSelectSection(item.id)}
+                aria-current={active ? 'page' : undefined}
+                className={className}
+              >
+                {content}
+              </button>
+            );
+          }
+
+          return (
+            <Link
+              key={item.id}
+              to={item.to}
+              aria-current={active ? 'page' : undefined}
+              className={className}
+            >
+              {content}
             </Link>
           );
         })}
