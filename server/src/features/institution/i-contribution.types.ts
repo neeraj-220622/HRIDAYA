@@ -1,0 +1,98 @@
+export const CONTRIBUTION_SOURCE_TYPES = [
+  'INDIVIDUAL',
+  'COMMUNITY',
+  'RESTAURANT',
+] as const;
+export type ContributionSourceType = (typeof CONTRIBUTION_SOURCE_TYPES)[number];
+
+export const CONTRIBUTION_STATUSES = [
+  'SUBMITTED',
+  'ACCEPTED',
+  'REJECTED',
+  'PICKUP_ARRANGED',
+  'DELIVERED',
+  'RECEIPT_CONFIRMED',
+  'CANCELLED',
+] as const;
+export type ContributionStatus = (typeof CONTRIBUTION_STATUSES)[number];
+
+export const CONTRIBUTION_FILTER_GROUPS = [
+  'ALL',
+  'PENDING_REVIEW',
+  'ACCEPTED',
+  'REJECTED',
+  'IN_FULFILMENT',
+  'COMPLETED',
+] as const;
+export type ContributionFilterGroup = (typeof CONTRIBUTION_FILTER_GROUPS)[number];
+
+export interface SafePickupDetailsDto {
+  method: string | null;
+  scheduledDate: string | null;
+  timeWindow: string | null;
+  notes: string | null;
+}
+
+export interface SafeContributionDto {
+  id: string;
+  institutionId: string;
+  needId: string | null;
+  needTitle: string;
+  donorName: string;
+  communityId: string | null;
+  communityName: string | null;
+  sourceType: ContributionSourceType;
+  quantity: number;
+  unit: string;
+  status: ContributionStatus;
+  acceptedAt: string | null;
+  rejectedAt: string | null;
+  rejectionReason: string | null;
+  pickupDetails: SafePickupDetailsDto | null;
+  deliveredAt: string | null;
+  receivedQuantity: number | null;
+  receiptConfirmedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ContributionCountsDto {
+  all: number;
+  pendingReview: number;
+  accepted: number;
+  rejected: number;
+  inFulfilment: number;
+  completed: number;
+}
+
+export interface InstitutionContributionListResponseDto {
+  contributions: SafeContributionDto[];
+  counts: ContributionCountsDto;
+}
+
+export interface LinkedNeedSnapshotDto {
+  id: string;
+  title: string;
+  category: string;
+  itemName: string;
+  quantityRequired: number;
+  fulfilledQuantity: number;
+  reservedQuantity: number;
+  remainingQuantity: number;
+  unit: string;
+  status: string;
+}
+
+export interface InstitutionContributionDetailResponseDto {
+  contribution: SafeContributionDto;
+  linkedNeed: LinkedNeedSnapshotDto | null;
+}
+
+export interface ListContributionsFilterInput {
+  statusGroup?: ContributionFilterGroup;
+  source?: ContributionSourceType;
+}
+
+export interface RejectContributionInput {
+  rejectionReason: string;
+}

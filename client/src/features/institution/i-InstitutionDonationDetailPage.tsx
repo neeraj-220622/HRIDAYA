@@ -1,0 +1,519 @@
+import { useCallback, useEffect, useState } from 'react';
+import {
+  AlertCircle,
+  ArrowLeft,
+  Calendar,
+  CheckCircle2,
+  Clock,
+  Gift,
+  Info,
+  Package,
+  RefreshCw,
+  Truck,
+  XCircle,
+} from 'lucide-react';
+import { Link, useParams } from 'react-router-dom';
+import { Button } from '../../components/common/Button';
+import { Card } from '../../components/common/Card';
+import { useAuth } from '../../context/AuthContext';
+import {
+  ContributionSourceBadge,
+  ContributionStatusBadge,
+} from './i-ContributionStatusBadge';
+import { InstitutionDashboardLayout } from './i-InstitutionDashboardLayout';
+import {
+  acceptInstitutionContribution,
+  fetchInstitutionContributionById,
+  rejectInstitutionContribution,
+} from './i-contribution.service';
+import {
+  formatContributionDate,
+  type InstitutionContributionDetailData,
+} from './i-contribution.types';
+import { parseInstitutionServiceError } from './i-institution.service';
+import { INSTITUTION_ROUTES } from './i-institution.routes';
+
+function ContributionDetailContent({
+  onDashboardMutated,
+}: {
+  onDashboardMutated: () => Promise<void>;
+}) {
+  const { donationId } = useParams<{ donationId: string }>();
+  const { logout } = useAuth();
+
+  const [detail, setDetail] = useState<InstitutionContributionDetailData | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  const [isAccepting, setIsAccepting] = useState(false);
+  const [isRejectFormOpen, setIsRejectFormOpen] = useState(false);
+  const [rejectionReason, setRejectionReason] = useState('');
+  const [reasonValidationError, setReasonValidationError] = useState<string | null>(
+    null
+  );
+  const [isRejecting, setIsRejecting] = useState(false);
+
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [actionSuccess, setActionSuccess] = useState<string | null>(null);
+
+  const loadContribution = useCallback(async () => {
+    if (!donationId) {
+      setLoadError('Missing contribution identifier.');
+      setIsLoading(false);
+      return;
+    }
+
+    setIsLoading(true);
+    setLoadError(null);
+    try {
+      const data = await fetchInstitutionContributionById(donationId);
+      setDetail(data);
+    } catch (err) {
+      const parsed = parseInstitutionServiceError(
+        err,
+        'Unable to load contribution details.'
+      );
+      if (parsed.status === 401) {
+        logout();
+        return;
+      }
+      setLoadError(parsed.message);
+    } finally {
+      setIsLoading(false);
+    }
+  }, [donationId, logout]);
+
+  useEffect(() => {
+    void loadContribution();
+  }, [loadContribution]);
+
+  const handleAccept = async () => {
+    if (!donationId || isAccepting || isRejecting) {
+      return;
+    }
+
+    setIsAccepting(true);
+    setActionError(null);
+    setActionSuccess(null);
+
+    try {
+      const updated = await acceptInstitutionContribution(donationId);
+      setDetail(updated);
+      setIsRejectFormOpen(false);
+      setActionSuccess(
+        'Contribution accepted. Capacity is now reserved on the linked requirement; pickup coordination and receipt confirmation remain separate next steps.'
+      );
+      void onDashboardMutated();
+    } catch (err) {
+      const parsed = parseInstitutionServiceError(
+        err,
+        'Unable to accept this contribution right now.'
+      );
+      if (parsed.status === 401) {
+        logout();
+        return;
+      }
+      setActionError(parsed.message);
+    } finally {
+      setIsAccepting(false);
+    }
+  };
+
+  const handleReject = async () => {
+    if (!donationId || isAccepting || isRejecting) {
+      return;
+    }
+
+    const trimmed = rejectionReason.trim();
+    if (trimmed.length < 5) {
+      setReasonValidationError(
+        'Please provide a rejection reason of at least 5 characters.'
+      );
+      return;
+    }
+
+    setReasonValidationError(null);
+    setActionError(null);
+    setActionSuccess(null);
+    setIsRejecting(true);
+
+    try {
+      const updated = await rejectInstitutionContribution(donationId, trimmed);
+      setDetail(updated);
+      setIsRejectFormOpen(false);
+      setRejectionReason('');
+      setActionSuccess('Contribution has been rejected with your reason recorded.');
+      void onDashboardMutated();
+    } catch (err) {
+      const parsed = parseInstitutionServiceError(
+        err,
+        'Unable to reject this contribution right now.'
+      );
+      if (parsed.status === 401) {
+        logout();
+        return;
+      }
+      setActionError(parsed.message);
+    } finally {
+      setIsRejecting(false);
+    }
+  };
+
+  if (isLoading) {
+    return (
+      <Card className="mx-auto max-w-4xl py-12 text-center text-sm text-[#8A6A5C]">
+        Loading contribution details...
+      </Card>
+    );
+  }
+
+  if (loadError || !detail) {
+    return (
+      <div className="mx-auto max-w-3xl space-y-4">
+        <Link
+          to={INSTITUTION_ROUTES.DONATIONS}
+          className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#B85F38] hover:text-[#3A2016]"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+          Back to Incoming Contributions
+        </Link>
+        <Card className="space-y-4 p-6">
+          <div role="alert" className="flex items-start gap-3 text-sm text-[#8E2A1E]">
+            <AlertCircle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
+            <span>{loadError ?? 'Contribution record could not be loaded.'}</span>
+          </div>
+          <Button
+            type="button"
+            icon={RefreshCw}
+            iconPosition="left"
+            onClick={() => void loadContribution()}
+          >
+            Try Again
+          </Button>
+        </Card>
+      </div>
+    );
+  }
+
+  const { contribution, linkedNeed } = detail;
+  const canReview = contribution.status === 'SUBMITTED';
+  const unallocatedQuantity = linkedNeed
+    ? Math.max(
+        0,
+        Number(
+          (
+            linkedNeed.quantityRequired -
+            linkedNeed.fulfilledQuantity -
+            linkedNeed.reservedQuantity
+          ).toFixed(2)
+        )
+      )
+    : null;
+
+  return (
+    <div className="mx-auto max-w-5xl space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <Link
+          to={INSTITUTION_ROUTES.DONATIONS}
+          className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#B85F38] hover:text-[#3A2016]"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+          Back to Incoming Contributions
+        </Link>
+      </div>
+
+      {actionSuccess && (
+        <div
+          role="status"
+          className="flex items-start gap-2.5 rounded-2xl border border-[#B85F38]/40 bg-[#F2D9C9] px-4 py-3 text-xs font-medium text-[#3A2016]"
+        >
+          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#B85F38]" aria-hidden="true" />
+          <span>{actionSuccess}</span>
+        </div>
+      )}
+
+      {actionError && (
+        <div
+          role="alert"
+          className="flex items-start gap-2.5 rounded-2xl border border-[#A8382A]/35 bg-[#F9E3DF] px-4 py-3 text-xs font-medium text-[#8E2A1E]"
+        >
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>{actionError}</span>
+        </div>
+      )}
+
+      <Card className="p-5 sm:p-8">
+        <div className="flex flex-col gap-4 border-b border-[#EBD4C6] pb-5 md:flex-row md:items-start md:justify-between">
+          <div className="space-y-2.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <ContributionSourceBadge sourceType={contribution.sourceType} />
+              <ContributionStatusBadge status={contribution.status} />
+            </div>
+            <h1 className="font-display text-2xl leading-tight text-[#2B1A12] sm:text-3xl">
+              {contribution.donorName}
+            </h1>
+            <p className="text-xs text-[#8A6A5C]">
+              Committed{' '}
+              <strong className="text-[#2B1A12]">
+                {contribution.quantity} {contribution.unit}
+              </strong>{' '}
+              for <strong className="text-[#3A2016]">{contribution.needTitle}</strong>
+            </p>
+          </div>
+
+          {canReview && (
+            <div className="flex flex-wrap gap-2.5">
+              <Button
+                type="button"
+                disabled={isAccepting || isRejecting}
+                onClick={() => void handleAccept()}
+                className="min-h-[42px] px-5 py-2 text-xs"
+              >
+                {isAccepting ? 'Accepting...' : 'Accept Contribution'}
+              </Button>
+              <button
+                type="button"
+                disabled={isAccepting || isRejecting}
+                onClick={() => {
+                  setIsRejectFormOpen((prev) => !prev);
+                  setReasonValidationError(null);
+                  setActionError(null);
+                }}
+                className="inline-flex min-h-[42px] cursor-pointer items-center gap-1.5 rounded-full border border-[#A8382A]/40 bg-[#F9E3DF] px-4 py-2 text-xs font-semibold text-[#8E2A1E] transition-colors hover:bg-[#A8382A] hover:text-[#FCF4EE] disabled:opacity-50"
+              >
+                <XCircle className="h-4 w-4" aria-hidden="true" />
+                {isRejectFormOpen ? 'Cancel Rejection' : 'Reject Contribution'}
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* Inline Rejection Reason Panel */}
+        {canReview && isRejectFormOpen && (
+          <div className="mt-5 space-y-3 rounded-2xl border border-[#A8382A]/35 bg-[#F9E3DF]/65 p-4 sm:p-5">
+            <h2 className="text-sm font-bold text-[#8E2A1E]">
+              Provide Rejection Reason
+            </h2>
+            <p className="text-xs leading-relaxed text-[#5E2820]">
+              Please explain why this contribution cannot be accepted (for example,
+              schedule incompatibility or duplicate item stock). A reason is required
+              and will be recorded cleanly.
+            </p>
+            <div>
+              <label
+                htmlFor="contribution-rejection-reason"
+                className="block text-xs font-semibold text-[#5E2820]"
+              >
+                Rejection Reason *
+              </label>
+              <textarea
+                id="contribution-rejection-reason"
+                rows={3}
+                maxLength={400}
+                value={rejectionReason}
+                onChange={(e) => {
+                  setRejectionReason(e.target.value);
+                  if (reasonValidationError) {
+                    setReasonValidationError(null);
+                  }
+                }}
+                disabled={isRejecting}
+                placeholder="Explain clearly why your institution cannot accept this contribution..."
+                className="mt-1.5 w-full rounded-[14px] border border-[#EBD4C6] bg-[#FCF4EE] px-4 py-3 text-xs text-[#2B1A12] placeholder:text-[#8A6A5C]/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A8382A]"
+              />
+              {reasonValidationError && (
+                <p role="alert" className="mt-1.5 text-xs font-medium text-[#8E2A1E]">
+                  {reasonValidationError}
+                </p>
+              )}
+            </div>
+            <div className="flex flex-wrap gap-2.5">
+              <button
+                type="button"
+                disabled={isRejecting}
+                onClick={() => void handleReject()}
+                className="cursor-pointer rounded-full bg-[#8E2A1E] px-5 py-2 text-xs font-semibold text-[#FCF4EE] hover:bg-[#6E1F15] disabled:opacity-50"
+              >
+                {isRejecting ? 'Recording Rejection...' : 'Confirm Rejection'}
+              </button>
+              <button
+                type="button"
+                disabled={isRejecting}
+                onClick={() => setIsRejectFormOpen(false)}
+                className="cursor-pointer rounded-full border border-[#EBD4C6] bg-[#FCF4EE] px-4 py-2 text-xs font-semibold text-[#3A2016]"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        )}
+
+        <div className="mt-6 grid gap-6 lg:grid-cols-12">
+          {/* Left: Linked Requirement & Lifecycle Stage Clarification */}
+          <div className="space-y-5 lg:col-span-7">
+            <div className="space-y-3.5 rounded-2xl border border-[#EBD4C6] bg-[#F6E8DF]/65 p-5 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="font-display text-lg text-[#2B1A12]">
+                  Linked Requirement
+                </h2>
+                {contribution.needId && (
+                  <Link
+                    to={`/institution/requests/${contribution.needId}`}
+                    className="font-semibold text-[#B85F38] hover:text-[#3A2016]"
+                  >
+                    Open Requirement →
+                  </Link>
+                )}
+              </div>
+
+              <p className="text-sm font-semibold text-[#2B1A12]">
+                {linkedNeed ? linkedNeed.title : contribution.needTitle}
+              </p>
+
+              {linkedNeed && (
+                <div className="grid grid-cols-2 gap-2.5 pt-1 sm:grid-cols-4">
+                  <div className="rounded-xl border border-[#EBD4C6] bg-[#FCF4EE] p-3">
+                    <p className="text-[10px] font-semibold uppercase text-[#8A6A5C]">
+                      Required
+                    </p>
+                    <p className="mt-0.5 font-bold text-[#2B1A12]">
+                      {linkedNeed.quantityRequired} {linkedNeed.unit}
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-[#EBD4C6] bg-[#FCF4EE] p-3">
+                    <p className="text-[10px] font-semibold uppercase text-[#8A6A5C]">
+                      Reserved
+                    </p>
+                    <p className="mt-0.5 font-bold text-[#B85F38]">
+                      {linkedNeed.reservedQuantity} {linkedNeed.unit}
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-[#EBD4C6] bg-[#FCF4EE] p-3">
+                    <p className="text-[10px] font-semibold uppercase text-[#8A6A5C]">
+                      Received
+                    </p>
+                    <p className="mt-0.5 font-bold text-[#3A2016]">
+                      {linkedNeed.fulfilledQuantity} {linkedNeed.unit}
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-[#EBD4C6] bg-[#FCF4EE] p-3">
+                    <p className="text-[10px] font-semibold uppercase text-[#8A6A5C]">
+                      Unallocated
+                    </p>
+                    <p className="mt-0.5 font-bold text-[#2B1A12]">
+                      {unallocatedQuantity} {linkedNeed.unit}
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              <div className="flex items-start gap-2 rounded-xl border border-[#EBD4C6] bg-[#FCF4EE] p-3 text-[#6E5043]">
+                <Info className="mt-0.5 h-4 w-4 shrink-0 text-[#B85F38]" aria-hidden="true" />
+                <span>
+                  Accepting a contribution reserves quantity cleanly while physical
+                  delivery and actual received quantity remain pending confirmation.
+                </span>
+              </div>
+            </div>
+
+            {contribution.status === 'REJECTED' && (
+              <div className="space-y-1.5 rounded-2xl border border-[#A8382A]/35 bg-[#F9E3DF]/55 p-4 text-xs">
+                <p className="font-bold text-[#8E2A1E]">
+                  Rejection Recorded ({formatContributionDate(contribution.rejectedAt, true)})
+                </p>
+                <p className="text-[#5E2820]">
+                  Reason: {contribution.rejectionReason ?? 'No reason recorded.'}
+                </p>
+              </div>
+            )}
+          </div>
+
+          {/* Right: Attribution, Schedule & Lifecycle Audit */}
+          <div className="space-y-4 lg:col-span-5">
+            <div className="space-y-3 rounded-2xl border border-[#EBD4C6] bg-[#F6E8DF]/65 p-5 text-xs">
+              <h2 className="font-display text-lg text-[#2B1A12]">
+                Contribution Summary
+              </h2>
+
+              <div className="flex items-center justify-between gap-2 border-b border-[#EBD4C6] pb-2.5">
+                <span className="inline-flex items-center gap-1.5 text-[#8A6A5C]">
+                  <Gift className="h-3.5 w-3.5 text-[#B85F38]" aria-hidden="true" />
+                  Quantity Pledged
+                </span>
+                <span className="font-bold text-[#2B1A12]">
+                  {contribution.quantity} {contribution.unit}
+                </span>
+              </div>
+
+              {contribution.communityName && (
+                <div className="flex items-center justify-between gap-2 border-b border-[#EBD4C6] pb-2.5">
+                  <span className="text-[#8A6A5C]">Community Group</span>
+                  <span className="font-semibold text-[#2B1A12]">
+                    {contribution.communityName}
+                  </span>
+                </div>
+              )}
+
+              <div className="flex items-center justify-between gap-2 border-b border-[#EBD4C6] pb-2.5">
+                <span className="inline-flex items-center gap-1.5 text-[#8A6A5C]">
+                  <Calendar className="h-3.5 w-3.5 text-[#B85F38]" aria-hidden="true" />
+                  Submitted On
+                </span>
+                <span className="font-semibold text-[#2B1A12]">
+                  {formatContributionDate(contribution.createdAt, true)}
+                </span>
+              </div>
+
+              {contribution.acceptedAt && (
+                <div className="flex items-center justify-between gap-2 border-b border-[#EBD4C6] pb-2.5">
+                  <span className="inline-flex items-center gap-1.5 text-[#8A6A5C]">
+                    <Clock className="h-3.5 w-3.5 text-[#B85F38]" aria-hidden="true" />
+                    Accepted On
+                  </span>
+                  <span className="font-semibold text-[#2B1A12]">
+                    {formatContributionDate(contribution.acceptedAt, true)}
+                  </span>
+                </div>
+              )}
+
+              {contribution.pickupDetails && (
+                <div className="flex items-start justify-between gap-2 border-b border-[#EBD4C6] pb-2.5">
+                  <span className="inline-flex items-center gap-1.5 text-[#8A6A5C]">
+                    <Truck className="h-3.5 w-3.5 text-[#B85F38]" aria-hidden="true" />
+                    Pickup / Delivery
+                  </span>
+                  <span className="text-right font-semibold text-[#2B1A12]">
+                    {contribution.pickupDetails.method ?? 'Scheduled'}{' '}
+                    {contribution.pickupDetails.timeWindow
+                      ? `(${contribution.pickupDetails.timeWindow})`
+                      : ''}
+                  </span>
+                </div>
+              )}
+
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-[#8A6A5C]">
+                  <Package className="h-3.5 w-3.5 text-[#B85F38]" aria-hidden="true" />
+                  Receipt Confirmed
+                </span>
+                <span className="font-semibold text-[#2B1A12]">
+                  {contribution.receiptConfirmedAt
+                    ? `${contribution.receivedQuantity ?? contribution.quantity} ${contribution.unit} on ${formatContributionDate(contribution.receiptConfirmedAt)}`
+                    : 'Pending physical receipt'}
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </Card>
+    </div>
+  );
+}
+
+export function InstitutionDonationDetailPage() {
+  return (
+    <InstitutionDashboardLayout>
+      {({ reload }) => <ContributionDetailContent onDashboardMutated={reload} />}
+    </InstitutionDashboardLayout>
+  );
+}

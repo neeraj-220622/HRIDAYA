@@ -2,6 +2,8 @@ import { Navigate, Route, Routes } from 'react-router-dom';
 import { InstitutionCreateNeedPage } from './features/institution/i-InstitutionCreateNeedPage';
 import { InstitutionDashboardPage } from './features/institution/i-InstitutionDashboardPage';
 import { InstitutionDashboardPreviewPage } from './features/institution/i-InstitutionDashboardPreviewPage';
+import { InstitutionDonationDetailPage } from './features/institution/i-InstitutionDonationDetailPage';
+import { InstitutionDonationsPage } from './features/institution/i-InstitutionDonationsPage';
 import { InstitutionEntryRedirect } from './features/institution/i-InstitutionEntryRedirect';
 import { InstitutionNeedDetailPage } from './features/institution/i-InstitutionNeedDetailPage';
 import { InstitutionNeedsPage } from './features/institution/i-InstitutionNeedsPage';
@@ -66,11 +68,11 @@ export default function App() {
         />
         <Route
           path={INSTITUTION_ROUTES.DONATIONS}
-          element={<InstitutionWorkspacePage section="donations" />}
+          element={<InstitutionDonationsPage />}
         />
         <Route
           path={INSTITUTION_ROUTES.DONATION_DETAIL}
-          element={<InstitutionWorkspacePage section="donation-detail" />}
+          element={<InstitutionDonationDetailPage />}
         />
         <Route
           path={INSTITUTION_ROUTES.OFFERS}

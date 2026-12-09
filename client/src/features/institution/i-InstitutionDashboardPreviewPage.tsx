@@ -366,11 +366,11 @@ export function InstitutionDashboardPreviewPage() {
                 Demo Donations Preview
               </span>
               <h1 className="mt-2 font-display text-2xl text-[#2B1A12] sm:text-3xl">
-                Incoming Donor Contributions (Demo)
+                Incoming Contributions (Demo)
               </h1>
               <p className="mt-1 text-xs text-[#8A6A5C]">
-                Sample layout illustrating how your team will review donor pledges and
-                confirm deliveries. No real donations are stored here.
+                Every contribution brings your institution one step closer to meeting its
+                needs. Sample demo entries shown — Accept &amp; Reject remain locked.
               </p>
             </Card>
 

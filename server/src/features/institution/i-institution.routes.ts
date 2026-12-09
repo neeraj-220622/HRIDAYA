@@ -1,6 +1,12 @@
 import { Router } from 'express';
 import { authenticate, authorizeRoles } from '../../middleware/auth.middleware';
 import {
+  acceptContributionHandler,
+  getContributionDetailHandler,
+  listContributionsHandler,
+  rejectContributionHandler,
+} from './i-contribution.controller';
+import {
   downloadDocumentContent,
   getInstitutionDashboard,
   getMyInstitution,
@@ -76,6 +82,27 @@ router.patch(
   '/needs/:needId/close',
   authorizeRoles('INSTITUTION_REPRESENTATIVE'),
   closeNeedHandler
+);
+
+router.get(
+  '/contributions',
+  authorizeRoles('INSTITUTION_REPRESENTATIVE'),
+  listContributionsHandler
+);
+router.get(
+  '/contributions/:contributionId',
+  authorizeRoles('INSTITUTION_REPRESENTATIVE'),
+  getContributionDetailHandler
+);
+router.patch(
+  '/contributions/:contributionId/accept',
+  authorizeRoles('INSTITUTION_REPRESENTATIVE'),
+  acceptContributionHandler
+);
+router.patch(
+  '/contributions/:contributionId/reject',
+  authorizeRoles('INSTITUTION_REPRESENTATIVE'),
+  rejectContributionHandler
 );
 
 export default router;

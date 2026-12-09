@@ -7,6 +7,11 @@ import test, { after, afterEach, before, describe, mock } from 'node:test';
 import dotenv from 'dotenv';
 import jwt from 'jsonwebtoken';
 import { Types } from 'mongoose';
+import {
+  contributionStore,
+  type NeedCapacityRecord,
+  type StoredContributionDoc,
+} from '../../src/features/institution/i-contribution.service';
 import { InstitutionDocumentModel } from '../../src/features/institution/i-institution-document.model';
 import { NeedModel } from '../../src/features/institution/i-need.model';
 import { Institution } from '../../src/models/institution.model';
@@ -1544,5 +1549,512 @@ describe('Institutional Needs API (/api/institutions/needs)', () => {
 
     await validDoc.validate();
     assert.equal(validDoc.remainingQuantity, 15);
+  });
+});
+
+describe('Incoming Contributions API (/api/institutions/contributions)', () => {
+  function mockApprovedAccount(
+    repId: Types.ObjectId,
+    institutionId: Types.ObjectId,
+    verificationStatus: 'APPROVED' | 'PENDING' = 'APPROVED'
+  ) {
+    mock.method(User, 'findById', async () => ({
+      _id: repId,
+      name: 'Priya Nair',
+      email: 'priya@ashakiran.org',
+      phone: '9845098450',
+      role: 'INSTITUTION_REPRESENTATIVE',
+      isActive: true,
+    }));
+
+    mock.method(Institution, 'findOne', async () => ({
+      _id: institutionId,
+      name: 'Asha Kiran Children Home',
+      institutionType: 'ORPHANAGE',
+      description: 'Care home',
+      contactEmail: 'office@ashakiran.org',
+      contactPhone: '9876543210',
+      address: {
+        street: '42 Main Road',
+        city: 'Bengaluru',
+        district: 'Bengaluru Urban',
+        state: 'Karnataka',
+        postalCode: '560004',
+        country: 'India',
+      },
+      verificationStatus,
+      isActive: true,
+    }));
+  }
+
+  test('approved institution views contributions without exposing donor PII, while pending is blocked', async () => {
+    const repId = new Types.ObjectId();
+    const institutionId = new Types.ObjectId();
+    const needId = new Types.ObjectId();
+    const contribId = new Types.ObjectId();
+    const token = signTestJwt(repId.toString(), 'INSTITUTION_REPRESENTATIVE');
+
+    mockApprovedAccount(repId, institutionId, 'APPROVED');
+
+    mock.method(contributionStore, 'findByInstitution', async () => [
+      {
+        _id: contribId,
+        donorId: new Types.ObjectId(),
+        donorName: 'Greenwoods Resident Welfare Group',
+        donorEmail: 'private@example.com',
+        donorPhone: '9999999999',
+        institutionId,
+        needId,
+        communityId: new Types.ObjectId(),
+        communityName: 'Greenwoods Residency',
+        sourceType: 'COMMUNITY',
+        quantity: 25,
+        unit: 'kg',
+        status: 'SUBMITTED',
+        createdAt: new Date('2026-12-09T09:00:00.000Z'),
+        updatedAt: new Date('2026-12-09T09:00:00.000Z'),
+      } as StoredContributionDoc,
+    ]);
+
+    mock.method(contributionStore, 'findNeedsByIds', async () => {
+      const m = new Map<string, NeedCapacityRecord>();
+      m.set(needId.toString(), {
+        _id: needId,
+        institutionId,
+        title: 'Monthly Rice Requirement',
+        category: 'GROCERIES',
+        itemName: 'Rice',
+        quantityRequired: 100,
+        fulfilledQuantity: 0,
+        reservedQuantity: 0,
+        remainingQuantity: 100,
+        unit: 'kg',
+        status: 'ACTIVE',
+      });
+      return m;
+    });
+
+    const listRes = await requestJson<{
+      contributions: Array<Record<string, unknown>>;
+      counts: { all: number; pendingReview: number };
+    }>('/api/institutions/contributions?statusGroup=PENDING_REVIEW', {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+
+    assert.equal(listRes.status, 200);
+    assert.equal(listRes.body.data?.counts.all, 1);
+    assert.equal(listRes.body.data?.counts.pendingReview, 1);
+    assert.equal(listRes.body.data?.contributions.length, 1);
+    assert.equal(listRes.body.data?.contributions[0].sourceType, 'COMMUNITY');
+    assert.equal(listRes.body.data?.contributions[0].needTitle, 'Monthly Rice Requirement');
+    assert.equal('donorEmail' in listRes.body.data!.contributions[0], false);
+    assert.equal('donorPhone' in listRes.body.data!.contributions[0], false);
+
+    mock.restoreAll();
+    mockApprovedAccount(repId, institutionId, 'PENDING');
+    const pendingRes = await requestJson('/api/institutions/contributions', {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    assert.equal(pendingRes.status, 403);
+    assert.equal(pendingRes.body.code, 'INSTITUTION_NOT_APPROVED');
+  });
+
+  test('blocks access, acceptance, and rejection of another institution contribution', async () => {
+    const repId = new Types.ObjectId();
+    const myInstitutionId = new Types.ObjectId();
+    const otherInstitutionId = new Types.ObjectId();
+    const contribId = new Types.ObjectId();
+    const token = signTestJwt(repId.toString(), 'INSTITUTION_REPRESENTATIVE');
+
+    mockApprovedAccount(repId, myInstitutionId, 'APPROVED');
+    mock.method(contributionStore, 'findById', async () => ({
+      _id: contribId,
+      institutionId: otherInstitutionId,
+      needId: new Types.ObjectId(),
+      donorName: 'Aarav',
+      quantity: 10,
+      unit: 'kg',
+      status: 'SUBMITTED',
+    }));
+
+    const getRes = await requestJson(`/api/institutions/contributions/${contribId.toString()}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    assert.equal(getRes.status, 403);
+    assert.equal(getRes.body.code, 'CONTRIBUTION_ACCESS_DENIED');
+
+    const acceptRes = await requestJson(
+      `/api/institutions/contributions/${contribId.toString()}/accept`,
+      {
+        method: 'PATCH',
+        headers: { Authorization: `Bearer ${token}` },
+      }
+    );
+    assert.equal(acceptRes.status, 403);
+    assert.equal(acceptRes.body.code, 'CONTRIBUTION_ACCESS_DENIED');
+
+    const rejectRes = await requestJson(
+      `/api/institutions/contributions/${contribId.toString()}/reject`,
+      {
+        method: 'PATCH',
+        headers: { Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ rejectionReason: 'Belongs to another institution' }),
+      }
+    );
+    assert.equal(rejectRes.status, 403);
+    assert.equal(rejectRes.body.code, 'CONTRIBUTION_ACCESS_DENIED');
+  });
+
+  test('accepts pending contribution cleanly, reserves capacity without confirming receipt, and blocks duplicate/post-accept transitions', async () => {
+    const repId = new Types.ObjectId();
+    const institutionId = new Types.ObjectId();
+    const needId = new Types.ObjectId();
+    const contribId = new Types.ObjectId();
+    const token = signTestJwt(repId.toString(), 'INSTITUTION_REPRESENTATIVE');
+    mockApprovedAccount(repId, institutionId, 'APPROVED');
+
+    const contributionDoc: StoredContributionDoc = {
+      _id: contribId,
+      institutionId,
+      needId,
+      donorName: 'Aarav Menon',
+      sourceType: 'INDIVIDUAL',
+      quantity: 30,
+      unit: 'kg',
+      status: 'SUBMITTED',
+      acceptedAt: null,
+      rejectedAt: null,
+      rejectionReason: null,
+      receivedQuantity: null,
+      receiptConfirmedAt: null,
+      createdAt: new Date('2026-12-09T09:00:00.000Z'),
+      updatedAt: new Date('2026-12-09T09:00:00.000Z'),
+    };
+
+    const needState: NeedCapacityRecord = {
+      _id: needId,
+      institutionId,
+      title: 'Daily Kitchen Rice',
+      category: 'GROCERIES',
+      itemName: 'Rice',
+      quantityRequired: 100,
+      fulfilledQuantity: 10,
+      reservedQuantity: 0,
+      remainingQuantity: 90,
+      unit: 'kg',
+      status: 'PARTIALLY_FULFILLED',
+    };
+
+    mock.method(contributionStore, 'findById', async () => ({ ...contributionDoc }));
+    mock.method(contributionStore, 'findNeedById', async () => ({ ...needState }));
+    mock.method(
+      contributionStore,
+      'runInOptionalTransaction',
+      async <T>(work: () => Promise<T>) => work()
+    );
+    mock.method(
+      contributionStore,
+      'reserveNeedCapacityAtomic',
+      async (params: { quantity: number }) => {
+        const available =
+          needState.quantityRequired -
+          needState.fulfilledQuantity -
+          (needState.reservedQuantity ?? 0);
+        if (available < params.quantity) return null;
+        needState.reservedQuantity = (needState.reservedQuantity ?? 0) + params.quantity;
+        return { ...needState };
+      }
+    );
+    mock.method(
+      contributionStore,
+      'transitionSubmittedStatus',
+      async (params: { nextStatus: 'ACCEPTED' | 'REJECTED' }) => {
+        if (contributionDoc.status !== 'SUBMITTED') return null;
+        contributionDoc.status = params.nextStatus;
+        contributionDoc.acceptedAt = new Date('2026-12-09T10:00:00.000Z');
+        return { ...contributionDoc };
+      }
+    );
+
+    const acceptRes = await requestJson<{
+      contribution: {
+        status: string;
+        acceptedAt: string | null;
+        receivedQuantity: number | null;
+        receiptConfirmedAt: string | null;
+      };
+      linkedNeed: {
+        fulfilledQuantity: number;
+        reservedQuantity: number;
+        remainingQuantity: number;
+      };
+    }>(`/api/institutions/contributions/${contribId.toString()}/accept`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+
+    assert.equal(acceptRes.status, 200);
+    assert.equal(acceptRes.body.data?.contribution.status, 'ACCEPTED');
+    assert.ok(acceptRes.body.data?.contribution.acceptedAt);
+    assert.equal(acceptRes.body.data?.contribution.receivedQuantity, null);
+    assert.equal(acceptRes.body.data?.contribution.receiptConfirmedAt, null);
+    assert.equal(acceptRes.body.data?.linkedNeed.fulfilledQuantity, 10);
+    assert.equal(acceptRes.body.data?.linkedNeed.reservedQuantity, 30);
+    assert.equal(acceptRes.body.data?.linkedNeed.remainingQuantity, 90);
+
+    // Duplicate acceptance prevented
+    const duplicateAccept = await requestJson(
+      `/api/institutions/contributions/${contribId.toString()}/accept`,
+      {
+        method: 'PATCH',
+        headers: { Authorization: `Bearer ${token}` },
+      }
+    );
+    assert.equal(duplicateAccept.status, 409);
+    assert.equal(duplicateAccept.body.code, 'DUPLICATE_CONTRIBUTION_DECISION');
+
+    // Rejection after acceptance prevented
+    const rejectAfterAccept = await requestJson(
+      `/api/institutions/contributions/${contribId.toString()}/reject`,
+      {
+        method: 'PATCH',
+        headers: { Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ rejectionReason: 'Cannot reject after accept' }),
+      }
+    );
+    assert.equal(rejectAfterAccept.status, 409);
+    assert.equal(rejectAfterAccept.body.code, 'INVALID_CONTRIBUTION_TRANSITION');
+  });
+
+  test('requires valid reason on reject, saves reason, and rejects duplicate/post-reject decisions', async () => {
+    const repId = new Types.ObjectId();
+    const institutionId = new Types.ObjectId();
+    const needId = new Types.ObjectId();
+    const contribId = new Types.ObjectId();
+    const token = signTestJwt(repId.toString(), 'INSTITUTION_REPRESENTATIVE');
+    mockApprovedAccount(repId, institutionId, 'APPROVED');
+
+    const contributionDoc: StoredContributionDoc = {
+      _id: contribId,
+      institutionId,
+      needId,
+      donorName: 'Food Hub',
+      sourceType: 'RESTAURANT',
+      quantity: 20,
+      unit: 'meals',
+      status: 'SUBMITTED',
+      createdAt: new Date('2026-12-09T09:00:00.000Z'),
+    };
+
+    mock.method(contributionStore, 'findById', async () => ({ ...contributionDoc }));
+    mock.method(contributionStore, 'findNeedById', async () => null);
+    mock.method(
+      contributionStore,
+      'transitionSubmittedStatus',
+      async (params: { nextStatus: 'ACCEPTED' | 'REJECTED'; rejectionReason?: string }) => {
+        if (contributionDoc.status !== 'SUBMITTED') return null;
+        contributionDoc.status = params.nextStatus;
+        contributionDoc.rejectedAt = new Date('2026-12-09T10:15:00.000Z');
+        contributionDoc.rejectionReason = params.rejectionReason ?? null;
+        return { ...contributionDoc };
+      }
+    );
+
+    const missingReasonRes = await requestJson(
+      `/api/institutions/contributions/${contribId.toString()}/reject`,
+      {
+        method: 'PATCH',
+        headers: { Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ rejectionReason: '   ' }),
+      }
+    );
+    assert.equal(missingReasonRes.status, 400);
+
+    const validRejectRes = await requestJson<{
+      contribution: { status: string; rejectionReason: string | null; rejectedAt: string | null };
+    }>(`/api/institutions/contributions/${contribId.toString()}/reject`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${token}` },
+      body: JSON.stringify({
+        rejectionReason: 'Evening kitchen closed for maintenance today.',
+      }),
+    });
+    assert.equal(validRejectRes.status, 200);
+    assert.equal(validRejectRes.body.data?.contribution.status, 'REJECTED');
+    assert.equal(
+      validRejectRes.body.data?.contribution.rejectionReason,
+      'Evening kitchen closed for maintenance today.'
+    );
+    assert.ok(validRejectRes.body.data?.contribution.rejectedAt);
+
+    const duplicateReject = await requestJson(
+      `/api/institutions/contributions/${contribId.toString()}/reject`,
+      {
+        method: 'PATCH',
+        headers: { Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ rejectionReason: 'Second reject attempt' }),
+      }
+    );
+    assert.equal(duplicateReject.status, 409);
+    assert.equal(duplicateReject.body.code, 'DUPLICATE_CONTRIBUTION_DECISION');
+
+    const acceptAfterReject = await requestJson(
+      `/api/institutions/contributions/${contribId.toString()}/accept`,
+      {
+        method: 'PATCH',
+        headers: { Authorization: `Bearer ${token}` },
+      }
+    );
+    assert.equal(acceptAfterReject.status, 409);
+    assert.equal(acceptAfterReject.body.code, 'INVALID_CONTRIBUTION_TRANSITION');
+  });
+
+  test('blocks acceptance for CLOSED/FULFILLED needs and prevents concurrent over-allocation', async () => {
+    const repId = new Types.ObjectId();
+    const institutionId = new Types.ObjectId();
+    const closedNeedId = new Types.ObjectId();
+    const sharedNeedId = new Types.ObjectId();
+    const contribClosedId = new Types.ObjectId();
+    const contribRaceA = new Types.ObjectId();
+    const contribRaceB = new Types.ObjectId();
+    const token = signTestJwt(repId.toString(), 'INSTITUTION_REPRESENTATIVE');
+    mockApprovedAccount(repId, institutionId, 'APPROVED');
+
+    const sharedNeed: NeedCapacityRecord = {
+      _id: sharedNeedId,
+      institutionId,
+      title: 'Blanket Drive',
+      category: 'CLOTHING',
+      itemName: 'Blankets',
+      quantityRequired: 50,
+      fulfilledQuantity: 0,
+      reservedQuantity: 0,
+      remainingQuantity: 50,
+      unit: 'pieces',
+      status: 'ACTIVE',
+    };
+
+    const contributionsMap = new Map<string, StoredContributionDoc>([
+      [
+        contribClosedId.toString(),
+        {
+          _id: contribClosedId,
+          institutionId,
+          needId: closedNeedId,
+          donorName: 'Donor X',
+          quantity: 10,
+          unit: 'pieces',
+          status: 'SUBMITTED',
+        },
+      ],
+      [
+        contribRaceA.toString(),
+        {
+          _id: contribRaceA,
+          institutionId,
+          needId: sharedNeedId,
+          donorName: 'Donor A',
+          quantity: 35,
+          unit: 'pieces',
+          status: 'SUBMITTED',
+        },
+      ],
+      [
+        contribRaceB.toString(),
+        {
+          _id: contribRaceB,
+          institutionId,
+          needId: sharedNeedId,
+          donorName: 'Donor B',
+          quantity: 35,
+          unit: 'pieces',
+          status: 'SUBMITTED',
+        },
+      ],
+    ]);
+
+    mock.method(contributionStore, 'findById', async (id: string) => {
+      const found = contributionsMap.get(id);
+      return found ? { ...found } : null;
+    });
+    mock.method(contributionStore, 'findNeedById', async (id: string) => {
+      if (id === closedNeedId.toString()) {
+        return {
+          _id: closedNeedId,
+          institutionId,
+          title: 'Closed Need',
+          category: 'CLOTHING',
+          itemName: 'Blankets',
+          quantityRequired: 50,
+          fulfilledQuantity: 0,
+          reservedQuantity: 0,
+          remainingQuantity: 50,
+          unit: 'pieces',
+          status: 'CLOSED',
+        };
+      }
+      if (id === sharedNeedId.toString()) {
+        return { ...sharedNeed };
+      }
+      return null;
+    });
+    mock.method(
+      contributionStore,
+      'runInOptionalTransaction',
+      async <T>(work: () => Promise<T>) => work()
+    );
+    mock.method(
+      contributionStore,
+      'reserveNeedCapacityAtomic',
+      async (params: { quantity: number }) => {
+        const available =
+          sharedNeed.quantityRequired -
+          sharedNeed.fulfilledQuantity -
+          (sharedNeed.reservedQuantity ?? 0);
+        if (available < params.quantity) {
+          return null;
+        }
+        sharedNeed.reservedQuantity = (sharedNeed.reservedQuantity ?? 0) + params.quantity;
+        return { ...sharedNeed };
+      }
+    );
+    mock.method(
+      contributionStore,
+      'transitionSubmittedStatus',
+      async (params: { contributionId: string; nextStatus: 'ACCEPTED' | 'REJECTED' }) => {
+        const doc = contributionsMap.get(params.contributionId);
+        if (!doc || doc.status !== 'SUBMITTED') return null;
+        doc.status = params.nextStatus;
+        doc.acceptedAt = new Date();
+        return { ...doc };
+      }
+    );
+
+    // 1. Closed need rejected
+    const closedRes = await requestJson(
+      `/api/institutions/contributions/${contribClosedId.toString()}/accept`,
+      {
+        method: 'PATCH',
+        headers: { Authorization: `Bearer ${token}` },
+      }
+    );
+    assert.equal(closedRes.status, 409);
+    assert.equal(closedRes.body.code, 'NEED_NOT_ACCEPTING_CONTRIBUTIONS');
+
+    // 2. Two concurrent accept requests for 35 each against 50 capacity
+    const [raceResA, raceResB] = await Promise.all([
+      requestJson(`/api/institutions/contributions/${contribRaceA.toString()}/accept`, {
+        method: 'PATCH',
+        headers: { Authorization: `Bearer ${token}` },
+      }),
+      requestJson(`/api/institutions/contributions/${contribRaceB.toString()}/accept`, {
+        method: 'PATCH',
+        headers: { Authorization: `Bearer ${token}` },
+      }),
+    ]);
+
+    const statuses = [raceResA.status, raceResB.status].sort();
+    assert.deepEqual(statuses, [200, 409]);
+    assert.equal(sharedNeed.reservedQuantity, 35);
   });
 });

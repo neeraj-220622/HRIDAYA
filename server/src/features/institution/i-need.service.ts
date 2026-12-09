@@ -32,6 +32,7 @@ interface StoredNeedEntity {
   additionalDetails?: string;
   quantityRequired: number;
   fulfilledQuantity: number;
+  reservedQuantity?: number;
   remainingQuantity: number;
   unit: NeedUnit;
   urgency: NeedUrgency;
@@ -314,12 +315,22 @@ export async function updateInstitutionNeed(
 
   const nextQuantityRequired =
     input.quantityRequired !== undefined ? input.quantityRequired : need.quantityRequired;
+  const currentReserved =
+    typeof need.reservedQuantity === 'number' ? need.reservedQuantity : 0;
 
   if (nextQuantityRequired < need.fulfilledQuantity) {
     throw new AppError(
       `Required quantity (${nextQuantityRequired}) cannot be less than already fulfilled quantity (${need.fulfilledQuantity})`,
       400,
       'QUANTITY_BELOW_FULFILLED'
+    );
+  }
+
+  if (nextQuantityRequired < need.fulfilledQuantity + currentReserved) {
+    throw new AppError(
+      `Required quantity (${nextQuantityRequired}) cannot be less than fulfilled plus accepted quantity (${need.fulfilledQuantity + currentReserved})`,
+      400,
+      'QUANTITY_BELOW_RESERVED'
     );
   }
 

@@ -106,6 +106,7 @@ export interface DashboardContributionSummaryDto {
   id: string;
   needTitle: string;
   donorName: string;
+  contributionType?: string;
   quantity: number;
   unit: string;
   status: string;

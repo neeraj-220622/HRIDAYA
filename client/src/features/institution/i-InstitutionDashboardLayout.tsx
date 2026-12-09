@@ -58,32 +58,19 @@ export function InstitutionDashboardChrome({
       ? activeSection === 'profile'
       : pathname === INSTITUTION_ROUTES.PROFILE;
 
-  const profileTriggerClass = `flex min-w-0 max-w-[210px] cursor-pointer items-center gap-2.5 rounded-full border py-1 pl-1.5 pr-3.5 text-left transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B85F38] ${
-    isProfileActive
-      ? 'border-[#3A2016]/25 bg-[#E9B68F] text-[#3A2016] shadow-[0_2px_10px_rgba(58,32,22,0.14)]'
-      : 'border-[#3A2016] bg-[#3A2016] text-[#FCF4EE] hover:bg-[#4D2C20]'
-  }`;
+  const profileTriggerClass =
+    'flex min-w-0 max-w-[210px] cursor-pointer items-center gap-2.5 rounded-full border border-[#3A2016] bg-[#3A2016] py-1 pl-1.5 pr-3.5 text-left text-[#FCF4EE] transition-colors duration-150 hover:bg-[#4D2C20] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B85F38]';
 
   const profileContent = (
     <>
-      <span
-        className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-bold tracking-wide transition-colors ${
-          isProfileActive
-            ? 'bg-[#3A2016] text-[#FCF4EE]'
-            : 'bg-[#E9B68F] text-[#3A2016]'
-        }`}
-      >
+      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#E9B68F] text-xs font-bold tracking-wide text-[#3A2016]">
         {initials}
       </span>
       <span className="hidden min-w-0 sm:block">
         <span className="block truncate text-xs font-semibold">
           {institution.name}
         </span>
-        <span
-          className={`block truncate text-[10px] font-medium ${
-            isProfileActive ? 'text-[#3A2016]/85' : 'text-[#E9B68F]'
-          }`}
-        >
+        <span className="block truncate text-[10px] font-medium text-[#E9B68F]">
           {isPreviewMode ? 'Preview Profile' : 'Profile'}
         </span>
       </span>

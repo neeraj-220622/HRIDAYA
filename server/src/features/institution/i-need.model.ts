@@ -46,6 +46,7 @@ export interface INeed {
   additionalDetails?: string;
   quantityRequired: number;
   fulfilledQuantity: number;
+  reservedQuantity: number;
   remainingQuantity: number;
   unit: NeedUnit;
   urgency: NeedUrgency;
@@ -121,6 +122,12 @@ const needSchema = new Schema<INeed>(
       default: 0,
       min: [0, 'Fulfilled quantity cannot be negative'],
     },
+    reservedQuantity: {
+      type: Number,
+      required: true,
+      default: 0,
+      min: [0, 'Reserved quantity cannot be negative'],
+    },
     remainingQuantity: {
       type: Number,
       required: true,
@@ -182,19 +189,23 @@ const needSchema = new Schema<INeed>(
 needSchema.index({ institutionId: 1, status: 1, createdAt: -1 });
 
 needSchema.pre('validate', function enforceQuantityInvariant() {
-  if (
-    typeof this.quantityRequired === 'number' &&
-    typeof this.fulfilledQuantity === 'number'
-  ) {
-    if (this.fulfilledQuantity > this.quantityRequired) {
+  const fulfilled =
+    typeof this.fulfilledQuantity === 'number' ? this.fulfilledQuantity : 0;
+  const reserved =
+    typeof this.reservedQuantity === 'number' ? this.reservedQuantity : 0;
+
+  if (typeof this.quantityRequired === 'number') {
+    if (fulfilled + reserved > this.quantityRequired) {
       this.invalidate(
         'quantityRequired',
-        'Required quantity cannot be less than fulfilled quantity'
+        reserved > 0
+          ? 'Required quantity cannot be less than fulfilled and reserved quantity'
+          : 'Required quantity cannot be less than fulfilled quantity'
       );
     } else {
       this.remainingQuantity = Math.max(
         0,
-        Number((this.quantityRequired - this.fulfilledQuantity).toFixed(2))
+        Number((this.quantityRequired - fulfilled).toFixed(2))
       );
     }
   }

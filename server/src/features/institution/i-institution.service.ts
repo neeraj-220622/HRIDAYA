@@ -619,14 +619,22 @@ function mapNeedDoc(raw: Record<string, unknown>): DashboardNeedSummaryDto {
 function mapContributionDoc(
   raw: Record<string, unknown>
 ): DashboardContributionSummaryDto {
+  const rawSource =
+    typeof raw.sourceType === 'string'
+      ? raw.sourceType
+      : typeof raw.contributionType === 'string'
+        ? raw.contributionType
+        : undefined;
+
   return {
     id: raw._id ? String(raw._id) : '',
     needTitle:
       typeof raw.needTitle === 'string' ? raw.needTitle : 'Community Contribution',
     donorName: typeof raw.donorName === 'string' ? raw.donorName : 'HRIDAYA Donor',
+    ...(rawSource ? { contributionType: rawSource } : {}),
     quantity: typeof raw.quantity === 'number' ? raw.quantity : 0,
     unit: typeof raw.unit === 'string' ? raw.unit : 'units',
-    status: typeof raw.status === 'string' ? raw.status : 'PLEDGED',
+    status: typeof raw.status === 'string' ? raw.status : 'SUBMITTED',
     createdAt: toIsoString(raw.createdAt as Date | string | undefined),
   };
 }

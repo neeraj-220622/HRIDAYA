@@ -1,0 +1,88 @@
+import { Request, Response } from 'express';
+import { AppError } from '../../middleware/error.middleware';
+import '../../types/auth.types';
+import { asyncHandler } from '../../utils/asyncHandler';
+import {
+  acceptInstitutionContribution,
+  getInstitutionContributionById,
+  listInstitutionContributions,
+  rejectInstitutionContribution,
+} from './i-contribution.service';
+import {
+  contributionIdParamSchema,
+  parseListContributionsQuery,
+  parseRejectContributionInput,
+} from './i-contribution.validator';
+
+export const listContributionsHandler = asyncHandler(
+  async (req: Request, res: Response): Promise<void> => {
+    if (!req.user) {
+      throw new AppError('Authentication required', 401);
+    }
+
+    const filter = parseListContributionsQuery(req.query);
+    const result = await listInstitutionContributions(req.user.id, filter);
+
+    res.status(200).json({
+      success: true,
+      message: 'Incoming contributions fetched successfully',
+      data: result,
+    });
+  }
+);
+
+export const getContributionDetailHandler = asyncHandler(
+  async (req: Request, res: Response): Promise<void> => {
+    if (!req.user) {
+      throw new AppError('Authentication required', 401);
+    }
+
+    const contributionId = contributionIdParamSchema.parse(req.params.contributionId);
+    const detail = await getInstitutionContributionById(req.user.id, contributionId);
+
+    res.status(200).json({
+      success: true,
+      message: 'Contribution details fetched successfully',
+      data: detail,
+    });
+  }
+);
+
+export const acceptContributionHandler = asyncHandler(
+  async (req: Request, res: Response): Promise<void> => {
+    if (!req.user) {
+      throw new AppError('Authentication required', 401);
+    }
+
+    const contributionId = contributionIdParamSchema.parse(req.params.contributionId);
+    const detail = await acceptInstitutionContribution(req.user.id, contributionId);
+
+    res.status(200).json({
+      success: true,
+      message: 'Contribution accepted and capacity reserved successfully',
+      data: detail,
+    });
+  }
+);
+
+export const rejectContributionHandler = asyncHandler(
+  async (req: Request, res: Response): Promise<void> => {
+    if (!req.user) {
+      throw new AppError('Authentication required', 401);
+    }
+
+    const contributionId = contributionIdParamSchema.parse(req.params.contributionId);
+    const input = parseRejectContributionInput(req.body);
+    const detail = await rejectInstitutionContribution(
+      req.user.id,
+      contributionId,
+      input
+    );
+
+    res.status(200).json({
+      success: true,
+      message: 'Contribution rejected with reason recorded',
+      data: detail,
+    });
+  }
+);
