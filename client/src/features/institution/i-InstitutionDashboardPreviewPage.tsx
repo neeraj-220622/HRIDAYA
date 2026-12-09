@@ -77,19 +77,21 @@ function buildDemoDashboardData(
       {
         id: 'demo-contrib-1',
         needTitle: 'Demo · Monthly Rice & Pulses Supply',
-        donorName: 'Demo Donor (Sample Community Group)',
+        donorName: 'Demo · Shanti Residency Group',
+        contributionType: 'Demo · Community Group',
         quantity: 60,
         unit: 'kg',
-        status: 'DEMO · PENDING ACCEPTANCE',
+        status: 'DEMO · PENDING REVIEW',
         createdAt: '2026-12-08T14:15:00.000Z',
       },
       {
         id: 'demo-contrib-2',
         needTitle: 'Demo · School Notebook Sets',
-        donorName: 'Demo Donor (Sample Individual)',
+        donorName: 'Demo · Aarav Sharma',
+        contributionType: 'Demo · Individual Donor',
         quantity: 30,
         unit: 'sets',
-        status: 'DEMO · IN TRANSIT',
+        status: 'DEMO · SCHEDULED PICKUP',
         createdAt: '2026-12-06T11:20:00.000Z',
       },
     ],
@@ -105,7 +107,7 @@ function buildDemoNeedsList(institutionId: string): InstitutionNeed[] {
       category: 'GROCERIES',
       itemName: 'Sona Masoori Rice (Demo Sample)',
       description:
-        'Sample requirement demonstrating how donors contribute collaboratively until fulfilled.',
+        'Sample requirement demonstrating collaborative multi-donor fulfilment progress.',
       additionalDetails: 'Demo example · No real submission stored.',
       quantityRequired: 100,
       fulfilledQuantity: 60,
@@ -126,7 +128,7 @@ function buildDemoNeedsList(institutionId: string): InstitutionNeed[] {
       category: 'CLOTHING',
       itemName: 'Woollen Blankets (Demo Sample)',
       description:
-        'Sample active request illustrating open status, urgency tag, and remaining quantity.',
+        'Sample active requirement illustrating priority, unit quantities, and action controls.',
       additionalDetails: 'Demo example · Actions locked until institution approval.',
       quantityRequired: 40,
       fulfilledQuantity: 0,
@@ -147,7 +149,7 @@ function buildDemoNeedsList(institutionId: string): InstitutionNeed[] {
       category: 'MEDICINE',
       itemName: 'Basic Health Kits (Demo Sample)',
       description:
-        'Sample completed requirement showing how fulfilled history looks after completion.',
+        'Sample fulfilled entry demonstrating completed requirement history.',
       additionalDetails: '',
       quantityRequired: 15,
       fulfilledQuantity: 15,
@@ -240,6 +242,7 @@ export function InstitutionDashboardPreviewPage() {
         setActiveSection(section);
         setBlockedActionNotice(null);
       }}
+      onPreviewCreateAction={() => triggerBlockedAction('Create a Request')}
     >
       <div className="space-y-6">
         {blockedActionNotice && (
@@ -299,9 +302,9 @@ export function InstitutionDashboardPreviewPage() {
                   type="button"
                   icon={PlusCircle}
                   iconPosition="left"
-                  onClick={() => triggerBlockedAction('Create New Request')}
+                  onClick={() => triggerBlockedAction('Create a Request')}
                 >
-                  Create New Request
+                  Create a Request
                 </Button>
               </div>
             </Card>
@@ -313,6 +316,9 @@ export function InstitutionDashboardPreviewPage() {
                     <div className="flex flex-wrap items-center gap-2">
                       <NeedCategoryPill category={need.category} />
                       <NeedUrgencyBadge urgency={need.urgency} />
+                      <span className="rounded-full border border-[#B85F38]/40 bg-[#F2D9C9] px-2 py-0.5 text-[10px] font-bold uppercase text-[#B85F38]">
+                        DEMO
+                      </span>
                     </div>
                     <NeedStatusBadge status={need.status} />
                   </div>
@@ -328,7 +334,7 @@ export function InstitutionDashboardPreviewPage() {
 
                   <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#EBD4C6] pt-3 text-xs">
                     <span className="font-semibold text-[#8A6A5C]">
-                      Sample Demo Data
+                      Demo Sample Entry
                     </span>
                     <div className="flex gap-2">
                       <button
@@ -376,14 +382,20 @@ export function InstitutionDashboardPreviewPage() {
                 <Card key={item.id} className="space-y-4 p-5 sm:p-6">
                   <div className="flex items-start justify-between gap-3">
                     <div>
-                      <span className="rounded-full border border-[#B85F38]/35 bg-[#F2D9C9] px-2.5 py-0.5 text-[10px] font-bold uppercase text-[#B85F38]">
-                        Demo Sample
-                      </span>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="rounded-full border border-[#B85F38]/35 bg-[#F2D9C9] px-2.5 py-0.5 text-[10px] font-bold uppercase text-[#B85F38]">
+                          DEMO SAMPLE
+                        </span>
+                        <span className="rounded-full border border-[#EBD4C6] bg-[#F6E8DF] px-2.5 py-0.5 text-[10px] font-semibold text-[#8A6A5C]">
+                          {item.contributionType}
+                        </span>
+                      </div>
                       <h2 className="mt-2 font-display text-xl text-[#2B1A12]">
-                        {item.needTitle}
+                        {item.donorName}
                       </h2>
                       <p className="mt-1 text-xs text-[#8A6A5C]">
-                        {item.donorName} · {item.quantity} {item.unit}
+                        For: <strong className="text-[#3A2016]">{item.needTitle}</strong> ·{' '}
+                        {item.quantity} {item.unit}
                       </p>
                     </div>
                     <span className="rounded-full border border-[#EBD4C6] bg-[#F6E8DF] px-2.5 py-1 text-[11px] font-semibold text-[#3A2016]">
@@ -431,7 +443,7 @@ export function InstitutionDashboardPreviewPage() {
                 Demo History Preview
               </span>
               <h1 className="mt-2 font-display text-2xl text-[#2B1A12] sm:text-3xl">
-                Completed Request History (Demo)
+                Fulfilment History (Demo)
               </h1>
               <p className="mt-1 text-xs text-[#8A6A5C]">
                 Illustrative archive of past fulfilled requests once your institution
@@ -444,7 +456,7 @@ export function InstitutionDashboardPreviewPage() {
                 <p className="font-semibold text-[#2B1A12]">
                   Demo · First Aid &amp; Hygiene Kits (15 / 15 kits fulfilled)
                 </p>
-                <span className="rounded-full border border-[#3A7D56]/35 bg-[#E7F3EC] px-2.5 py-0.5 font-semibold text-[#225839]">
+                <span className="rounded-full border border-[#3A2016]/30 bg-[#3A2016] px-2.5 py-0.5 font-semibold text-[#FCF4EE]">
                   DEMO · FULFILLED
                 </span>
               </div>

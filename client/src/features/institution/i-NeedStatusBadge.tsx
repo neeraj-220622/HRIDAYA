@@ -11,9 +11,14 @@ import {
 
 export function NeedStatusBadge({ status }: { status: NeedStatus }) {
   const meta = NEED_STATUS_META[status] ?? NEED_STATUS_META.ACTIVE;
+  const harmonizedClass =
+    status === 'FULFILLED'
+      ? 'border-[#3A2016]/30 bg-[#3A2016] text-[#FCF4EE]'
+      : meta.badgeClass;
+
   return (
     <span
-      className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold tracking-wide ${meta.badgeClass}`}
+      className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold tracking-wide ${harmonizedClass}`}
     >
       {meta.label}
     </span>
@@ -52,7 +57,7 @@ export function NeedProgressBar({
   const percent = getNeedFulfilmentPercent(need);
   const barFillClass =
     need.status === 'FULFILLED'
-      ? 'bg-[#3A7D56]'
+      ? 'bg-[#3A2016]'
       : need.status === 'CLOSED'
         ? 'bg-[#A68B7E]'
         : 'bg-[#B85F38]';
