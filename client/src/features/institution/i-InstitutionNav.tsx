@@ -84,8 +84,8 @@ export function InstitutionDesktopNav({
         : item.matches(pathname);
     const className = `inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-semibold transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E9B68F] ${
       active
-        ? 'bg-[#FCF4EE] text-[#3A2016] shadow-[0_2px_8px_rgba(0,0,0,0.18)]'
-        : 'text-[#F6E8DF]/85 hover:bg-white/10 hover:text-[#FCF4EE]'
+        ? 'bg-[#E9B68F] text-[#3A2016] shadow-[0_2px_10px_rgba(233,182,143,0.28)]'
+        : 'text-[#FCF4EE] hover:bg-white/10 hover:text-[#FCF4EE]'
     }`;
 
     if (onSelectSection) {
@@ -116,8 +116,8 @@ export function InstitutionDesktopNav({
     );
   };
 
-  const createButtonClass = `mx-1.5 flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full bg-[#B85F38] text-[#FCF4EE] ring-2 ring-[#E9B68F]/70 shadow-[0_4px_14px_rgba(184,95,56,0.45)] transition-all duration-150 hover:scale-105 hover:bg-[#C26A3F] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FCF4EE] ${
-    isCreateActive ? 'ring-[#FCF4EE] bg-[#C26A3F]' : ''
+  const createButtonClass = `mx-1.5 flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full bg-[#B85F38] text-white ring-2 shadow-[0_4px_14px_rgba(184,95,56,0.45)] transition-all duration-150 hover:scale-105 hover:bg-[#C26A3F] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FCF4EE] ${
+    isCreateActive ? 'ring-[#E9B68F]' : 'ring-[#E9B68F]/70'
   }`;
 
   return (
@@ -135,7 +135,7 @@ export function InstitutionDesktopNav({
           title="Create Request"
           className={createButtonClass}
         >
-          <Plus className="h-5 w-5" strokeWidth={2.5} aria-hidden="true" />
+          <Plus className="h-5 w-5 text-white" strokeWidth={2.5} aria-hidden="true" />
         </button>
       ) : (
         <Link
@@ -145,7 +145,7 @@ export function InstitutionDesktopNav({
           aria-current={isCreateActive ? 'page' : undefined}
           className={createButtonClass}
         >
-          <Plus className="h-5 w-5" strokeWidth={2.5} aria-hidden="true" />
+          <Plus className="h-5 w-5 text-white" strokeWidth={2.5} aria-hidden="true" />
         </Link>
       )}
 

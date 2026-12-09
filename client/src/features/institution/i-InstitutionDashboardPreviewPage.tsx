@@ -1,18 +1,14 @@
 import { useMemo, useState } from 'react';
 import {
   AlertCircle,
-  Building2,
   Check,
   Clock,
   Edit3,
   Eye,
   Lock,
-  MapPin,
   PackageCheck,
   PlusCircle,
   RefreshCw,
-  ShieldAlert,
-  UserCheck,
   X,
 } from 'lucide-react';
 import { Navigate } from 'react-router-dom';
@@ -21,6 +17,7 @@ import { Card } from '../../components/common/Card';
 import { InstitutionDashboardChrome } from './i-InstitutionDashboardLayout';
 import { InstitutionDashboardHomeContent } from './i-InstitutionDashboardPage';
 import type { InstitutionNavSectionId } from './i-InstitutionNav';
+import { InstitutionProfileContent } from './i-InstitutionProfilePage';
 import { InstitutionShell } from './i-InstitutionShell';
 import {
   NeedCategoryPill,
@@ -468,78 +465,11 @@ export function InstitutionDashboardPreviewPage() {
         )}
 
         {activeSection === 'profile' && (
-          <Card className="mx-auto max-w-4xl space-y-5 p-5 sm:p-7">
-            <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[#EBD4C6] pb-4">
-              <div>
-                <span className="inline-flex items-center gap-1 rounded-full border border-[#B85F38]/35 bg-[#F2D9C9] px-2.5 py-0.5 text-[10px] font-bold uppercase text-[#B85F38]">
-                  <ShieldAlert className="h-3 w-3" aria-hidden="true" />
-                  Verification {application.verificationStatus}
-                </span>
-                <h1 className="mt-2 font-display text-2xl text-[#2B1A12] sm:text-3xl">
-                  {application.name}
-                </h1>
-                <p className="mt-1 text-xs text-[#8A6A5C]">{application.description}</p>
-              </div>
-
-              <Button
-                type="button"
-                variant="secondary"
-                icon={Edit3}
-                iconPosition="left"
-                onClick={() => triggerBlockedAction('Modify Institution Profile')}
-                className="min-h-[40px] px-4 py-2 text-xs"
-              >
-                Update Profile
-              </Button>
-            </div>
-
-            <div className="grid gap-4 text-xs sm:grid-cols-2">
-              <div className="flex items-start gap-3 rounded-2xl border border-[#EBD4C6] bg-[#F6E8DF]/65 p-4">
-                <Building2 className="mt-0.5 h-4 w-4 shrink-0 text-[#B85F38]" aria-hidden="true" />
-                <div>
-                  <p className="font-semibold uppercase tracking-wide text-[#8A6A5C]">
-                    Institution Details
-                  </p>
-                  <p className="mt-1 font-semibold text-[#2B1A12]">
-                    Reg. No.: {application.registrationNumber ?? 'Not provided'}
-                  </p>
-                  <p className="text-[#8A6A5C]">{application.contactEmail}</p>
-                </div>
-              </div>
-
-              <div className="flex items-start gap-3 rounded-2xl border border-[#EBD4C6] bg-[#F6E8DF]/65 p-4">
-                <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-[#B85F38]" aria-hidden="true" />
-                <div>
-                  <p className="font-semibold uppercase tracking-wide text-[#8A6A5C]">
-                    Location
-                  </p>
-                  <p className="mt-1 font-medium text-[#2B1A12]">
-                    {application.address.street}
-                  </p>
-                  <p className="text-[#8A6A5C]">
-                    {application.address.district}, {application.address.state}
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex items-start gap-3 rounded-2xl border border-[#EBD4C6] bg-[#F6E8DF]/65 p-4 sm:col-span-2">
-                <UserCheck className="mt-0.5 h-4 w-4 shrink-0 text-[#B85F38]" aria-hidden="true" />
-                <div>
-                  <p className="font-semibold uppercase tracking-wide text-[#8A6A5C]">
-                    Authorized Representative
-                  </p>
-                  <p className="mt-1 font-semibold text-[#2B1A12]">
-                    {application.representative.fullName} (
-                    {application.representative.designation})
-                  </p>
-                  <p className="text-[#8A6A5C]">
-                    {application.representative.email} ·{' '}
-                    {application.representative.contactPhone}
-                  </p>
-                </div>
-              </div>
-            </div>
-          </Card>
+          <InstitutionProfileContent
+            dashboard={demoDashboard}
+            isPreviewMode
+            onPreviewBlockedAction={triggerBlockedAction}
+          />
         )}
       </div>
     </InstitutionDashboardChrome>

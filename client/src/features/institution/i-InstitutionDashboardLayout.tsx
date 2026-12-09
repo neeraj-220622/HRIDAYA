@@ -5,13 +5,11 @@ import {
   Eye,
   HeartHandshake,
   Loader2,
-  LogOut,
   RefreshCw,
 } from 'lucide-react';
-import { Link, Navigate, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useLocation } from 'react-router-dom';
 import { Button } from '../../components/common/Button';
 import { Card } from '../../components/common/Card';
-import { useAuth } from '../../context/AuthContext';
 import {
   InstitutionDesktopNav,
   InstitutionMobileBottomNav,
@@ -53,28 +51,39 @@ export function InstitutionDashboardChrome({
   onPreviewCreateAction,
   children,
 }: InstitutionDashboardChromeProps) {
-  const { logout } = useAuth();
-  const navigate = useNavigate();
+  const { pathname } = useLocation();
   const initials = getInstitutionInitials(institution.name);
+  const isProfileActive =
+    activeSection !== undefined
+      ? activeSection === 'profile'
+      : pathname === INSTITUTION_ROUTES.PROFILE;
 
-  const handleLogout = () => {
-    logout();
-    navigate('/login', { replace: true });
-  };
-
-  const profileTriggerClass =
-    'flex min-w-0 max-w-[200px] cursor-pointer items-center gap-2.5 rounded-full border border-[#EBD4C6] bg-[#F6E8DF] py-1 pl-1.5 pr-3 text-left transition-colors hover:border-[#B85F38]/50 hover:bg-[#F2D9C9] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B85F38]';
+  const profileTriggerClass = `flex min-w-0 max-w-[210px] cursor-pointer items-center gap-2.5 rounded-full border py-1 pl-1.5 pr-3.5 text-left transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B85F38] ${
+    isProfileActive
+      ? 'border-[#3A2016]/25 bg-[#E9B68F] text-[#3A2016] shadow-[0_2px_10px_rgba(58,32,22,0.14)]'
+      : 'border-[#3A2016] bg-[#3A2016] text-[#FCF4EE] hover:bg-[#4D2C20]'
+  }`;
 
   const profileContent = (
     <>
-      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#3A2016] text-xs font-bold tracking-wide text-[#FCF4EE]">
+      <span
+        className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-bold tracking-wide transition-colors ${
+          isProfileActive
+            ? 'bg-[#3A2016] text-[#FCF4EE]'
+            : 'bg-[#E9B68F] text-[#3A2016]'
+        }`}
+      >
         {initials}
       </span>
       <span className="hidden min-w-0 sm:block">
-        <span className="block truncate text-xs font-semibold text-[#2B1A12]">
+        <span className="block truncate text-xs font-semibold">
           {institution.name}
         </span>
-        <span className="block truncate text-[10px] font-medium text-[#8A6A5C]">
+        <span
+          className={`block truncate text-[10px] font-medium ${
+            isProfileActive ? 'text-[#3A2016]/85' : 'text-[#E9B68F]'
+          }`}
+        >
           {isPreviewMode ? 'Preview Profile' : 'Profile'}
         </span>
       </span>
@@ -138,13 +147,14 @@ export function InstitutionDashboardChrome({
             />
           </div>
 
-          {/* RIGHT: Institution Name + Avatar + Profile Access (+ Logout) */}
+          {/* RIGHT: Institution Name + Avatar + Profile Access (Logout removed from header) */}
           <div className="flex items-center gap-2 justify-self-end">
             {onSelectSection ? (
               <button
                 type="button"
                 onClick={() => onSelectSection('profile')}
                 aria-label="View Institution Profile"
+                aria-current={isProfileActive ? 'page' : undefined}
                 className={profileTriggerClass}
               >
                 {profileContent}
@@ -153,6 +163,7 @@ export function InstitutionDashboardChrome({
               <Link
                 to={INSTITUTION_ROUTES.PROFILE}
                 aria-label="View Institution Profile"
+                aria-current={isProfileActive ? 'page' : undefined}
                 className={profileTriggerClass}
               >
                 {profileContent}
@@ -169,16 +180,6 @@ export function InstitutionDashboardChrome({
                 <span>Status</span>
               </Link>
             )}
-
-            <button
-              type="button"
-              onClick={handleLogout}
-              title="Logout"
-              aria-label="Logout"
-              className="inline-flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full border border-[#EBD4C6] bg-[#FCF4EE] text-[#3A2016] transition-colors hover:border-[#3A2016] hover:bg-[#3A2016] hover:text-[#FCF4EE] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B85F38]"
-            >
-              <LogOut className="h-4 w-4" aria-hidden="true" />
-            </button>
           </div>
         </div>
       </header>
