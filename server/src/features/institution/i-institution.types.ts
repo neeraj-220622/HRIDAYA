@@ -1,4 +1,5 @@
 import type {
+  InspectionRecommendation,
   InstitutionDocumentCategory,
   InstitutionType,
   VerificationStatus,
@@ -56,13 +57,22 @@ export interface SafeInstitutionRepresentativeDto {
 }
 
 export interface SafeVerificationTrackingDto {
+  assignedOfficerId: string | null;
   assignedOfficerName: string | null;
   assignedAt: string | null;
   visitStatus: VisitStatus;
   appointmentDate: string | null;
   appointmentTime: string | null;
+  visitAcknowledgedAt: string | null;
+  visitRescheduleRequested: boolean;
+  visitRescheduleRequestedAt: string | null;
+  visitReschedulePreferredDate: string | null;
+  visitReschedulePreferredTime: string | null;
+  visitRescheduleReason: string | null;
   visitCompletedAt: string | null;
   authorizedVisitNotes: string | null;
+  inspectionRecommendation: InspectionRecommendation | null;
+  inspectionFindings: string | null;
   inspectionReportSubmitted: boolean;
   inspectionReportSubmittedAt: string | null;
   decidedAt: string | null;

@@ -1,15 +1,13 @@
 import { useMemo, useState } from 'react';
 import {
   AlertCircle,
-  Check,
+  ClipboardList,
   Clock,
-  Edit3,
   Eye,
+  HeartHandshake,
   Lock,
-  PackageCheck,
   PlusCircle,
   RefreshCw,
-  X,
 } from 'lucide-react';
 import { Navigate } from 'react-router-dom';
 import { Button } from '../../components/common/Button';
@@ -19,148 +17,29 @@ import { InstitutionDashboardHomeContent } from './i-InstitutionDashboardPage';
 import type { InstitutionNavSectionId } from './i-InstitutionNav';
 import { InstitutionProfileContent } from './i-InstitutionProfilePage';
 import { InstitutionShell } from './i-InstitutionShell';
-import {
-  NeedCategoryPill,
-  NeedProgressBar,
-  NeedStatusBadge,
-  NeedUrgencyBadge,
-} from './i-NeedStatusBadge';
 import { INSTITUTION_ROUTES } from './i-institution.routes';
 import type {
   InstitutionApplication,
   InstitutionDashboardData,
 } from './i-institution.types';
-import type { InstitutionNeed } from './i-need.types';
 import { useInstitutionApplication } from './i-useInstitutionApplication';
 
 const BLOCKED_PREVIEW_MESSAGE =
-  'This feature becomes available after your institution is approved.';
+  'This operational action becomes available after your institution is verified and approved.';
 
-function buildDemoDashboardData(
+function buildRealAccountPreviewData(
   application: InstitutionApplication
 ): InstitutionDashboardData {
   return {
     institution: application,
     stats: {
-      activeRequests: 3,
-      incomingContributions: 2,
-      fulfilledRequests: 5,
+      activeRequests: 0,
+      incomingContributions: 0,
+      fulfilledRequests: 0,
     },
-    recentRequests: [
-      {
-        id: 'demo-need-1',
-        title: 'Demo · Monthly Rice & Pulses Supply',
-        category: 'GROCERIES',
-        quantityRequired: 100,
-        remainingQuantity: 40,
-        unit: 'kg',
-        urgency: 'HIGH',
-        status: 'PARTIALLY_FULFILLED',
-        createdAt: '2026-12-08T10:00:00.000Z',
-      },
-      {
-        id: 'demo-need-2',
-        title: 'Demo · Winter Blankets for Residents',
-        category: 'CLOTHING',
-        quantityRequired: 40,
-        remainingQuantity: 40,
-        unit: 'pieces',
-        urgency: 'MEDIUM',
-        status: 'ACTIVE',
-        createdAt: '2026-12-07T09:30:00.000Z',
-      },
-    ],
-    recentContributions: [
-      {
-        id: 'demo-contrib-1',
-        needTitle: 'Demo · Monthly Rice & Pulses Supply',
-        donorName: 'Demo · Shanti Residency Group',
-        contributionType: 'Demo · Community Group',
-        quantity: 60,
-        unit: 'kg',
-        status: 'DEMO · PENDING REVIEW',
-        createdAt: '2026-12-08T14:15:00.000Z',
-      },
-      {
-        id: 'demo-contrib-2',
-        needTitle: 'Demo · School Notebook Sets',
-        donorName: 'Demo · Aarav Sharma',
-        contributionType: 'Demo · Individual Donor',
-        quantity: 30,
-        unit: 'sets',
-        status: 'DEMO · SCHEDULED PICKUP',
-        createdAt: '2026-12-06T11:20:00.000Z',
-      },
-    ],
+    recentRequests: [],
+    recentContributions: [],
   };
-}
-
-function buildDemoNeedsList(institutionId: string): InstitutionNeed[] {
-  return [
-    {
-      id: 'demo-need-1',
-      institutionId,
-      title: 'Demo · Monthly Rice & Pulses Supply',
-      category: 'GROCERIES',
-      itemName: 'Sona Masoori Rice (Demo Sample)',
-      description:
-        'Sample requirement demonstrating collaborative multi-donor fulfilment progress.',
-      additionalDetails: 'Demo example · No real submission stored.',
-      quantityRequired: 100,
-      fulfilledQuantity: 60,
-      remainingQuantity: 40,
-      unit: 'kg',
-      urgency: 'HIGH',
-      status: 'PARTIALLY_FULFILLED',
-      requiredByDate: '2026-12-20T00:00:00.000Z',
-      closedAt: null,
-      closeReason: null,
-      createdAt: '2026-12-08T10:00:00.000Z',
-      updatedAt: '2026-12-08T14:15:00.000Z',
-    },
-    {
-      id: 'demo-need-2',
-      institutionId,
-      title: 'Demo · Winter Blankets for Residents',
-      category: 'CLOTHING',
-      itemName: 'Woollen Blankets (Demo Sample)',
-      description:
-        'Sample active requirement illustrating priority, unit quantities, and action controls.',
-      additionalDetails: 'Demo example · Actions locked until institution approval.',
-      quantityRequired: 40,
-      fulfilledQuantity: 0,
-      remainingQuantity: 40,
-      unit: 'pieces',
-      urgency: 'MEDIUM',
-      status: 'ACTIVE',
-      requiredByDate: '2026-12-25T00:00:00.000Z',
-      closedAt: null,
-      closeReason: null,
-      createdAt: '2026-12-07T09:30:00.000Z',
-      updatedAt: '2026-12-07T09:30:00.000Z',
-    },
-    {
-      id: 'demo-need-3',
-      institutionId,
-      title: 'Demo · First Aid & Hygiene Kits',
-      category: 'MEDICINE',
-      itemName: 'Basic Health Kits (Demo Sample)',
-      description:
-        'Sample fulfilled entry demonstrating completed requirement history.',
-      additionalDetails: '',
-      quantityRequired: 15,
-      fulfilledQuantity: 15,
-      remainingQuantity: 0,
-      unit: 'kits',
-      urgency: 'LOW',
-      status: 'FULFILLED',
-      requiredByDate: '2026-12-05T00:00:00.000Z',
-      closedAt: null,
-      closeReason: null,
-      createdAt: '2026-12-01T08:00:00.000Z',
-      updatedAt: '2026-12-05T17:00:00.000Z',
-    },
-  ];
 }
 
 export function InstitutionDashboardPreviewPage() {
@@ -171,13 +50,8 @@ export function InstitutionDashboardPreviewPage() {
     message: string;
   } | null>(null);
 
-  const demoDashboard = useMemo(
-    () => (application ? buildDemoDashboardData(application) : null),
-    [application]
-  );
-
-  const demoNeeds = useMemo(
-    () => (application ? buildDemoNeedsList(application.id) : []),
+  const previewDashboard = useMemo(
+    () => (application ? buildRealAccountPreviewData(application) : null),
     [application]
   );
 
@@ -226,7 +100,7 @@ export function InstitutionDashboardPreviewPage() {
     return <Navigate to={INSTITUTION_ROUTES.REJECTED} replace />;
   }
 
-  if (!demoDashboard) {
+  if (!previewDashboard) {
     return null;
   }
 
@@ -267,7 +141,7 @@ export function InstitutionDashboardPreviewPage() {
 
         {activeSection === 'home' && (
           <InstitutionDashboardHomeContent
-            dashboard={demoDashboard}
+            dashboard={previewDashboard}
             isPreviewMode
             onPreviewBlockedAction={triggerBlockedAction}
             onPreviewNavigateSection={(section) => {
@@ -284,14 +158,14 @@ export function InstitutionDashboardPreviewPage() {
                 <div>
                   <span className="inline-flex items-center gap-1 rounded-full border border-[#B85F38]/35 bg-[#F2D9C9] px-2.5 py-0.5 text-[10px] font-bold uppercase text-[#B85F38]">
                     <Eye className="h-3 w-3" aria-hidden="true" />
-                    Demo Requests Preview
+                    Verification Required
                   </span>
                   <h1 className="mt-2 font-display text-2xl text-[#2B1A12] sm:text-3xl">
-                    Institutional Requirements (Demo)
+                    Institutional Requirements
                   </h1>
                   <p className="mt-1 text-xs text-[#8A6A5C]">
-                    Sample view showing how you will publish, edit, and close resource
-                    needs once approved.
+                    Requirements created for {application.name} will be managed here once your
+                    verification reaches APPROVED status.
                   </p>
                 </div>
 
@@ -306,55 +180,21 @@ export function InstitutionDashboardPreviewPage() {
               </div>
             </Card>
 
-            <div className="grid gap-4 lg:grid-cols-2">
-              {demoNeeds.map((need) => (
-                <Card key={need.id} className="space-y-4 p-5 sm:p-6">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <NeedCategoryPill category={need.category} />
-                      <NeedUrgencyBadge urgency={need.urgency} />
-                      <span className="rounded-full border border-[#B85F38]/40 bg-[#F2D9C9] px-2 py-0.5 text-[10px] font-bold uppercase text-[#B85F38]">
-                        DEMO
-                      </span>
-                    </div>
-                    <NeedStatusBadge status={need.status} />
-                  </div>
-
-                  <div>
-                    <h2 className="font-display text-xl text-[#2B1A12]">
-                      {need.title}
-                    </h2>
-                    <p className="mt-1 text-xs text-[#8A6A5C]">{need.description}</p>
-                  </div>
-
-                  <NeedProgressBar need={need} />
-
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#EBD4C6] pt-3 text-xs">
-                    <span className="font-semibold text-[#8A6A5C]">
-                      Demo Sample Entry
-                    </span>
-                    <div className="flex gap-2">
-                      <button
-                        type="button"
-                        onClick={() => triggerBlockedAction('Edit Requirement')}
-                        className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-[#EBD4C6] bg-[#F6E8DF] px-3 py-1 font-semibold text-[#3A2016] hover:bg-[#F2D9C9]"
-                      >
-                        <Edit3 className="h-3 w-3" aria-hidden="true" />
-                        Edit
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => triggerBlockedAction('Close Requirement')}
-                        className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-[#EBD4C6] bg-[#FCF4EE] px-3 py-1 font-semibold text-[#8E2A1E] hover:bg-[#F9E3DF]"
-                      >
-                        <X className="h-3 w-3" aria-hidden="true" />
-                        Close
-                      </button>
-                    </div>
-                  </div>
-                </Card>
-              ))}
-            </div>
+            <Card className="p-6 sm:p-8">
+              <div className="flex flex-col items-start gap-3.5 rounded-2xl border border-dashed border-[#EBD4C6] bg-[#F6E8DF]/55 p-6">
+                <ClipboardList className="h-7 w-7 text-[#B85F38]" aria-hidden="true" />
+                <div className="space-y-1">
+                  <h2 className="text-sm font-semibold text-[#2B1A12]">
+                    No published requirements yet
+                  </h2>
+                  <p className="max-w-xl text-xs leading-relaxed text-[#8A6A5C]">
+                    Your account ({application.name}) is currently in{' '}
+                    <strong>{application.verificationStatus}</strong> status. No live requirements
+                    exist before verification approval.
+                  </p>
+                </div>
+              </div>
+            </Card>
           </div>
         )}
 
@@ -363,72 +203,31 @@ export function InstitutionDashboardPreviewPage() {
             <Card className="p-5 sm:p-7">
               <span className="inline-flex items-center gap-1 rounded-full border border-[#B85F38]/35 bg-[#F2D9C9] px-2.5 py-0.5 text-[10px] font-bold uppercase text-[#B85F38]">
                 <Eye className="h-3 w-3" aria-hidden="true" />
-                Demo Donations Preview
+                Verification Required
               </span>
               <h1 className="mt-2 font-display text-2xl text-[#2B1A12] sm:text-3xl">
-                Incoming Contributions (Demo)
+                Incoming Contributions
               </h1>
               <p className="mt-1 text-xs text-[#8A6A5C]">
-                Every contribution brings your institution one step closer to meeting its
-                needs. Sample demo entries shown — Accept &amp; Reject remain locked.
+                Donor and community pledges for {application.name} will appear here once your
+                institution is verified and active requirements are published.
               </p>
             </Card>
 
-            <div className="grid gap-4 md:grid-cols-2">
-              {demoDashboard.recentContributions.map((item) => (
-                <Card key={item.id} className="space-y-4 p-5 sm:p-6">
-                  <div className="flex items-start justify-between gap-3">
-                    <div>
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="rounded-full border border-[#B85F38]/35 bg-[#F2D9C9] px-2.5 py-0.5 text-[10px] font-bold uppercase text-[#B85F38]">
-                          DEMO SAMPLE
-                        </span>
-                        <span className="rounded-full border border-[#EBD4C6] bg-[#F6E8DF] px-2.5 py-0.5 text-[10px] font-semibold text-[#8A6A5C]">
-                          {item.contributionType}
-                        </span>
-                      </div>
-                      <h2 className="mt-2 font-display text-xl text-[#2B1A12]">
-                        {item.donorName}
-                      </h2>
-                      <p className="mt-1 text-xs text-[#8A6A5C]">
-                        For: <strong className="text-[#3A2016]">{item.needTitle}</strong> ·{' '}
-                        {item.quantity} {item.unit}
-                      </p>
-                    </div>
-                    <span className="rounded-full border border-[#EBD4C6] bg-[#F6E8DF] px-2.5 py-1 text-[11px] font-semibold text-[#3A2016]">
-                      {item.status}
-                    </span>
-                  </div>
-
-                  <div className="flex flex-wrap gap-2 border-t border-[#EBD4C6] pt-3.5 text-xs">
-                    <button
-                      type="button"
-                      onClick={() => triggerBlockedAction('Accept Contribution')}
-                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-[#3A2016] px-3.5 py-2 font-semibold text-[#FCF4EE] hover:bg-[#B85F38]"
-                    >
-                      <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                      Accept
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => triggerBlockedAction('Reject Contribution')}
-                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[#EBD4C6] bg-[#FCF4EE] px-3.5 py-2 font-semibold text-[#8E2A1E] hover:bg-[#F9E3DF]"
-                    >
-                      <X className="h-3.5 w-3.5" aria-hidden="true" />
-                      Reject
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => triggerBlockedAction('Confirm Delivery')}
-                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[#B85F38]/40 bg-[#F6E8DF] px-3.5 py-2 font-semibold text-[#3A2016] hover:bg-[#F2D9C9]"
-                    >
-                      <PackageCheck className="h-3.5 w-3.5 text-[#B85F38]" aria-hidden="true" />
-                      Confirm Delivery
-                    </button>
-                  </div>
-                </Card>
-              ))}
-            </div>
+            <Card className="p-6 sm:p-8">
+              <div className="flex flex-col items-start gap-3.5 rounded-2xl border border-dashed border-[#EBD4C6] bg-[#F6E8DF]/55 p-6">
+                <HeartHandshake className="h-7 w-7 text-[#B85F38]" aria-hidden="true" />
+                <div className="space-y-1">
+                  <h2 className="text-sm font-semibold text-[#2B1A12]">
+                    No incoming contributions recorded
+                  </h2>
+                  <p className="max-w-xl text-xs leading-relaxed text-[#8A6A5C]">
+                    Contribution review, pickup coordination, delivery tracking, and receipt
+                    confirmation unlock after final verification approval.
+                  </p>
+                </div>
+              </div>
+            </Card>
           </div>
         )}
 
@@ -437,36 +236,35 @@ export function InstitutionDashboardPreviewPage() {
             <div className="border-b border-[#EBD4C6] pb-4">
               <span className="inline-flex items-center gap-1 rounded-full border border-[#B85F38]/35 bg-[#F2D9C9] px-2.5 py-0.5 text-[10px] font-bold uppercase text-[#B85F38]">
                 <Clock className="h-3 w-3" aria-hidden="true" />
-                Demo History Preview
+                Verification Required
               </span>
               <h1 className="mt-2 font-display text-2xl text-[#2B1A12] sm:text-3xl">
-                Fulfilment History (Demo)
+                Fulfilment History
               </h1>
               <p className="mt-1 text-xs text-[#8A6A5C]">
-                Illustrative archive of past fulfilled requests once your institution
-                starts receiving community support.
+                Completed requests and confirmed contribution receipts for {application.name} will
+                be archived here automatically.
               </p>
             </div>
 
-            <div className="rounded-2xl border border-[#EBD4C6] bg-[#F6E8DF]/65 p-4 text-xs">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="font-semibold text-[#2B1A12]">
-                  Demo · First Aid &amp; Hygiene Kits (15 / 15 kits fulfilled)
+            <div className="flex flex-col items-start gap-3.5 rounded-2xl border border-dashed border-[#EBD4C6] bg-[#F6E8DF]/55 p-6 text-xs">
+              <Clock className="h-7 w-7 text-[#B85F38]" aria-hidden="true" />
+              <div className="space-y-1">
+                <p className="text-sm font-semibold text-[#2B1A12]">
+                  No completed fulfilment records yet
                 </p>
-                <span className="rounded-full border border-[#3A2016]/30 bg-[#3A2016] px-2.5 py-0.5 font-semibold text-[#FCF4EE]">
-                  DEMO · FULFILLED
-                </span>
+                <p className="max-w-xl leading-relaxed text-[#8A6A5C]">
+                  Current verification status: <strong>{application.verificationStatus}</strong>.
+                  Historical logs appear here once verified operations begin.
+                </p>
               </div>
-              <p className="mt-1 text-[#8A6A5C]">
-                Sample completed entry for visual demonstration only.
-              </p>
             </div>
           </Card>
         )}
 
         {activeSection === 'profile' && (
           <InstitutionProfileContent
-            dashboard={demoDashboard}
+            dashboard={previewDashboard}
             isPreviewMode
             onPreviewBlockedAction={triggerBlockedAction}
           />

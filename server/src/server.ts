@@ -1,6 +1,7 @@
 import http from 'http';
 import { env } from './config/env';
 import { connectDatabase, disconnectDatabase } from './config/database';
+import { ensureInstitutionIndexes } from './features/institution/i-contribution.service';
 import { createApp } from './app';
 
 let server: http.Server | null = null;
@@ -8,6 +9,7 @@ let server: http.Server | null = null;
 async function startServer(): Promise<void> {
   try {
     await connectDatabase();
+    await ensureInstitutionIndexes();
 
     const app = createApp();
     server = app.listen(env.PORT, () => {

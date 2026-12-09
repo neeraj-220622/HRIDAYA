@@ -1,10 +1,12 @@
 import { Navigate, Route, Routes } from 'react-router-dom';
+import { AdminVerificationPage } from './features/institution/i-AdminVerificationPage';
 import { InstitutionCreateNeedPage } from './features/institution/i-InstitutionCreateNeedPage';
 import { InstitutionDashboardPage } from './features/institution/i-InstitutionDashboardPage';
 import { InstitutionDashboardPreviewPage } from './features/institution/i-InstitutionDashboardPreviewPage';
 import { InstitutionDonationDetailPage } from './features/institution/i-InstitutionDonationDetailPage';
 import { InstitutionDonationsPage } from './features/institution/i-InstitutionDonationsPage';
 import { InstitutionEntryRedirect } from './features/institution/i-InstitutionEntryRedirect';
+import { InstitutionHistoryPage } from './features/institution/i-InstitutionHistoryPage';
 import { InstitutionNeedDetailPage } from './features/institution/i-InstitutionNeedDetailPage';
 import { InstitutionNeedsPage } from './features/institution/i-InstitutionNeedsPage';
 import { InstitutionOnboardingPage } from './features/institution/i-InstitutionOnboardingPage';
@@ -12,6 +14,7 @@ import { InstitutionPendingPage } from './features/institution/i-InstitutionPend
 import { InstitutionProfilePage } from './features/institution/i-InstitutionProfilePage';
 import { InstitutionRejectedPage } from './features/institution/i-InstitutionRejectedPage';
 import { InstitutionWorkspacePage } from './features/institution/i-InstitutionWorkspacePage';
+import { OfficerVerificationPage } from './features/institution/i-OfficerVerificationPage';
 import { INSTITUTION_ROUTES } from './features/institution/i-institution.routes';
 import { HealthStatus } from './pages/HealthStatus';
 import { Home } from './pages/Home';
@@ -80,7 +83,7 @@ export default function App() {
         />
         <Route
           path={INSTITUTION_ROUTES.HISTORY}
-          element={<InstitutionWorkspacePage section="history" />}
+          element={<InstitutionHistoryPage />}
         />
         <Route
           path={INSTITUTION_ROUTES.PROFILE}
@@ -113,6 +116,28 @@ export default function App() {
         <Route
           path="/restaurant/dashboard"
           element={<RoleDashboardPlaceholder area="restaurant" />}
+        />
+      </Route>
+
+      <Route
+        element={
+          <ProtectedRoute allowedRoles={['ADMIN']} />
+        }
+      >
+        <Route
+          path="/admin/verification"
+          element={<AdminVerificationPage />}
+        />
+      </Route>
+
+      <Route
+        element={
+          <ProtectedRoute allowedRoles={['VERIFICATION_OFFICER']} />
+        }
+      >
+        <Route
+          path="/officer/verification"
+          element={<OfficerVerificationPage />}
         />
       </Route>
 

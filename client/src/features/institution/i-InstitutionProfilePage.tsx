@@ -1,10 +1,13 @@
 import { useState, type ReactNode } from 'react';
 import {
+  AlertCircle,
   BadgeCheck,
   Bell,
   Building2,
+  CheckCircle2,
   ChevronRight,
   Clock,
+  Edit3,
   Eye,
   FileText,
   HelpCircle,
@@ -15,11 +18,16 @@ import {
   UserCheck,
 } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
+import { Button } from '../../components/common/Button';
 import { Card } from '../../components/common/Card';
 import { useAuth } from '../../context/AuthContext';
 import { DocumentPreviewModal } from './i-DocumentPreviewModal';
 import { InstitutionDashboardLayout } from './i-InstitutionDashboardLayout';
-import { formatDocumentSize } from './i-institution.service';
+import {
+  formatDocumentSize,
+  parseInstitutionServiceError,
+  updateInstitutionProfile,
+} from './i-institution.service';
 import { INSTITUTION_ROUTES } from './i-institution.routes';
 import {
   DOCUMENT_CATEGORY_LABELS,
@@ -39,12 +47,14 @@ export interface InstitutionProfileContentProps {
   dashboard: InstitutionDashboardData;
   isPreviewMode?: boolean;
   onPreviewBlockedAction?: (actionLabel: string) => void;
+  onProfileUpdated?: () => Promise<void>;
 }
 
 export function InstitutionProfileContent({
   dashboard,
   isPreviewMode = false,
   onPreviewBlockedAction,
+  onProfileUpdated,
 }: InstitutionProfileContentProps) {
   const { logout } = useAuth();
   const navigate = useNavigate();
@@ -54,6 +64,88 @@ export function InstitutionProfileContent({
     useState<ProfileMenuSectionId | null>('institution');
   const [previewDoc, setPreviewDoc] = useState<UploadedDocumentRecord | null>(null);
   const [confirmLogoutOpen, setConfirmLogoutOpen] = useState(false);
+
+  const [isEditingProfile, setIsEditingProfile] = useState(false);
+  const [isSavingProfile, setIsSavingProfile] = useState(false);
+  const [profileSaveError, setProfileSaveError] = useState<string | null>(null);
+  const [profileSaveSuccess, setProfileSaveSuccess] = useState<string | null>(null);
+  const [editValues, setEditValues] = useState({
+    description: institution.description,
+    contactEmail: institution.contactEmail,
+    contactPhone: institution.contactPhone,
+    residentCapacity:
+      institution.residentCapacity !== null
+        ? String(institution.residentCapacity)
+        : '',
+    representativeDesignation: institution.representative.designation,
+    representativeContactPhone: institution.representative.contactPhone,
+  });
+
+  const openProfileEditor = () => {
+    setEditValues({
+      description: institution.description,
+      contactEmail: institution.contactEmail,
+      contactPhone: institution.contactPhone,
+      residentCapacity:
+        institution.residentCapacity !== null
+          ? String(institution.residentCapacity)
+          : '',
+      representativeDesignation: institution.representative.designation,
+      representativeContactPhone: institution.representative.contactPhone,
+    });
+    setProfileSaveError(null);
+    setProfileSaveSuccess(null);
+    setIsEditingProfile(true);
+  };
+
+  const handleSaveProfile = async () => {
+    if (isPreviewMode) {
+      onPreviewBlockedAction?.('Update Institution Profile');
+      return;
+    }
+
+    const parsedCapacity = editValues.residentCapacity.trim()
+      ? Number(editValues.residentCapacity)
+      : undefined;
+
+    if (
+      parsedCapacity !== undefined &&
+      (!Number.isInteger(parsedCapacity) || parsedCapacity < 1 || parsedCapacity > 10000)
+    ) {
+      setProfileSaveError('Resident capacity must be a whole number between 1 and 10,000.');
+      return;
+    }
+
+    setIsSavingProfile(true);
+    setProfileSaveError(null);
+    setProfileSaveSuccess(null);
+
+    try {
+      await updateInstitutionProfile({
+        description: editValues.description.trim(),
+        contactEmail: editValues.contactEmail.trim(),
+        contactPhone: editValues.contactPhone.trim(),
+        ...(parsedCapacity !== undefined ? { residentCapacity: parsedCapacity } : {}),
+        representativeDesignation: editValues.representativeDesignation.trim(),
+        representativeContactPhone: editValues.representativeContactPhone.trim(),
+      });
+      setIsEditingProfile(false);
+      setProfileSaveSuccess('Institution profile changes saved to MongoDB.');
+      await onProfileUpdated?.();
+    } catch (err) {
+      const parsed = parseInstitutionServiceError(
+        err,
+        'Unable to save profile updates right now.'
+      );
+      if (parsed.status === 401) {
+        logout();
+        return;
+      }
+      setProfileSaveError(parsed.message);
+    } finally {
+      setIsSavingProfile(false);
+    }
+  };
 
   const toggleSection = (section: ProfileMenuSectionId) => {
     setExpandedSection((prev) => (prev === section ? null : section));
@@ -114,22 +206,155 @@ export function InstitutionProfileContent({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#EBD4C6] bg-[#F6E8DF]/70 px-3.5 py-2.5 text-[#6E5043]">
-            <span>
-              {isPreviewMode
-                ? 'Organization profile updates require approved institution status.'
-                : 'Verified legal registration details are locked. Contact verification support to amend official records.'}
-            </span>
-            {isPreviewMode && (
-              <button
-                type="button"
-                onClick={() => onPreviewBlockedAction?.('Update Institution Profile')}
-                className="cursor-pointer rounded-full border border-[#B85F38]/40 bg-[#FCF4EE] px-3 py-1 font-semibold text-[#3A2016] hover:bg-[#F2D9C9]"
-              >
-                Edit Profile
-              </button>
-            )}
-          </div>
+          {profileSaveSuccess && (
+            <div
+              role="status"
+              className="flex items-center gap-2 rounded-xl border border-[#B85F38]/40 bg-[#F2D9C9] px-3 py-2 text-xs font-medium text-[#3A2016]"
+            >
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-[#B85F38]" aria-hidden="true" />
+              <span>{profileSaveSuccess}</span>
+            </div>
+          )}
+
+          {isEditingProfile && !isPreviewMode ? (
+            <div className="space-y-3 rounded-xl border border-[#B85F38]/40 bg-[#FCF4EE] p-4">
+              <div className="flex items-center justify-between">
+                <p className="font-bold text-[#2B1A12]">Update Contact &amp; Care Details</p>
+                <button
+                  type="button"
+                  disabled={isSavingProfile}
+                  onClick={() => setIsEditingProfile(false)}
+                  className="cursor-pointer font-semibold text-[#8A6A5C] hover:text-[#3A2016]"
+                >
+                  Cancel
+                </button>
+              </div>
+
+              {profileSaveError && (
+                <div
+                  role="alert"
+                  className="flex items-start gap-2 rounded-xl border border-[#A8382A]/35 bg-[#F9E3DF] px-3 py-2 text-[#8E2A1E]"
+                >
+                  <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>{profileSaveError}</span>
+                </div>
+              )}
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="block font-semibold text-[#8A6A5C]">Institution Email</label>
+                  <input
+                    type="email"
+                    value={editValues.contactEmail}
+                    onChange={(e) =>
+                      setEditValues((p) => ({ ...p, contactEmail: e.target.value }))
+                    }
+                    className="mt-1 h-9 w-full rounded-xl border border-[#EBD4C6] bg-[#F6E8DF]/50 px-3 text-[#2B1A12]"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-[#8A6A5C]">Institution Phone</label>
+                  <input
+                    type="tel"
+                    value={editValues.contactPhone}
+                    onChange={(e) =>
+                      setEditValues((p) => ({ ...p, contactPhone: e.target.value }))
+                    }
+                    className="mt-1 h-9 w-full rounded-xl border border-[#EBD4C6] bg-[#F6E8DF]/50 px-3 text-[#2B1A12]"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-[#8A6A5C]">Resident Capacity</label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={10000}
+                    value={editValues.residentCapacity}
+                    onChange={(e) =>
+                      setEditValues((p) => ({ ...p, residentCapacity: e.target.value }))
+                    }
+                    className="mt-1 h-9 w-full rounded-xl border border-[#EBD4C6] bg-[#F6E8DF]/50 px-3 text-[#2B1A12]"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-[#8A6A5C]">Representative Designation</label>
+                  <input
+                    type="text"
+                    value={editValues.representativeDesignation}
+                    onChange={(e) =>
+                      setEditValues((p) => ({
+                        ...p,
+                        representativeDesignation: e.target.value,
+                      }))
+                    }
+                    className="mt-1 h-9 w-full rounded-xl border border-[#EBD4C6] bg-[#F6E8DF]/50 px-3 text-[#2B1A12]"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="block font-semibold text-[#8A6A5C]">Representative Phone</label>
+                  <input
+                    type="tel"
+                    value={editValues.representativeContactPhone}
+                    onChange={(e) =>
+                      setEditValues((p) => ({
+                        ...p,
+                        representativeContactPhone: e.target.value,
+                      }))
+                    }
+                    className="mt-1 h-9 w-full rounded-xl border border-[#EBD4C6] bg-[#F6E8DF]/50 px-3 text-[#2B1A12]"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="block font-semibold text-[#8A6A5C]">Care Overview</label>
+                  <textarea
+                    rows={3}
+                    value={editValues.description}
+                    onChange={(e) =>
+                      setEditValues((p) => ({ ...p, description: e.target.value }))
+                    }
+                    className="mt-1 w-full rounded-xl border border-[#EBD4C6] bg-[#F6E8DF]/50 px-3 py-2 text-[#2B1A12]"
+                  />
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-2">
+                <Button
+                  type="button"
+                  disabled={isSavingProfile}
+                  onClick={() => void handleSaveProfile()}
+                  className="min-h-[38px] px-5 py-1.5 text-xs"
+                >
+                  {isSavingProfile ? 'Saving...' : 'Save Changes'}
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#EBD4C6] bg-[#F6E8DF]/70 px-3.5 py-2.5 text-[#6E5043]">
+              <span>
+                {isPreviewMode
+                  ? 'Organization profile updates require approved institution status.'
+                  : 'Legal registration number and verified address remain locked; operational contacts can be updated.'}
+              </span>
+              {isPreviewMode ? (
+                <button
+                  type="button"
+                  onClick={() => onPreviewBlockedAction?.('Update Institution Profile')}
+                  className="cursor-pointer rounded-full border border-[#B85F38]/40 bg-[#FCF4EE] px-3 py-1 font-semibold text-[#3A2016] hover:bg-[#F2D9C9]"
+                >
+                  Edit Profile
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={openProfileEditor}
+                  className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-[#B85F38]/40 bg-[#FCF4EE] px-3 py-1 font-semibold text-[#3A2016] hover:bg-[#F2D9C9]"
+                >
+                  <Edit3 className="h-3 w-3 text-[#B85F38]" aria-hidden="true" />
+                  Edit Contact Details
+                </button>
+              )}
+            </div>
+          )}
         </div>
       ),
     },
@@ -353,7 +578,7 @@ export function InstitutionProfileContent({
               </p>
               {isPreviewMode && (
                 <p className="mt-0.5 text-[9px] font-bold uppercase tracking-wider text-[#B85F38]">
-                  DEMO
+                  Awaiting Approval
                 </p>
               )}
             </div>
@@ -367,7 +592,7 @@ export function InstitutionProfileContent({
               </p>
               {isPreviewMode && (
                 <p className="mt-0.5 text-[9px] font-bold uppercase tracking-wider text-[#B85F38]">
-                  DEMO
+                  Awaiting Approval
                 </p>
               )}
             </div>
@@ -381,7 +606,7 @@ export function InstitutionProfileContent({
               </p>
               {isPreviewMode && (
                 <p className="mt-0.5 text-[9px] font-bold uppercase tracking-wider text-[#B85F38]">
-                  DEMO
+                  Awaiting Approval
                 </p>
               )}
             </div>
@@ -499,7 +724,9 @@ export function InstitutionProfileContent({
 export function InstitutionProfilePage() {
   return (
     <InstitutionDashboardLayout>
-      {({ dashboard }) => <InstitutionProfileContent dashboard={dashboard} />}
+      {({ dashboard, reload }) => (
+        <InstitutionProfileContent dashboard={dashboard} onProfileUpdated={reload} />
+      )}
     </InstitutionDashboardLayout>
   );
 }

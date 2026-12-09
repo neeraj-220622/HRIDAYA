@@ -258,3 +258,69 @@ export async function fetchInstitutionDashboard(): Promise<InstitutionDashboardD
 
   return body.data;
 }
+
+export interface UpdateInstitutionProfilePayload {
+  description?: string;
+  contactEmail?: string;
+  contactPhone?: string;
+  residentCapacity?: number;
+  representativeDesignation?: string;
+  representativeContactPhone?: string;
+}
+
+export async function updateInstitutionProfile(
+  payload: UpdateInstitutionProfilePayload
+): Promise<InstitutionApplication> {
+  const response = await api.patch<InstitutionApiResponse>(
+    '/institutions/profile',
+    payload
+  );
+  const body = response.data;
+
+  if (!body?.success || !body.data?.institution) {
+    throw new Error(
+      body?.message || 'Unexpected response while updating institution profile.'
+    );
+  }
+
+  return body.data.institution;
+}
+
+export interface RequestVisitReschedulePayload {
+  preferredDate: string;
+  preferredTime: string;
+  reason: string;
+}
+
+export async function acknowledgeMyInstitutionVisit(): Promise<InstitutionApplication> {
+  const response = await api.patch<InstitutionApiResponse>(
+    '/institutions/me/visit/acknowledge'
+  );
+  const body = response.data;
+
+  if (!body?.success || !body.data?.institution) {
+    throw new Error(
+      body?.message || 'Unexpected response while acknowledging verification visit.'
+    );
+  }
+
+  return body.data.institution;
+}
+
+export async function requestMyInstitutionVisitReschedule(
+  payload: RequestVisitReschedulePayload
+): Promise<InstitutionApplication> {
+  const response = await api.patch<InstitutionApiResponse>(
+    '/institutions/me/visit/reschedule',
+    payload
+  );
+  const body = response.data;
+
+  if (!body?.success || !body.data?.institution) {
+    throw new Error(
+      body?.message || 'Unexpected response while submitting reschedule request.'
+    );
+  }
+
+  return body.data.institution;
+}

@@ -5,6 +5,7 @@ import { errorHandler, notFoundHandler } from './middleware/error.middleware';
 import authRoutes from './routes/auth.routes';
 import healthRoutes from './routes/health.routes';
 import institutionRoutes from './features/institution/i-institution.routes';
+import verificationRoutes from './features/institution/i-verification.routes';
 
 export function createApp(): Application {
   const app = express();
@@ -29,6 +30,7 @@ export function createApp(): Application {
   app.use('/api/health', healthRoutes);
   app.use('/api/auth', authRoutes);
   app.use('/api/institutions', institutionRoutes);
+  app.use('/api/verification', verificationRoutes);
 
   app.use(notFoundHandler);
   app.use(errorHandler);

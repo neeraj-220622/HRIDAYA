@@ -2058,3 +2058,715 @@ describe('Incoming Contributions API (/api/institutions/contributions)', () => {
     assert.equal(sharedNeed.reservedQuantity, 35);
   });
 });
+
+describe('Delivery, Receipt Confirmation, Profile Update & History APIs', () => {
+  function mockApprovedAccount(repId: Types.ObjectId, institutionId: Types.ObjectId) {
+    mock.method(User, 'findById', async () => ({
+      _id: repId,
+      name: 'Priya Nair',
+      email: 'priya@ashakiran.org',
+      phone: '9845098450',
+      role: 'INSTITUTION_REPRESENTATIVE',
+      isActive: true,
+    }));
+
+    mock.method(Institution, 'findOne', async () => ({
+      _id: institutionId,
+      name: 'Asha Kiran Children Home',
+      institutionType: 'ORPHANAGE',
+      registrationNumber: 'REG/KA/2021/0042',
+      description: 'Care home for children',
+      contactEmail: 'office@ashakiran.org',
+      contactPhone: '9876543210',
+      residentCapacity: 65,
+      address: {
+        street: '42 Main Road',
+        city: 'Bengaluru',
+        district: 'Bengaluru Urban',
+        state: 'Karnataka',
+        postalCode: '560004',
+        country: 'India',
+      },
+      representativeProfile: {
+        userId: repId,
+        designation: 'Managing Trustee',
+        contactPhone: '9845012345',
+      },
+      documents: [],
+      declarationAccepted: true,
+      verificationStatus: 'APPROVED',
+      verificationTracking: {
+        visitStatus: 'COMPLETED',
+        inspectionReportSubmitted: true,
+        decidedAt: new Date('2026-12-09T07:00:00.000Z'),
+      },
+      submittedAt: new Date('2026-12-08T09:00:00.000Z'),
+      isActive: true,
+      createdAt: new Date('2026-12-08T09:00:00.000Z'),
+      updatedAt: new Date('2026-12-09T07:00:00.000Z'),
+    }));
+  }
+
+  test('records delivery and confirms receipt while settling reservedQuantity into fulfilledQuantity atomically', async () => {
+    const repId = new Types.ObjectId();
+    const institutionId = new Types.ObjectId();
+    const needId = new Types.ObjectId();
+    const contribId = new Types.ObjectId();
+    const token = signTestJwt(repId.toString(), 'INSTITUTION_REPRESENTATIVE');
+    mockApprovedAccount(repId, institutionId);
+
+    const contribState: StoredContributionDoc = {
+      _id: contribId,
+      institutionId,
+      needId,
+      donorName: 'Indiranagar Community',
+      sourceType: 'COMMUNITY',
+      quantity: 40,
+      unit: 'kg',
+      status: 'ACCEPTED',
+      acceptedAt: new Date('2026-12-09T09:00:00.000Z'),
+      createdAt: new Date('2026-12-09T08:00:00.000Z'),
+    };
+
+    const needState: NeedCapacityRecord = {
+      _id: needId,
+      institutionId,
+      title: 'Rice Stock',
+      category: 'GROCERIES',
+      itemName: 'Rice',
+      quantityRequired: 50,
+      fulfilledQuantity: 0,
+      reservedQuantity: 40,
+      remainingQuantity: 50,
+      unit: 'kg',
+      status: 'ACTIVE',
+    };
+
+    mock.method(contributionStore, 'findById', async () => ({ ...contribState }));
+    mock.method(contributionStore, 'findNeedById', async () => ({ ...needState }));
+    mock.method(
+      contributionStore,
+      'runInOptionalTransaction',
+      async <T>(work: () => Promise<T>) => work()
+    );
+    mock.method(
+      contributionStore,
+      'markContributionDelivered',
+      async (params: { input: { method?: string; notes?: string } }) => {
+        if (contribState.status !== 'ACCEPTED') return null;
+        contribState.status = 'DELIVERED';
+        contribState.deliveredAt = new Date('2026-12-09T11:00:00.000Z');
+        contribState.pickupDetails = {
+          method: params.input.method ?? 'DROP_OFF',
+          notes: params.input.notes ?? null,
+        };
+        return { ...contribState };
+      }
+    );
+    mock.method(
+      contributionStore,
+      'claimContributionForReceipt',
+      async (params: { receivedQuantity: number; receiptNotes?: string }) => {
+        if (contribState.status !== 'DELIVERED') return null;
+        contribState.status = 'RECEIPT_CONFIRMED';
+        contribState.receivedQuantity = params.receivedQuantity;
+        contribState.receiptNotes = params.receiptNotes ?? null;
+        contribState.receiptConfirmedAt = new Date('2026-12-09T11:30:00.000Z');
+        return { ...contribState };
+      }
+    );
+    mock.method(
+      contributionStore,
+      'settleNeedOnReceipt',
+      async (params: { pledgedQuantity: number; receivedQuantity: number }) => {
+        needState.reservedQuantity = Math.max(
+          0,
+          (needState.reservedQuantity ?? 0) - params.pledgedQuantity
+        );
+        needState.fulfilledQuantity += params.receivedQuantity;
+        needState.remainingQuantity =
+          needState.quantityRequired - needState.fulfilledQuantity;
+        needState.status =
+          needState.remainingQuantity === 0 ? 'FULFILLED' : 'PARTIALLY_FULFILLED';
+        return { ...needState };
+      }
+    );
+
+    const delivRes = await requestJson<{ contribution: { status: string; deliveredAt: string } }>(
+      `/api/institutions/contributions/${contribId.toString()}/delivery`,
+      {
+        method: 'PATCH',
+        headers: { Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ method: 'DROP_OFF', notes: 'Dropped at reception' }),
+      }
+    );
+    assert.equal(delivRes.status, 200);
+    assert.equal(delivRes.body.data?.contribution.status, 'DELIVERED');
+    assert.equal(needState.fulfilledQuantity, 0);
+
+    // Over-pledged received quantity rejected
+    const badQtyRes = await requestJson(
+      `/api/institutions/contributions/${contribId.toString()}/confirm-receipt`,
+      {
+        method: 'PATCH',
+        headers: { Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ receivedQuantity: 45 }),
+      }
+    );
+    assert.equal(badQtyRes.status, 400);
+
+    // Confirm partial receipt 30 / 40 pledged -> releases 40 reserved, sets 30 fulfilled, 20 remaining
+    const confirmRes = await requestJson<{
+      contribution: { status: string; receivedQuantity: number; receiptNotes: string | null };
+      linkedNeed: {
+        reservedQuantity: number;
+        fulfilledQuantity: number;
+        remainingQuantity: number;
+        status: string;
+      };
+    }>(`/api/institutions/contributions/${contribId.toString()}/confirm-receipt`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${token}` },
+      body: JSON.stringify({
+        receivedQuantity: 30,
+        receiptNotes: '30 kg sacks verified',
+      }),
+    });
+    assert.equal(confirmRes.status, 200);
+    assert.equal(confirmRes.body.data?.contribution.status, 'RECEIPT_CONFIRMED');
+    assert.equal(confirmRes.body.data?.contribution.receivedQuantity, 30);
+    assert.equal(confirmRes.body.data?.linkedNeed.reservedQuantity, 0);
+    assert.equal(confirmRes.body.data?.linkedNeed.fulfilledQuantity, 30);
+    assert.equal(confirmRes.body.data?.linkedNeed.remainingQuantity, 20);
+    assert.equal(confirmRes.body.data?.linkedNeed.status, 'PARTIALLY_FULFILLED');
+
+    // Duplicate confirm blocked
+    const dupConfirmRes = await requestJson(
+      `/api/institutions/contributions/${contribId.toString()}/confirm-receipt`,
+      {
+        method: 'PATCH',
+        headers: { Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ receivedQuantity: 10 }),
+      }
+    );
+    assert.equal(dupConfirmRes.status, 409);
+  });
+
+  test('updates allowed profile fields and fetches real database history', async () => {
+    const repId = new Types.ObjectId();
+    const institutionId = new Types.ObjectId();
+    const token = signTestJwt(repId.toString(), 'INSTITUTION_REPRESENTATIVE');
+    mockApprovedAccount(repId, institutionId);
+
+    const forbiddenProfileRes = await requestJson('/api/institutions/profile', {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ verificationStatus: 'REJECTED' }),
+    });
+    assert.equal(forbiddenProfileRes.status, 400);
+
+    mock.method(Institution, 'findOneAndUpdate', async () => ({
+      _id: institutionId,
+      name: 'Asha Kiran Children Home',
+      institutionType: 'ORPHANAGE',
+      registrationNumber: 'REG/KA/2021/0042',
+      description: 'Updated description for 80 children residential support.',
+      contactEmail: 'updated@ashakiran.org',
+      contactPhone: '9876543210',
+      residentCapacity: 80,
+      address: {
+        street: '42 Main Road',
+        city: 'Bengaluru',
+        district: 'Bengaluru Urban',
+        state: 'Karnataka',
+        postalCode: '560004',
+        country: 'India',
+      },
+      representativeProfile: {
+        userId: repId,
+        designation: 'Executive Director',
+        contactPhone: '9845012345',
+      },
+      documents: [],
+      declarationAccepted: true,
+      verificationStatus: 'APPROVED',
+      verificationTracking: {
+        visitStatus: 'COMPLETED',
+        inspectionReportSubmitted: true,
+        decidedAt: new Date('2026-12-09T07:00:00.000Z'),
+      },
+      isActive: true,
+    }));
+
+    const updateRes = await requestJson<{
+      institution: { residentCapacity: number; representative: { designation: string } };
+    }>('/api/institutions/profile', {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${token}` },
+      body: JSON.stringify({
+        residentCapacity: 80,
+        contactEmail: 'updated@ashakiran.org',
+        representativeDesignation: 'Executive Director',
+      }),
+    });
+    assert.equal(updateRes.status, 200);
+    assert.equal(updateRes.body.data?.institution.residentCapacity, 80);
+    assert.equal(
+      updateRes.body.data?.institution.representative.designation,
+      'Executive Director'
+    );
+
+    mock.method(contributionStore, 'findAllNeedsByInstitution', async () => [
+      {
+        _id: new Types.ObjectId(),
+        institutionId,
+        title: 'Fulfilled Pantry Need',
+        category: 'GROCERIES',
+        itemName: 'Rice',
+        quantityRequired: 20,
+        fulfilledQuantity: 20,
+        reservedQuantity: 0,
+        remainingQuantity: 0,
+        unit: 'kg',
+        status: 'FULFILLED',
+        createdAt: new Date('2026-12-09T08:00:00.000Z'),
+        updatedAt: new Date('2026-12-09T10:00:00.000Z'),
+      },
+    ]);
+    mock.method(contributionStore, 'findByInstitution', async () => []);
+
+    const historyRes = await requestJson<{
+      completedNeeds: unknown[];
+      timeline: Array<{ eventType: string }>;
+    }>('/api/institutions/history', {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    assert.equal(historyRes.status, 200);
+    assert.equal(historyRes.body.data?.completedNeeds.length, 1);
+    assert.ok(historyRes.body.data!.timeline.length >= 2);
+  });
+
+  test('Verification workflow enforces strict RBAC across Admin, assigned Officer, and Institution visit coordination', async () => {
+    const adminId = new Types.ObjectId();
+    const officerId = new Types.ObjectId();
+    const otherOfficerId = new Types.ObjectId();
+    const repId = new Types.ObjectId();
+    const institutionId = new Types.ObjectId();
+    const docId = new Types.ObjectId();
+
+    const adminToken = signTestJwt(adminId.toString(), 'ADMIN');
+    const officerToken = signTestJwt(officerId.toString(), 'VERIFICATION_OFFICER');
+    const otherOfficerToken = signTestJwt(
+      otherOfficerId.toString(),
+      'VERIFICATION_OFFICER'
+    );
+    const repToken = signTestJwt(
+      repId.toString(),
+      'INSTITUTION_REPRESENTATIVE'
+    );
+
+    const userRecords = new Map<string, Record<string, unknown>>([
+      [
+        adminId.toString(),
+        {
+          _id: adminId,
+          id: adminId.toString(),
+          name: 'Admin Reviewer',
+          email: 'admin@hridaya.test',
+          phone: '9000000001',
+          role: 'ADMIN',
+          isActive: true,
+        },
+      ],
+      [
+        officerId.toString(),
+        {
+          _id: officerId,
+          id: officerId.toString(),
+          name: 'Assigned Field Officer',
+          email: 'officer1@hridaya.test',
+          phone: '9000000002',
+          role: 'VERIFICATION_OFFICER',
+          isActive: true,
+        },
+      ],
+      [
+        otherOfficerId.toString(),
+        {
+          _id: otherOfficerId,
+          id: otherOfficerId.toString(),
+          name: 'Other Field Officer',
+          email: 'officer2@hridaya.test',
+          phone: '9000000003',
+          role: 'VERIFICATION_OFFICER',
+          isActive: true,
+        },
+      ],
+      [
+        repId.toString(),
+        {
+          _id: repId,
+          id: repId.toString(),
+          name: 'Institution Rep',
+          email: 'rep@hridaya.test',
+          phone: '9876543210',
+          role: 'INSTITUTION_REPRESENTATIVE',
+          isActive: true,
+        },
+      ],
+    ]);
+
+    const institutionState: Record<string, unknown> = {
+      _id: institutionId,
+      id: institutionId.toString(),
+      name: 'Grace Verification Home',
+      institutionType: 'ORPHANAGE',
+      registrationNumber: 'REG/TN/2024/1188',
+      description: 'Verification workflow integration institution fixture.',
+      contactEmail: 'contact@gracehome.test',
+      contactPhone: '9876543210',
+      residentCapacity: 40,
+      address: {
+        street: '10 Temple Avenue',
+        city: 'Chennai',
+        district: 'Chennai',
+        state: 'Tamil Nadu',
+        postalCode: '600001',
+        country: 'India',
+      },
+      representatives: [repId],
+      representativeProfile: {
+        userId: repId,
+        designation: 'Trustee',
+        contactPhone: '9876543210',
+      },
+      documents: [
+        {
+          documentId: docId,
+          category: 'REGISTRATION_CERTIFICATE',
+          originalFileName: 'reg.pdf',
+          mimeType: 'application/pdf',
+          sizeBytes: 1024,
+          uploadedAt: new Date('2026-12-09T05:00:00.000Z'),
+        },
+      ],
+      declarationAccepted: true,
+      verificationStatus: 'PENDING',
+      verificationTracking: {
+        visitStatus: 'NOT_SCHEDULED',
+        inspectionReportSubmitted: false,
+      },
+      isActive: true,
+      createdAt: new Date('2026-12-09T05:00:00.000Z'),
+      updatedAt: new Date('2026-12-09T05:00:00.000Z'),
+    };
+
+    const chainQuery = <T>(result: T) => ({
+      select: async () => result,
+      sort: () => ({
+        select: async () => result,
+      }),
+    });
+
+    mock.method(User, 'findById', (id: unknown) =>
+      chainQuery(userRecords.get(String(id)) ?? null)
+    );
+    mock.method(User, 'find', (filter: Record<string, unknown>) => {
+      if (filter.role === 'VERIFICATION_OFFICER') {
+        const list = Array.from(userRecords.values()).filter(
+          (u) => u.role === 'VERIFICATION_OFFICER' && u.isActive
+        );
+        return chainQuery(list);
+      }
+      const inClause = (filter._id as { $in?: Types.ObjectId[] } | undefined)?.$in ?? [];
+      const matched = inClause
+        .map((id) => userRecords.get(id.toString()))
+        .filter((u): u is Record<string, unknown> => Boolean(u));
+      return chainQuery(matched);
+    });
+
+    const matchesFilter = (filter: Record<string, unknown>): boolean => {
+      const targetOfficer = filter['verificationTracking.assignedOfficerId'];
+      if (targetOfficer) {
+        const assigned = (
+          institutionState.verificationTracking as Record<string, unknown>
+        ).assignedOfficerId;
+        if (!assigned || String(assigned) !== String(targetOfficer)) {
+          return false;
+        }
+      }
+      if (filter._id && String(filter._id) !== institutionId.toString()) {
+        return false;
+      }
+      return true;
+    };
+
+    mock.method(Institution, 'find', (filter: Record<string, unknown>) => ({
+      select: () => ({
+        sort: async () => (matchesFilter(filter) ? [institutionState] : []),
+      }),
+    }));
+    mock.method(Institution, 'findOne', (filter: Record<string, unknown>) => {
+      const matched = matchesFilter(filter) ? institutionState : null;
+      return {
+        select: async () => matched,
+        then: (resolve: (val: unknown) => unknown) => resolve(matched),
+      };
+    });
+    mock.method(
+      Institution,
+      'findOneAndUpdate',
+      (
+        filter: Record<string, unknown>,
+        update: { $set?: Record<string, unknown>; $unset?: Record<string, unknown> }
+      ) => {
+        if (!matchesFilter(filter)) {
+          return {
+            select: async () => null,
+            then: (resolve: (val: unknown) => unknown) => resolve(null),
+          };
+        }
+        const tracking =
+          (institutionState.verificationTracking as Record<string, unknown>) ?? {};
+        for (const [key, val] of Object.entries(update.$set ?? {})) {
+          if (key.startsWith('verificationTracking.')) {
+            tracking[key.slice('verificationTracking.'.length)] = val;
+          } else {
+            institutionState[key] = val;
+          }
+        }
+        for (const key of Object.keys(update.$unset ?? {})) {
+          if (key.startsWith('verificationTracking.')) {
+            delete tracking[key.slice('verificationTracking.'.length)];
+          } else {
+            delete institutionState[key];
+          }
+        }
+        institutionState.verificationTracking = tracking;
+        return {
+          select: async () => institutionState,
+          then: (resolve: (val: unknown) => unknown) => resolve(institutionState),
+        };
+      }
+    );
+
+    mock.method(InstitutionDocumentModel, 'findById', () => ({
+      select: async () => ({
+        _id: docId,
+        ownerUserId: repId,
+        institutionId,
+        category: 'REGISTRATION_CERTIFICATE',
+        originalFileName: 'reg.pdf',
+        mimeType: 'application/pdf',
+        sizeBytes: 1024,
+      }),
+    }));
+
+    // 1. Role guards: non-Admin blocked from /api/verification/applications & /assign
+    const repQueueRes = await requestJson('/api/verification/applications', {
+      headers: { Authorization: `Bearer ${repToken}` },
+    });
+    assert.equal(repQueueRes.status, 403);
+
+    const officerAssignAttempt = await requestJson('/api/verification/assign', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${officerToken}` },
+      body: JSON.stringify({
+        institutionId: institutionId.toString(),
+        officerId: officerId.toString(),
+      }),
+    });
+    assert.equal(officerAssignAttempt.status, 403);
+
+    // 2. Admin approves BEFORE officer/report -> blocked 409
+    const prematureApproveRes = await requestJson(
+      `/api/verification/${institutionId.toString()}/decision`,
+      {
+        method: 'PATCH',
+        headers: { Authorization: `Bearer ${adminToken}` },
+        body: JSON.stringify({ decision: 'APPROVED' }),
+      }
+    );
+    assert.equal(prematureApproveRes.status, 409);
+
+    // 3. Admin assigns Field Officer -> moves status to UNDER_REVIEW
+    const assignRes = await requestJson<{
+      application: {
+        verificationStatus: string;
+        verificationTracking: { assignedOfficerId: string | null };
+      };
+    }>('/api/verification/assign', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({
+        institutionId: institutionId.toString(),
+        officerId: officerId.toString(),
+      }),
+    });
+    assert.equal(assignRes.status, 200);
+    assert.equal(assignRes.body.data?.application.verificationStatus, 'UNDER_REVIEW');
+    assert.equal(
+      assignRes.body.data?.application.verificationTracking.assignedOfficerId,
+      officerId.toString()
+    );
+
+    // 4. Unassigned Officer cannot view detail, schedule visit, or access private doc (403)
+    const otherOfficerDetailRes = await requestJson(
+      `/api/verification/applications/${institutionId.toString()}`,
+      { headers: { Authorization: `Bearer ${otherOfficerToken}` } }
+    );
+    assert.equal(otherOfficerDetailRes.status, 403);
+
+    const otherOfficerVisitRes = await requestJson(
+      `/api/verification/applications/${institutionId.toString()}/visit`,
+      {
+        method: 'PATCH',
+        headers: { Authorization: `Bearer ${otherOfficerToken}` },
+        body: JSON.stringify({
+          appointmentDate: '2026-12-15',
+          appointmentTime: '11:00 AM - 12:00 PM',
+        }),
+      }
+    );
+    assert.equal(otherOfficerVisitRes.status, 403);
+
+    const otherOfficerDocRes = await requestJson(
+      `/api/institutions/documents/${docId.toString()}/content`,
+      { headers: { Authorization: `Bearer ${otherOfficerToken}` } }
+    );
+    assert.equal(otherOfficerDocRes.status, 403);
+
+    // 5. Assigned Officer schedules physical visit
+    const scheduleRes = await requestJson<{
+      application: { verificationTracking: { visitStatus: string } };
+    }>(`/api/verification/applications/${institutionId.toString()}/visit`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${officerToken}` },
+      body: JSON.stringify({
+        appointmentDate: '2026-12-15',
+        appointmentTime: '10:30 AM - 12:00 PM',
+        authorizedVisitNotes: 'Keep registration certificate ready.',
+      }),
+    });
+    assert.equal(scheduleRes.status, 200);
+    assert.equal(
+      scheduleRes.body.data?.application.verificationTracking.visitStatus,
+      'SCHEDULED'
+    );
+
+    // 6. Institution representative acknowledges & requests reschedule
+    const ackRes = await requestJson<{
+      institution: { verificationTracking: { visitAcknowledgedAt: string | null } };
+    }>('/api/institutions/me/visit/acknowledge', {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${repToken}` },
+    });
+    assert.equal(ackRes.status, 200);
+    assert.ok(ackRes.body.data?.institution.verificationTracking.visitAcknowledgedAt);
+
+    const reqRescheduleRes = await requestJson<{
+      institution: { verificationTracking: { visitRescheduleRequested: boolean } };
+    }>('/api/institutions/me/visit/reschedule', {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${repToken}` },
+      body: JSON.stringify({
+        preferredDate: '2026-12-16',
+        preferredTime: '3:00 PM - 4:30 PM',
+        reason: 'Trustees meeting in morning hours.',
+      }),
+    });
+    assert.equal(reqRescheduleRes.status, 200);
+    assert.equal(
+      reqRescheduleRes.body.data?.institution.verificationTracking
+        .visitRescheduleRequested,
+      true
+    );
+
+    // 7. Assigned Officer confirms reschedule -> RESCHEDULED, then submits Inspection Report -> COMPLETED
+    const rescheduleConfirmRes = await requestJson<{
+      application: { verificationTracking: { visitStatus: string } };
+    }>(`/api/verification/applications/${institutionId.toString()}/visit`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${officerToken}` },
+      body: JSON.stringify({
+        appointmentDate: '2026-12-16',
+        appointmentTime: '3:00 PM - 4:30 PM',
+      }),
+    });
+    assert.equal(rescheduleConfirmRes.status, 200);
+    assert.equal(
+      rescheduleConfirmRes.body.data?.application.verificationTracking.visitStatus,
+      'RESCHEDULED'
+    );
+
+    const reportRes = await requestJson<{
+      application: {
+        verificationTracking: {
+          visitStatus: string;
+          inspectionReportSubmitted: boolean;
+          inspectionRecommendation: string | null;
+        };
+      };
+    }>('/api/verification/inspection', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${officerToken}` },
+      body: JSON.stringify({
+        institutionId: institutionId.toString(),
+        authorizedVisitNotes: 'All original records inspected on-site.',
+        inspectionFindings:
+          'Facility accommodates 40 residents cleanly with verified kitchen & trustee records.',
+        inspectionRecommendation: 'APPROVE',
+        internalReviewerNotes: 'Internal check passed cleanly.',
+      }),
+    });
+    assert.equal(reportRes.status, 200);
+    assert.equal(
+      reportRes.body.data?.application.verificationTracking.visitStatus,
+      'COMPLETED'
+    );
+    assert.equal(
+      reportRes.body.data?.application.verificationTracking.inspectionReportSubmitted,
+      true
+    );
+    assert.equal(
+      reportRes.body.data?.application.verificationTracking.inspectionRecommendation,
+      'APPROVE'
+    );
+
+    // Institution cannot reschedule once visit is COMPLETED (409)
+    const blockedLateReschedule = await requestJson(
+      '/api/institutions/me/visit/reschedule',
+      {
+        method: 'PATCH',
+        headers: { Authorization: `Bearer ${repToken}` },
+        body: JSON.stringify({
+          preferredDate: '2026-12-20',
+          preferredTime: '11:00 AM',
+          reason: 'Should fail after completion',
+        }),
+      }
+    );
+    assert.equal(blockedLateReschedule.status, 409);
+
+    // 8. Admin REJECT without reason fails Zod 400, then Admin APPROVE succeeds 200
+    const badRejectRes = await requestJson(
+      `/api/verification/${institutionId.toString()}/decision`,
+      {
+        method: 'PATCH',
+        headers: { Authorization: `Bearer ${adminToken}` },
+        body: JSON.stringify({ decision: 'REJECTED' }),
+      }
+    );
+    assert.equal(badRejectRes.status, 400);
+
+    const approveRes = await requestJson<{
+      application: { verificationStatus: string };
+    }>(`/api/verification/${institutionId.toString()}/decision`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ decision: 'APPROVED' }),
+    });
+    assert.equal(approveRes.status, 200);
+    assert.equal(approveRes.body.data?.application.verificationStatus, 'APPROVED');
+  });
+});

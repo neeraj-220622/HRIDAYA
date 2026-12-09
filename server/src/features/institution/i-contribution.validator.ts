@@ -3,7 +3,9 @@ import { z } from 'zod';
 import {
   CONTRIBUTION_FILTER_GROUPS,
   CONTRIBUTION_SOURCE_TYPES,
+  type ConfirmReceiptInput,
   type ListContributionsFilterInput,
+  type RecordDeliveryInput,
   type RejectContributionInput,
 } from './i-contribution.types';
 
@@ -29,6 +31,44 @@ const rejectContributionSchema = z
   })
   .strict();
 
+const recordDeliverySchema = z
+  .object({
+    method: z
+      .string()
+      .trim()
+      .min(2, 'Delivery method must be at least 2 characters')
+      .max(60, 'Delivery method cannot exceed 60 characters')
+      .optional(),
+    notes: z
+      .string()
+      .trim()
+      .max(300, 'Delivery notes cannot exceed 300 characters')
+      .optional(),
+  })
+  .strict();
+
+const confirmReceiptSchema = z
+  .object({
+    receivedQuantity: z
+      .number({
+        required_error: 'Actual received quantity is required',
+        invalid_type_error: 'Received quantity must be a valid number',
+      })
+      .finite('Received quantity must be finite')
+      .positive('Received quantity must be greater than zero')
+      .max(100000, 'Received quantity cannot exceed 100,000')
+      .refine(
+        (value) => Math.abs(value * 100 - Math.round(value * 100)) < 1e-6,
+        'Received quantity can have at most 2 decimal places'
+      ),
+    receiptNotes: z
+      .string()
+      .trim()
+      .max(400, 'Receipt notes cannot exceed 400 characters')
+      .optional(),
+  })
+  .strict();
+
 export function parseListContributionsQuery(
   rawQuery: unknown
 ): ListContributionsFilterInput {
@@ -39,4 +79,15 @@ export function parseRejectContributionInput(
   rawBody: unknown
 ): RejectContributionInput {
   return rejectContributionSchema.parse(rawBody ?? {});
+}
+
+export function parseRecordDeliveryInput(rawBody: unknown): RecordDeliveryInput {
+  if (rawBody === undefined || rawBody === null) {
+    return {};
+  }
+  return recordDeliverySchema.parse(rawBody);
+}
+
+export function parseConfirmReceiptInput(rawBody: unknown): ConfirmReceiptInput {
+  return confirmReceiptSchema.parse(rawBody ?? {});
 }

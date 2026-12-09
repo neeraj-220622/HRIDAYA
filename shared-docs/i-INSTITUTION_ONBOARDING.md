@@ -39,3 +39,13 @@
 | `GET` | `/api/institutions/needs/:needId` | JWT + `INSTITUTION_REPRESENTATIVE` (`APPROVED` & Owner only) | Fetch requirement details and institution-scoped contributions summary |
 | `PATCH` | `/api/institutions/needs/:needId` | JWT + `INSTITUTION_REPRESENTATIVE` (`APPROVED` & Owner only) | Update editable requirement fields while enforcing `quantityRequired >= fulfilledQuantity` and open-status rules |
 | `PATCH` | `/api/institutions/needs/:needId/close` | JWT + `INSTITUTION_REPRESENTATIVE` (`APPROVED` & Owner only) | Close an `ACTIVE` or `PARTIALLY_FULFILLED` requirement (`409` if already `FULFILLED` or `CLOSED`) |
+| `PATCH` | `/api/institutions/me/visit/acknowledge` | JWT + `INSTITUTION_REPRESENTATIVE` (Owner only) | Acknowledge scheduled or rescheduled physical verification visit slot |
+| `PATCH` | `/api/institutions/me/visit/reschedule` | JWT + `INSTITUTION_REPRESENTATIVE` (Owner only) | Request a reschedule for a non-completed physical verification visit |
+| `GET` | `/api/verification/officers` | JWT + `ADMIN` | List active `VERIFICATION_OFFICER` accounts |
+| `GET` | `/api/verification/applications` | JWT + `ADMIN` | Filter/search submitted institution verification applications |
+| `POST` | `/api/verification/assign` | JWT + `ADMIN` | Assign an active `VERIFICATION_OFFICER` and set institution `UNDER_REVIEW` |
+| `GET` | `/api/verification/assigned` | JWT + `VERIFICATION_OFFICER` | List only institutions assigned to the authenticated officer |
+| `GET` | `/api/verification/applications/:institutionId` | JWT + `ADMIN` or assigned `VERIFICATION_OFFICER` | Inspect application details (`403` for unassigned officers) |
+| `PATCH` | `/api/verification/applications/:institutionId/visit` | JWT + assigned `VERIFICATION_OFFICER` | Schedule or reschedule physical verification visit (`SCHEDULED` / `RESCHEDULED`) |
+| `POST` | `/api/verification/inspection` | JWT + assigned `VERIFICATION_OFFICER` | Complete physical visit and submit inspection findings & recommendation |
+| `PATCH` | `/api/verification/:institutionId/decision` | JWT + `ADMIN` | Record `APPROVED` (requires inspection report), `REJECTED`, or `REINSPECT` |

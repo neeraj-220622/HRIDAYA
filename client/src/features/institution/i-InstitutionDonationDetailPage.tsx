@@ -23,7 +23,9 @@ import {
 import { InstitutionDashboardLayout } from './i-InstitutionDashboardLayout';
 import {
   acceptInstitutionContribution,
+  confirmContributionReceipt,
   fetchInstitutionContributionById,
+  recordContributionDelivery,
   rejectInstitutionContribution,
 } from './i-contribution.service';
 import {
@@ -55,6 +57,17 @@ function ContributionDetailContent({
 
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionSuccess, setActionSuccess] = useState<string | null>(null);
+
+  const [isDeliveryFormOpen, setIsDeliveryFormOpen] = useState(false);
+  const [deliveryMethod, setDeliveryMethod] = useState('DROP_OFF');
+  const [deliveryNotes, setDeliveryNotes] = useState('');
+  const [isRecordingDelivery, setIsRecordingDelivery] = useState(false);
+
+  const [isReceiptFormOpen, setIsReceiptFormOpen] = useState(false);
+  const [receivedQuantityInput, setReceivedQuantityInput] = useState('');
+  const [receiptNotes, setReceiptNotes] = useState('');
+  const [receiptValidationError, setReceiptValidationError] = useState<string | null>(null);
+  const [isConfirmingReceipt, setIsConfirmingReceipt] = useState(false);
 
   const loadContribution = useCallback(async () => {
     if (!donationId) {
@@ -159,6 +172,90 @@ function ContributionDetailContent({
     }
   };
 
+  const handleRecordDelivery = async () => {
+    if (!donationId || isRecordingDelivery || isConfirmingReceipt) {
+      return;
+    }
+
+    setIsRecordingDelivery(true);
+    setActionError(null);
+    setActionSuccess(null);
+
+    try {
+      const updated = await recordContributionDelivery(donationId, {
+        method: deliveryMethod.trim() || undefined,
+        notes: deliveryNotes.trim() || undefined,
+      });
+      setDetail(updated);
+      setIsDeliveryFormOpen(false);
+      setActionSuccess(
+        'Delivery recorded. Next, verify the received items and confirm physical receipt.'
+      );
+      void onDashboardMutated();
+    } catch (err) {
+      const parsed = parseInstitutionServiceError(
+        err,
+        'Unable to record delivery arrival right now.'
+      );
+      if (parsed.status === 401) {
+        logout();
+        return;
+      }
+      setActionError(parsed.message);
+    } finally {
+      setIsRecordingDelivery(false);
+    }
+  };
+
+  const handleConfirmReceipt = async () => {
+    if (!donationId || !detail || isRecordingDelivery || isConfirmingReceipt) {
+      return;
+    }
+
+    const qty = Number(receivedQuantityInput);
+    if (!receivedQuantityInput.trim() || !Number.isFinite(qty) || qty <= 0) {
+      setReceiptValidationError('Enter a valid positive received quantity.');
+      return;
+    }
+    if (qty > detail.contribution.quantity) {
+      setReceiptValidationError(
+        `Received quantity cannot exceed committed quantity (${detail.contribution.quantity} ${detail.contribution.unit}).`
+      );
+      return;
+    }
+
+    setReceiptValidationError(null);
+    setActionError(null);
+    setActionSuccess(null);
+    setIsConfirmingReceipt(true);
+
+    try {
+      const updated = await confirmContributionReceipt(donationId, {
+        receivedQuantity: qty,
+        ...(receiptNotes.trim() ? { receiptNotes: receiptNotes.trim() } : {}),
+      });
+      setDetail(updated);
+      setIsReceiptFormOpen(false);
+      setIsDeliveryFormOpen(false);
+      setActionSuccess(
+        `Physical receipt confirmed (${qty} ${detail.contribution.unit}). Linked requirement fulfilment totals have been updated.`
+      );
+      void onDashboardMutated();
+    } catch (err) {
+      const parsed = parseInstitutionServiceError(
+        err,
+        'Unable to confirm physical receipt right now.'
+      );
+      if (parsed.status === 401) {
+        logout();
+        return;
+      }
+      setActionError(parsed.message);
+    } finally {
+      setIsConfirmingReceipt(false);
+    }
+  };
+
   if (isLoading) {
     return (
       <Card className="mx-auto max-w-4xl py-12 text-center text-sm text-[#8A6A5C]">
@@ -197,6 +294,12 @@ function ContributionDetailContent({
 
   const { contribution, linkedNeed } = detail;
   const canReview = contribution.status === 'SUBMITTED';
+  const canRecordDelivery =
+    contribution.status === 'ACCEPTED' || contribution.status === 'PICKUP_ARRANGED';
+  const canConfirmReceipt =
+    contribution.status === 'ACCEPTED' ||
+    contribution.status === 'PICKUP_ARRANGED' ||
+    contribution.status === 'DELIVERED';
   const unallocatedQuantity = linkedNeed
     ? Math.max(
         0,
@@ -286,7 +389,196 @@ function ContributionDetailContent({
               </button>
             </div>
           )}
+
+          {canConfirmReceipt && (
+            <div className="flex flex-wrap gap-2.5">
+              {canRecordDelivery && (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  icon={Truck}
+                  iconPosition="left"
+                  disabled={isRecordingDelivery || isConfirmingReceipt}
+                  onClick={() => {
+                    setIsDeliveryFormOpen((prev) => !prev);
+                    setIsReceiptFormOpen(false);
+                    setActionError(null);
+                  }}
+                  className="min-h-[42px] px-4 py-2 text-xs"
+                >
+                  {isDeliveryFormOpen ? 'Cancel Delivery Form' : 'Record Delivery'}
+                </Button>
+              )}
+              <Button
+                type="button"
+                icon={CheckCircle2}
+                iconPosition="left"
+                disabled={isRecordingDelivery || isConfirmingReceipt}
+                onClick={() => {
+                  setReceivedQuantityInput(String(contribution.quantity));
+                  setReceiptValidationError(null);
+                  setIsReceiptFormOpen((prev) => !prev);
+                  setIsDeliveryFormOpen(false);
+                  setActionError(null);
+                }}
+                className="min-h-[42px] px-5 py-2 text-xs"
+              >
+                {isReceiptFormOpen ? 'Cancel Receipt' : 'Confirm Physical Receipt'}
+              </Button>
+            </div>
+          )}
         </div>
+
+        {/* Inline Delivery Recording Panel */}
+        {canRecordDelivery && isDeliveryFormOpen && (
+          <div className="mt-5 space-y-3 rounded-2xl border border-[#B85F38]/35 bg-[#F2D9C9]/45 p-4 sm:p-5">
+            <h2 className="text-sm font-bold text-[#3A2016]">
+              Record Delivery Arrival
+            </h2>
+            <p className="text-xs leading-relaxed text-[#6E5043]">
+              Mark that items have reached your facility before counting and confirming
+              the final received quantity.
+            </p>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <label
+                  htmlFor="delivery-method"
+                  className="block text-xs font-semibold text-[#3A2016]"
+                >
+                  Delivery Method
+                </label>
+                <select
+                  id="delivery-method"
+                  value={deliveryMethod}
+                  onChange={(e) => setDeliveryMethod(e.target.value)}
+                  disabled={isRecordingDelivery}
+                  className="mt-1 h-10 w-full rounded-[12px] border border-[#EBD4C6] bg-[#FCF4EE] px-3 text-xs text-[#2B1A12]"
+                >
+                  <option value="DROP_OFF">Donor Drop-Off at Institution</option>
+                  <option value="PICKUP">Institution / Volunteer Pickup</option>
+                  <option value="COURIER">Partner Delivery</option>
+                </select>
+              </div>
+              <div>
+                <label
+                  htmlFor="delivery-notes"
+                  className="block text-xs font-semibold text-[#3A2016]"
+                >
+                  Arrival Notes (Optional)
+                </label>
+                <input
+                  id="delivery-notes"
+                  type="text"
+                  maxLength={300}
+                  value={deliveryNotes}
+                  onChange={(e) => setDeliveryNotes(e.target.value)}
+                  disabled={isRecordingDelivery}
+                  placeholder="e.g., Received at gate office"
+                  className="mt-1 h-10 w-full rounded-[12px] border border-[#EBD4C6] bg-[#FCF4EE] px-3 text-xs text-[#2B1A12]"
+                />
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-2.5">
+              <button
+                type="button"
+                disabled={isRecordingDelivery}
+                onClick={() => void handleRecordDelivery()}
+                className="cursor-pointer rounded-full bg-[#3A2016] px-5 py-2 text-xs font-semibold text-[#FCF4EE] hover:bg-[#B85F38] disabled:opacity-50"
+              >
+                {isRecordingDelivery ? 'Saving Delivery...' : 'Mark as Delivered'}
+              </button>
+              <button
+                type="button"
+                disabled={isRecordingDelivery}
+                onClick={() => setIsDeliveryFormOpen(false)}
+                className="cursor-pointer rounded-full border border-[#EBD4C6] bg-[#FCF4EE] px-4 py-2 text-xs font-semibold text-[#3A2016]"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Inline Physical Receipt Confirmation Panel */}
+        {canConfirmReceipt && isReceiptFormOpen && (
+          <div className="mt-5 space-y-3 rounded-2xl border border-[#B85F38]/40 bg-[#F2D9C9]/55 p-4 sm:p-5">
+            <h2 className="text-sm font-bold text-[#3A2016]">
+              Confirm Physical Receipt &amp; Quantity
+            </h2>
+            <p className="text-xs leading-relaxed text-[#6E5043]">
+              Confirm the actual inspected quantity received (max{' '}
+              {contribution.quantity} {contribution.unit}). Confirming receipt
+              converts reserved commitment into fulfilled Need quantity.
+            </p>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <label
+                  htmlFor="receipt-quantity"
+                  className="block text-xs font-semibold text-[#3A2016]"
+                >
+                  Actual Received Quantity ({contribution.unit}) *
+                </label>
+                <input
+                  id="receipt-quantity"
+                  type="number"
+                  min={0.01}
+                  max={contribution.quantity}
+                  step="any"
+                  value={receivedQuantityInput}
+                  onChange={(e) => {
+                    setReceivedQuantityInput(e.target.value);
+                    if (receiptValidationError) {
+                      setReceiptValidationError(null);
+                    }
+                  }}
+                  disabled={isConfirmingReceipt}
+                  className="mt-1 h-10 w-full rounded-[12px] border border-[#EBD4C6] bg-[#FCF4EE] px-3 text-xs text-[#2B1A12]"
+                />
+                {receiptValidationError && (
+                  <p role="alert" className="mt-1 text-xs font-medium text-[#8E2A1E]">
+                    {receiptValidationError}
+                  </p>
+                )}
+              </div>
+              <div>
+                <label
+                  htmlFor="receipt-notes"
+                  className="block text-xs font-semibold text-[#3A2016]"
+                >
+                  Receipt Notes (Optional)
+                </label>
+                <input
+                  id="receipt-notes"
+                  type="text"
+                  maxLength={400}
+                  value={receiptNotes}
+                  onChange={(e) => setReceiptNotes(e.target.value)}
+                  disabled={isConfirmingReceipt}
+                  placeholder="e.g., Inspected packaging and stored in pantry"
+                  className="mt-1 h-10 w-full rounded-[12px] border border-[#EBD4C6] bg-[#FCF4EE] px-3 text-xs text-[#2B1A12]"
+                />
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-2.5">
+              <button
+                type="button"
+                disabled={isConfirmingReceipt}
+                onClick={() => void handleConfirmReceipt()}
+                className="cursor-pointer rounded-full bg-[#3A2016] px-5 py-2 text-xs font-semibold text-[#FCF4EE] hover:bg-[#B85F38] disabled:opacity-50"
+              >
+                {isConfirmingReceipt ? 'Confirming Receipt...' : 'Confirm Receipt & Update Need'}
+              </button>
+              <button
+                type="button"
+                disabled={isConfirmingReceipt}
+                onClick={() => setIsReceiptFormOpen(false)}
+                className="cursor-pointer rounded-full border border-[#EBD4C6] bg-[#FCF4EE] px-4 py-2 text-xs font-semibold text-[#3A2016]"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Inline Rejection Reason Panel */}
         {canReview && isRejectFormOpen && (

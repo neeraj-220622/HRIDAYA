@@ -4,17 +4,22 @@ import '../../types/auth.types';
 import { asyncHandler } from '../../utils/asyncHandler';
 import { parseMultipartDocumentRequest } from './i-institution-multipart';
 import {
+  acknowledgeInstitutionVisit,
   createInstitutionApplication,
   deleteInstitutionDocument,
   getInstitutionDashboardSummary,
   getInstitutionDocumentContent,
   getMyInstitutionApplication,
+  requestInstitutionVisitReschedule,
+  updateInstitutionProfile,
   uploadInstitutionDocument,
 } from './i-institution.service';
 import {
   documentCategorySchema,
   documentIdParamSchema,
   parseCreateInstitutionApplication,
+  parseRequestVisitRescheduleInput,
+  parseUpdateInstitutionProfileInput,
 } from './i-institution.validator';
 
 export const uploadDocument = asyncHandler(
@@ -135,6 +140,62 @@ export const getInstitutionDashboard = asyncHandler(
       success: true,
       message: 'Institution dashboard fetched successfully',
       data: dashboard,
+    });
+  }
+);
+
+export const updateMyInstitutionProfile = asyncHandler(
+  async (req: Request, res: Response): Promise<void> => {
+    if (!req.user) {
+      throw new AppError('Authentication required', 401);
+    }
+
+    const input = parseUpdateInstitutionProfileInput(req.body);
+    const institution = await updateInstitutionProfile(req.user.id, input);
+
+    res.status(200).json({
+      success: true,
+      message: 'Institution profile updated successfully',
+      data: {
+        institution,
+      },
+    });
+  }
+);
+
+export const acknowledgeMyInstitutionVisit = asyncHandler(
+  async (req: Request, res: Response): Promise<void> => {
+    if (!req.user) {
+      throw new AppError('Authentication required', 401);
+    }
+
+    const institution = await acknowledgeInstitutionVisit(req.user.id);
+
+    res.status(200).json({
+      success: true,
+      message: 'Physical verification visit acknowledged successfully',
+      data: {
+        institution,
+      },
+    });
+  }
+);
+
+export const requestMyInstitutionVisitReschedule = asyncHandler(
+  async (req: Request, res: Response): Promise<void> => {
+    if (!req.user) {
+      throw new AppError('Authentication required', 401);
+    }
+
+    const input = parseRequestVisitRescheduleInput(req.body);
+    const institution = await requestInstitutionVisitReschedule(req.user.id, input);
+
+    res.status(200).json({
+      success: true,
+      message: 'Visit reschedule request submitted to verification officer',
+      data: {
+        institution,
+      },
     });
   }
 );

@@ -52,6 +52,7 @@ export interface SafeContributionDto {
   deliveredAt: string | null;
   receivedQuantity: number | null;
   receiptConfirmedAt: string | null;
+  receiptNotes: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -95,4 +96,39 @@ export interface ListContributionsFilterInput {
 
 export interface RejectContributionInput {
   rejectionReason: string;
+}
+
+export interface RecordDeliveryInput {
+  method?: string;
+  notes?: string;
+}
+
+export interface ConfirmReceiptInput {
+  receivedQuantity: number;
+  receiptNotes?: string;
+}
+
+export interface InstitutionHistoryEventDto {
+  id: string;
+  eventType:
+    | 'INSTITUTION_SUBMITTED'
+    | 'INSTITUTION_VERIFIED'
+    | 'NEED_CREATED'
+    | 'NEED_FULFILLED'
+    | 'NEED_CLOSED'
+    | 'CONTRIBUTION_ACCEPTED'
+    | 'CONTRIBUTION_REJECTED'
+    | 'CONTRIBUTION_DELIVERED'
+    | 'RECEIPT_CONFIRMED';
+  title: string;
+  description: string;
+  occurredAt: string;
+  referenceId: string;
+  referenceType: 'INSTITUTION' | 'NEED' | 'CONTRIBUTION';
+}
+
+export interface InstitutionHistoryResponseDto {
+  completedNeeds: LinkedNeedSnapshotDto[];
+  finalizedContributions: SafeContributionDto[];
+  timeline: InstitutionHistoryEventDto[];
 }

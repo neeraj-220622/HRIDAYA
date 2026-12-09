@@ -35,6 +35,13 @@ export async function connectDatabase(): Promise<void> {
     }
   });
 
+  mongoose.connection.on('reconnected', () => {
+    if (hasConnected) {
+      const dbName = mongoose.connection.name || DATABASE_NAME;
+      console.log(`[Database] Reconnected to MongoDB Atlas (database: ${dbName}).`);
+    }
+  });
+
   mongoose.connection.on('error', (err) => {
     if (hasConnected) {
       console.error(`[Database] MongoDB runtime error: ${sanitizeErrorMessage(err)}`);

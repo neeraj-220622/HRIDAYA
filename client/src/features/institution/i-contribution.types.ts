@@ -50,6 +50,7 @@ export interface InstitutionContribution {
   deliveredAt: string | null;
   receivedQuantity: number | null;
   receiptConfirmedAt: string | null;
+  receiptNotes: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -84,6 +85,22 @@ export interface LinkedNeedSnapshot {
 export interface InstitutionContributionDetailData {
   contribution: InstitutionContribution;
   linkedNeed: LinkedNeedSnapshot | null;
+}
+
+export interface InstitutionHistoryEvent {
+  id: string;
+  eventType: string;
+  title: string;
+  description: string;
+  occurredAt: string;
+  referenceId: string;
+  referenceType: 'INSTITUTION' | 'NEED' | 'CONTRIBUTION';
+}
+
+export interface InstitutionHistoryData {
+  completedNeeds: LinkedNeedSnapshot[];
+  finalizedContributions: InstitutionContribution[];
+  timeline: InstitutionHistoryEvent[];
 }
 
 export const CONTRIBUTION_SOURCE_LABELS: Record<ContributionSourceType, string> = {

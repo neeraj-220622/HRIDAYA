@@ -156,3 +156,117 @@ export function parseCreateInstitutionApplication(rawBody: unknown) {
 
   return institutionPayloadSchema.parse(rawBody);
 }
+
+const FORBIDDEN_PROFILE_FIELDS = [
+  'verificationStatus',
+  'verificationTracking',
+  'registrationNumber',
+  'institutionType',
+  'documents',
+  'representatives',
+  'isActive',
+  'name',
+  'address',
+] as const;
+
+const updateInstitutionProfileSchema = z
+  .object({
+    description: z
+      .string()
+      .trim()
+      .min(10, 'Description must be at least 10 characters')
+      .max(1000, 'Description cannot exceed 1000 characters')
+      .optional(),
+    contactEmail: z
+      .string()
+      .trim()
+      .toLowerCase()
+      .email('Please provide a valid institution email address')
+      .optional(),
+    contactPhone: z
+      .string()
+      .trim()
+      .regex(INDIAN_PHONE_REGEX, 'Please provide a valid Indian institution phone number')
+      .optional(),
+    residentCapacity: z
+      .number({ invalid_type_error: 'Resident capacity must be a number' })
+      .int('Resident capacity must be a whole number')
+      .min(1, 'Resident capacity must be at least 1')
+      .max(10000, 'Resident capacity cannot exceed 10,000')
+      .optional(),
+    representativeDesignation: z
+      .string()
+      .trim()
+      .min(2, 'Designation must be at least 2 characters')
+      .max(100, 'Designation cannot exceed 100 characters')
+      .optional(),
+    representativeContactPhone: z
+      .string()
+      .trim()
+      .regex(INDIAN_PHONE_REGEX, 'Please provide a valid Indian representative phone number')
+      .optional(),
+  })
+  .strict()
+  .refine(
+    (payload) => Object.values(payload).some((val) => val !== undefined),
+    'At least one editable profile field must be provided'
+  );
+
+export type UpdateInstitutionProfileInput = z.infer<
+  typeof updateInstitutionProfileSchema
+>;
+
+export function parseUpdateInstitutionProfileInput(
+  rawBody: unknown
+): UpdateInstitutionProfileInput {
+  if (typeof rawBody === 'object' && rawBody !== null && !Array.isArray(rawBody)) {
+    const record = rawBody as Record<string, unknown>;
+    const forbiddenIssues: z.ZodIssue[] = [];
+
+    for (const field of FORBIDDEN_PROFILE_FIELDS) {
+      if (field in record && record[field] !== undefined) {
+        forbiddenIssues.push({
+          code: z.ZodIssueCode.custom,
+          path: [field],
+          message: `${field} cannot be modified through operational profile settings`,
+        });
+      }
+    }
+
+    if (forbiddenIssues.length > 0) {
+      throw new z.ZodError(forbiddenIssues);
+    }
+  }
+
+  return updateInstitutionProfileSchema.parse(rawBody ?? {});
+}
+
+const requestVisitRescheduleSchema = z
+  .object({
+    preferredDate: z
+      .string({ required_error: 'Preferred visit date is required' })
+      .trim()
+      .refine((value) => !Number.isNaN(new Date(value).getTime()), 'Invalid preferred visit date')
+      .transform((value) => new Date(value)),
+    preferredTime: z
+      .string({ required_error: 'Preferred time window is required' })
+      .trim()
+      .min(2, 'Preferred time window must be at least 2 characters')
+      .max(60, 'Preferred time window cannot exceed 60 characters'),
+    reason: z
+      .string({ required_error: 'Reason for rescheduling is required' })
+      .trim()
+      .min(5, 'Please share a brief reason (at least 5 characters)')
+      .max(500, 'Reschedule reason cannot exceed 500 characters'),
+  })
+  .strict();
+
+export type RequestVisitRescheduleInput = z.infer<
+  typeof requestVisitRescheduleSchema
+>;
+
+export function parseRequestVisitRescheduleInput(
+  rawBody: unknown
+): RequestVisitRescheduleInput {
+  return requestVisitRescheduleSchema.parse(rawBody ?? {});
+}

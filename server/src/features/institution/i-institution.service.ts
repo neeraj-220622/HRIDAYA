@@ -170,18 +170,34 @@ function toSafeDocumentDto(doc: StoredDocumentEntity): SafeInstitutionDocumentDt
   };
 }
 
-function toSafeVerificationTracking(
+export function toSafeVerificationTracking(
   tracking: Partial<IInstitutionVerificationTracking> | undefined,
   assignedOfficerName: string | null
 ): SafeVerificationTrackingDto {
   return {
+    assignedOfficerId: tracking?.assignedOfficerId
+      ? tracking.assignedOfficerId.toString()
+      : null,
     assignedOfficerName,
     assignedAt: toNullableIsoString(tracking?.assignedAt),
     visitStatus: tracking?.visitStatus ?? 'NOT_SCHEDULED',
     appointmentDate: toNullableIsoString(tracking?.appointmentDate),
     appointmentTime: tracking?.appointmentTime?.trim() || null,
+    visitAcknowledgedAt: toNullableIsoString(tracking?.visitAcknowledgedAt),
+    visitRescheduleRequested: Boolean(tracking?.visitRescheduleRequested),
+    visitRescheduleRequestedAt: toNullableIsoString(
+      tracking?.visitRescheduleRequestedAt
+    ),
+    visitReschedulePreferredDate: toNullableIsoString(
+      tracking?.visitReschedulePreferredDate
+    ),
+    visitReschedulePreferredTime:
+      tracking?.visitReschedulePreferredTime?.trim() || null,
+    visitRescheduleReason: tracking?.visitRescheduleReason?.trim() || null,
     visitCompletedAt: toNullableIsoString(tracking?.visitCompletedAt),
     authorizedVisitNotes: tracking?.authorizedVisitNotes?.trim() || null,
+    inspectionRecommendation: tracking?.inspectionRecommendation ?? null,
+    inspectionFindings: tracking?.inspectionFindings?.trim() || null,
     inspectionReportSubmitted: Boolean(tracking?.inspectionReportSubmitted),
     inspectionReportSubmittedAt: toNullableIsoString(
       tracking?.inspectionReportSubmittedAt
@@ -190,7 +206,7 @@ function toSafeVerificationTracking(
   };
 }
 
-function toSafeInstitutionDto(
+export function toSafeInstitutionDto(
   institution: InstitutionRecord,
   representative: {
     userId: string;
@@ -363,12 +379,27 @@ export async function getInstitutionDocumentContent(
     throw new AppError('Document not found', 404);
   }
 
-  const isPrivilegedReviewer =
-    requesterRole === 'ADMIN' || requesterRole === 'VERIFICATION_OFFICER';
+  const isAdmin = requesterRole === 'ADMIN';
+  const isOfficer = requesterRole === 'VERIFICATION_OFFICER';
   const isOwner = doc.ownerUserId.toString() === requesterId;
 
-  if (!isPrivilegedReviewer && !isOwner) {
-    throw new AppError('You do not have permission to view this document', 403);
+  if (!isAdmin && !isOwner) {
+    if (!isOfficer || !doc.institutionId) {
+      throw new AppError('You do not have permission to view this document', 403);
+    }
+
+    const assignedInstitution = (await Institution.findOne({
+      _id: new Types.ObjectId(doc.institutionId.toString()),
+      isActive: true,
+      'verificationTracking.assignedOfficerId': new Types.ObjectId(requesterId),
+    })) as InstitutionRecord | null;
+
+    if (!assignedInstitution) {
+      throw new AppError(
+        'You can only access verification documents for institutions assigned to you',
+        403
+      );
+    }
   }
 
   if (!doc.storageKey) {
@@ -776,4 +807,220 @@ export async function getInstitutionDashboardSummary(
     recentRequests: operational.recentRequests,
     recentContributions: operational.recentContributions,
   };
+}
+
+export async function updateInstitutionProfile(
+  authenticatedUserId: string,
+  input: {
+    description?: string;
+    contactEmail?: string;
+    contactPhone?: string;
+    residentCapacity?: number;
+    representativeDesignation?: string;
+    representativeContactPhone?: string;
+  }
+): Promise<SafeInstitutionApplicationDto> {
+  const { representative, institutionObjectId } =
+    await requireApprovedInstitutionContext(authenticatedUserId);
+
+  const updateFields: Record<string, unknown> = {};
+  if (input.description !== undefined) {
+    updateFields.description = input.description;
+  }
+  if (input.contactEmail !== undefined) {
+    updateFields.contactEmail = input.contactEmail;
+  }
+  if (input.contactPhone !== undefined) {
+    updateFields.contactPhone = input.contactPhone;
+  }
+  if (input.residentCapacity !== undefined) {
+    updateFields.residentCapacity = input.residentCapacity;
+  }
+  if (input.representativeDesignation !== undefined) {
+    updateFields['representativeProfile.designation'] = input.representativeDesignation;
+  }
+  if (input.representativeContactPhone !== undefined) {
+    updateFields['representativeProfile.contactPhone'] = input.representativeContactPhone;
+  }
+
+  const updatedInstitution = (await Institution.findOneAndUpdate(
+    {
+      _id: institutionObjectId,
+      isActive: true,
+      verificationStatus: 'APPROVED',
+    },
+    { $set: updateFields },
+    { new: true, runValidators: true }
+  )) as InstitutionRecord | null;
+
+  if (!updatedInstitution) {
+    throw new AppError(
+      'Unable to locate approved institution profile for update',
+      404,
+      'INSTITUTION_NOT_FOUND'
+    );
+  }
+
+  return toSafeInstitutionDto(updatedInstitution, representative);
+}
+
+async function resolveAssignedOfficerName(
+  assignedOfficerId: unknown
+): Promise<string | null> {
+  if (
+    !assignedOfficerId ||
+    !Types.ObjectId.isValid(String(assignedOfficerId))
+  ) {
+    return null;
+  }
+  const officer = await resolveWithSelect<{ name?: string }>(
+    User.findById(String(assignedOfficerId)),
+    'name'
+  );
+  return officer?.name?.trim() || null;
+}
+
+export async function acknowledgeInstitutionVisit(
+  authenticatedUserId: string
+): Promise<SafeInstitutionApplicationDto> {
+  const representative = await loadAuthorizedRepresentative(authenticatedUserId);
+  const representativeObjectId = new Types.ObjectId(representative.userId);
+
+  const institution = (await Institution.findOne({
+    representatives: representativeObjectId,
+    isActive: true,
+  })) as InstitutionRecord | null;
+
+  if (!institution) {
+    throw new AppError(
+      'Institution onboarding application not found',
+      404,
+      'INSTITUTION_NOT_FOUND'
+    );
+  }
+
+  if (institution.verificationStatus !== 'UNDER_REVIEW') {
+    throw new AppError(
+      'Visit acknowledgement is only available while verification is under review',
+      409,
+      'INVALID_VERIFICATION_STATE'
+    );
+  }
+
+  const visitStatus = institution.verificationTracking?.visitStatus ?? 'NOT_SCHEDULED';
+  if (visitStatus !== 'SCHEDULED' && visitStatus !== 'RESCHEDULED') {
+    throw new AppError(
+      'An active physical visit appointment must be scheduled before acknowledging',
+      409,
+      'VISIT_NOT_SCHEDULED'
+    );
+  }
+
+  const institutionId = new Types.ObjectId(resolveEntityId(institution));
+  const updated = (await Institution.findOneAndUpdate(
+    { _id: institutionId, isActive: true },
+    {
+      $set: {
+        'verificationTracking.visitAcknowledgedAt': new Date(),
+        'verificationTracking.visitRescheduleRequested': false,
+      },
+    },
+    { new: true, runValidators: true }
+  )) as InstitutionRecord | null;
+
+  if (!updated) {
+    throw new AppError('Unable to acknowledge visit', 404, 'INSTITUTION_NOT_FOUND');
+  }
+
+  const officerName = await resolveAssignedOfficerName(
+    updated.verificationTracking?.assignedOfficerId
+  );
+
+  return toSafeInstitutionDto(updated, representative, {
+    assignedOfficerName: officerName,
+  });
+}
+
+export async function requestInstitutionVisitReschedule(
+  authenticatedUserId: string,
+  input: {
+    preferredDate: Date;
+    preferredTime: string;
+    reason: string;
+  }
+): Promise<SafeInstitutionApplicationDto> {
+  const representative = await loadAuthorizedRepresentative(authenticatedUserId);
+  const representativeObjectId = new Types.ObjectId(representative.userId);
+
+  const institution = (await Institution.findOne({
+    representatives: representativeObjectId,
+    isActive: true,
+  })) as InstitutionRecord | null;
+
+  if (!institution) {
+    throw new AppError(
+      'Institution onboarding application not found',
+      404,
+      'INSTITUTION_NOT_FOUND'
+    );
+  }
+
+  if (institution.verificationStatus !== 'UNDER_REVIEW') {
+    throw new AppError(
+      'Visit rescheduling is only allowed while verification is under review',
+      409,
+      'INVALID_VERIFICATION_STATE'
+    );
+  }
+
+  const visitStatus = institution.verificationTracking?.visitStatus ?? 'NOT_SCHEDULED';
+  if (visitStatus === 'COMPLETED') {
+    throw new AppError(
+      'Physical visit is already completed and cannot be rescheduled',
+      409,
+      'VISIT_ALREADY_COMPLETED'
+    );
+  }
+
+  if (visitStatus !== 'SCHEDULED' && visitStatus !== 'RESCHEDULED') {
+    throw new AppError(
+      'An active scheduled physical visit is required before requesting a reschedule',
+      409,
+      'VISIT_NOT_SCHEDULED'
+    );
+  }
+
+  const institutionId = new Types.ObjectId(resolveEntityId(institution));
+  const updated = (await Institution.findOneAndUpdate(
+    { _id: institutionId, isActive: true },
+    {
+      $set: {
+        'verificationTracking.visitRescheduleRequested': true,
+        'verificationTracking.visitRescheduleRequestedAt': new Date(),
+        'verificationTracking.visitReschedulePreferredDate': input.preferredDate,
+        'verificationTracking.visitReschedulePreferredTime': input.preferredTime,
+        'verificationTracking.visitRescheduleReason': input.reason,
+      },
+      $unset: {
+        'verificationTracking.visitAcknowledgedAt': 1,
+      },
+    },
+    { new: true, runValidators: true }
+  )) as InstitutionRecord | null;
+
+  if (!updated) {
+    throw new AppError(
+      'Unable to submit visit reschedule request',
+      404,
+      'INSTITUTION_NOT_FOUND'
+    );
+  }
+
+  const officerName = await resolveAssignedOfficerName(
+    updated.verificationTracking?.assignedOfficerId
+  );
+
+  return toSafeInstitutionDto(updated, representative, {
+    assignedOfficerName: officerName,
+  });
 }

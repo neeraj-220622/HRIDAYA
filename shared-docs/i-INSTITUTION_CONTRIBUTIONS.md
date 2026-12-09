@@ -60,3 +60,7 @@ All routes require `authenticate`, active `INSTITUTION_REPRESENTATIVE`, onboarde
 | `GET` | `/api/institutions/contributions/:contributionId` | Inspect full safe contribution details, lifecycle status, and linked need snapshot |
 | `PATCH` | `/api/institutions/contributions/:contributionId/accept` | Atomically accept a `SUBMITTED` contribution and reserve capacity on its linked `Need` |
 | `PATCH` | `/api/institutions/contributions/:contributionId/reject` | Reject a `SUBMITTED` contribution with required `rejectionReason` (`5–400` chars) |
+| `PATCH` | `/api/institutions/contributions/:contributionId/delivery` | Record delivery arrival (`ACCEPTED` / `PICKUP_ARRANGED` → `DELIVERED`) without confirming receipt |
+| `PATCH` | `/api/institutions/contributions/:contributionId/confirm-receipt` | Confirm physical receipt (`receivedQuantity`), release reserved quantity, and increment `Need.fulfilledQuantity` atomically |
+| `PATCH` | `/api/institutions/profile` | Save validated operational institution/representative contact updates (`APPROVED` only) |
+| `GET` | `/api/institutions/history` | Fetch persisted completed needs, finalized contributions, and real chronological timeline events |

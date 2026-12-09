@@ -21,18 +21,35 @@ export const VISIT_STATUSES = [
 ] as const;
 export type VisitStatus = (typeof VISIT_STATUSES)[number];
 
+export const INSPECTION_RECOMMENDATIONS = [
+  'APPROVE',
+  'REJECT',
+  'REINSPECT',
+] as const;
+export type InspectionRecommendation = (typeof INSPECTION_RECOMMENDATIONS)[number];
+
 export interface IInstitutionVerificationTracking {
   assignedOfficerId?: Types.ObjectId;
+  assignedByAdminId?: Types.ObjectId;
   assignedAt?: Date;
   visitStatus: VisitStatus;
   appointmentDate?: Date;
   appointmentTime?: string;
+  visitAcknowledgedAt?: Date;
+  visitRescheduleRequested?: boolean;
+  visitRescheduleRequestedAt?: Date;
+  visitReschedulePreferredDate?: Date;
+  visitReschedulePreferredTime?: string;
+  visitRescheduleReason?: string;
   visitCompletedAt?: Date;
   authorizedVisitNotes?: string;
   internalReviewerNotes?: string;
+  inspectionRecommendation?: InspectionRecommendation;
+  inspectionFindings?: string;
   inspectionReportSubmitted: boolean;
   inspectionReportSubmittedAt?: Date;
   decidedAt?: Date;
+  decidedByAdminId?: Types.ObjectId;
 }
 
 export interface IInstitutionAddress {
@@ -168,6 +185,10 @@ const institutionVerificationTrackingSchema =
         type: Schema.Types.ObjectId,
         ref: 'User',
       },
+      assignedByAdminId: {
+        type: Schema.Types.ObjectId,
+        ref: 'User',
+      },
       assignedAt: {
         type: Date,
       },
@@ -186,6 +207,27 @@ const institutionVerificationTrackingSchema =
         type: String,
         trim: true,
       },
+      visitAcknowledgedAt: {
+        type: Date,
+      },
+      visitRescheduleRequested: {
+        type: Boolean,
+        default: false,
+      },
+      visitRescheduleRequestedAt: {
+        type: Date,
+      },
+      visitReschedulePreferredDate: {
+        type: Date,
+      },
+      visitReschedulePreferredTime: {
+        type: String,
+        trim: true,
+      },
+      visitRescheduleReason: {
+        type: String,
+        trim: true,
+      },
       visitCompletedAt: {
         type: Date,
       },
@@ -198,6 +240,17 @@ const institutionVerificationTrackingSchema =
         trim: true,
         select: false,
       },
+      inspectionRecommendation: {
+        type: String,
+        enum: {
+          values: INSPECTION_RECOMMENDATIONS,
+          message: '{VALUE} is not a valid inspection recommendation',
+        },
+      },
+      inspectionFindings: {
+        type: String,
+        trim: true,
+      },
       inspectionReportSubmitted: {
         type: Boolean,
         default: false,
@@ -207,6 +260,10 @@ const institutionVerificationTrackingSchema =
       },
       decidedAt: {
         type: Date,
+      },
+      decidedByAdminId: {
+        type: Schema.Types.ObjectId,
+        ref: 'User',
       },
     },
     { _id: false }

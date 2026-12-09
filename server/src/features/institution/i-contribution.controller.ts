@@ -4,13 +4,18 @@ import '../../types/auth.types';
 import { asyncHandler } from '../../utils/asyncHandler';
 import {
   acceptInstitutionContribution,
+  confirmContributionReceipt,
   getInstitutionContributionById,
+  getInstitutionHistory,
   listInstitutionContributions,
+  recordContributionDelivery,
   rejectInstitutionContribution,
 } from './i-contribution.service';
 import {
   contributionIdParamSchema,
+  parseConfirmReceiptInput,
   parseListContributionsQuery,
+  parseRecordDeliveryInput,
   parseRejectContributionInput,
 } from './i-contribution.validator';
 
@@ -83,6 +88,66 @@ export const rejectContributionHandler = asyncHandler(
       success: true,
       message: 'Contribution rejected with reason recorded',
       data: detail,
+    });
+  }
+);
+
+export const recordDeliveryHandler = asyncHandler(
+  async (req: Request, res: Response): Promise<void> => {
+    if (!req.user) {
+      throw new AppError('Authentication required', 401);
+    }
+
+    const contributionId = contributionIdParamSchema.parse(req.params.contributionId);
+    const input = parseRecordDeliveryInput(req.body);
+    const detail = await recordContributionDelivery(
+      req.user.id,
+      contributionId,
+      input
+    );
+
+    res.status(200).json({
+      success: true,
+      message: 'Contribution delivery recorded successfully',
+      data: detail,
+    });
+  }
+);
+
+export const confirmReceiptHandler = asyncHandler(
+  async (req: Request, res: Response): Promise<void> => {
+    if (!req.user) {
+      throw new AppError('Authentication required', 401);
+    }
+
+    const contributionId = contributionIdParamSchema.parse(req.params.contributionId);
+    const input = parseConfirmReceiptInput(req.body);
+    const detail = await confirmContributionReceipt(
+      req.user.id,
+      contributionId,
+      input
+    );
+
+    res.status(200).json({
+      success: true,
+      message: 'Contribution receipt confirmed and requirement quantities updated',
+      data: detail,
+    });
+  }
+);
+
+export const getInstitutionHistoryHandler = asyncHandler(
+  async (req: Request, res: Response): Promise<void> => {
+    if (!req.user) {
+      throw new AppError('Authentication required', 401);
+    }
+
+    const history = await getInstitutionHistory(req.user.id);
+
+    res.status(200).json({
+      success: true,
+      message: 'Institution history fetched successfully',
+      data: history,
     });
   }
 );

@@ -9,6 +9,10 @@ export function getRoleHomePath(role: UserRole): string {
       return '/donor/dashboard';
     case 'RESTAURANT_REPRESENTATIVE':
       return '/restaurant/dashboard';
+    case 'ADMIN':
+      return '/admin/verification';
+    case 'VERIFICATION_OFFICER':
+      return '/officer/verification';
     default:
       return '/';
   }
@@ -34,6 +38,14 @@ export function resolvePostAuthPath(
 
   if (fromPath.startsWith('/restaurant')) {
     return role === 'RESTAURANT_REPRESENTATIVE' ? fromPath : getRoleHomePath(role);
+  }
+
+  if (fromPath.startsWith('/admin')) {
+    return role === 'ADMIN' ? fromPath : getRoleHomePath(role);
+  }
+
+  if (fromPath.startsWith('/officer')) {
+    return role === 'VERIFICATION_OFFICER' ? fromPath : getRoleHomePath(role);
   }
 
   return fromPath;

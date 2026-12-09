@@ -276,7 +276,7 @@ export function InstitutionDashboardHomeContent({
               </h2>
               <p className="mt-0.5 text-xs text-[#8A6A5C]">
                 {isPreviewMode
-                  ? 'Sample requirements showing how live fulfilment progress appears.'
+                  ? 'Live requests created after approval will appear here.'
                   : 'Open resource requests awaiting donor fulfilment.'}
               </p>
             </div>
@@ -312,13 +312,24 @@ export function InstitutionDashboardHomeContent({
                   or essentials so verified donors can start contributing.
                 </p>
               </div>
-              <Link
-                to={INSTITUTION_ROUTES.REQUEST_NEW}
-                className="inline-flex items-center gap-1.5 rounded-full bg-[#3A2016] px-4 py-2 text-xs font-semibold text-[#FCF4EE] transition-colors hover:bg-[#B85F38]"
-              >
-                <PlusCircle className="h-3.5 w-3.5" aria-hidden="true" />
-                Create First Request
-              </Link>
+              {isPreviewMode ? (
+                <button
+                  type="button"
+                  onClick={() => onPreviewBlockedAction?.('Create a Request')}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-[#3A2016] px-4 py-2 text-xs font-semibold text-[#FCF4EE] transition-colors hover:bg-[#B85F38]"
+                >
+                  <PlusCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                  Create First Request
+                </button>
+              ) : (
+                <Link
+                  to={INSTITUTION_ROUTES.REQUEST_NEW}
+                  className="inline-flex items-center gap-1.5 rounded-full bg-[#3A2016] px-4 py-2 text-xs font-semibold text-[#FCF4EE] transition-colors hover:bg-[#B85F38]"
+                >
+                  <PlusCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                  Create First Request
+                </Link>
+              )}
             </div>
           ) : (
             <ul className="mt-5 space-y-4">
@@ -353,11 +364,6 @@ export function InstitutionDashboardHomeContent({
                         >
                           {formatPriorityLabel(reqItem.urgency)}
                         </span>
-                        {isPreviewMode && (
-                          <span className="rounded-full border border-[#B85F38]/40 bg-[#F2D9C9] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[#B85F38]">
-                            DEMO
-                          </span>
-                        )}
                       </div>
 
                       {isPreviewMode ? (
@@ -430,7 +436,7 @@ export function InstitutionDashboardHomeContent({
               </h2>
               <p className="mt-0.5 text-xs text-[#8A6A5C]">
                 {isPreviewMode
-                  ? 'Sample demo pledges (not live transactions).'
+                  ? 'Verified donor commitments will appear here after approval.'
                   : 'Recent commitments from donors and partner groups.'}
               </p>
             </div>
@@ -479,11 +485,6 @@ export function InstitutionDashboardHomeContent({
                       {donation.contributionType ?? 'Donor Contribution'}
                     </span>
                     <div className="flex items-center gap-1.5">
-                      {isPreviewMode && (
-                        <span className="rounded-full border border-[#B85F38]/40 bg-[#F2D9C9] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[#B85F38]">
-                          DEMO
-                        </span>
-                      )}
                       <span className="rounded-full border border-[#B85F38]/35 bg-[#FCF4EE] px-2.5 py-0.5 text-[11px] font-semibold text-[#3A2016]">
                         {donation.status}
                       </span>

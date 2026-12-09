@@ -1,18 +1,23 @@
 import mongoose, { ClientSession, Types } from 'mongoose';
 import { AppError } from '../../middleware/error.middleware';
+import { InstitutionDocumentModel } from './i-institution-document.model';
 import { requireApprovedInstitutionContext } from './i-institution.service';
 import { NeedModel } from './i-need.model';
 import {
   CONTRIBUTION_SOURCE_TYPES,
   CONTRIBUTION_STATUSES,
+  type ConfirmReceiptInput,
   type ContributionCountsDto,
   type ContributionFilterGroup,
   type ContributionSourceType,
   type ContributionStatus,
   type InstitutionContributionDetailResponseDto,
   type InstitutionContributionListResponseDto,
+  type InstitutionHistoryEventDto,
+  type InstitutionHistoryResponseDto,
   type LinkedNeedSnapshotDto,
   type ListContributionsFilterInput,
+  type RecordDeliveryInput,
   type RejectContributionInput,
   type SafeContributionDto,
   type SafePickupDetailsDto,
@@ -47,6 +52,7 @@ export interface StoredContributionDoc {
   deliveredAt?: Date | string | null;
   receivedQuantity?: number | null;
   receiptConfirmedAt?: Date | string | null;
+  receiptNotes?: string | null;
   createdAt?: Date | string;
   updatedAt?: Date | string;
 }
@@ -164,6 +170,7 @@ function toSafeContributionDto(
     receivedQuantity:
       typeof doc.receivedQuantity === 'number' ? doc.receivedQuantity : null,
     receiptConfirmedAt: toNullableIsoString(doc.receiptConfirmedAt),
+    receiptNotes: typeof doc.receiptNotes === 'string' && doc.receiptNotes.trim() ? doc.receiptNotes.trim() : null,
     createdAt: toIsoString(doc.createdAt),
     updatedAt: toIsoString(doc.updatedAt),
   };
@@ -439,7 +446,180 @@ export const contributionStore = {
       }
     }
   },
+
+  async findAllNeedsByInstitution(
+    institutionObjectId: Types.ObjectId
+  ): Promise<Array<NeedCapacityRecord & { createdAt?: Date; updatedAt?: Date; closedAt?: Date | null }>> {
+    const found = await NeedModel.find({ institutionId: institutionObjectId }).sort({
+      updatedAt: -1,
+    });
+    return found as unknown as Array<
+      NeedCapacityRecord & { createdAt?: Date; updatedAt?: Date; closedAt?: Date | null }
+    >;
+  },
+
+  async markContributionDelivered(params: {
+    contributionId: string;
+    institutionObjectId: Types.ObjectId;
+    existingPickup: StoredContributionDoc['pickupDetails'];
+    input: RecordDeliveryInput;
+  }): Promise<StoredContributionDoc | null> {
+    const col = getDonationsCollection();
+    if (!col) {
+      return null;
+    }
+
+    const now = new Date();
+    const updatedPickup = {
+      method: params.input.method ?? params.existingPickup?.method ?? 'DELIVERY',
+      scheduledDate: params.existingPickup?.scheduledDate ?? null,
+      timeWindow: params.existingPickup?.timeWindow ?? null,
+      notes: params.input.notes ?? params.existingPickup?.notes ?? null,
+    };
+
+    const result = await col.findOneAndUpdate(
+      {
+        _id: new Types.ObjectId(params.contributionId),
+        institutionId: params.institutionObjectId,
+        status: { $in: ['ACCEPTED', 'PICKUP_ARRANGED'] },
+      },
+      {
+        $set: {
+          status: 'DELIVERED',
+          deliveredAt: now,
+          pickupDetails: updatedPickup,
+          updatedAt: now,
+        },
+      },
+      { returnDocument: 'after' }
+    );
+
+    return (result as unknown as StoredContributionDoc | null) ?? null;
+  },
+
+  async claimContributionForReceipt(params: {
+    contributionId: string;
+    institutionObjectId: Types.ObjectId;
+    confirmerUserId: Types.ObjectId;
+    receivedQuantity: number;
+    receiptNotes?: string;
+    existingDeliveredAt?: Date | string | null;
+    session?: ClientSession;
+  }): Promise<StoredContributionDoc | null> {
+    const col = getDonationsCollection();
+    if (!col) {
+      return null;
+    }
+
+    const now = new Date();
+    const result = await col.findOneAndUpdate(
+      {
+        _id: new Types.ObjectId(params.contributionId),
+        institutionId: params.institutionObjectId,
+        status: { $in: ['ACCEPTED', 'PICKUP_ARRANGED', 'DELIVERED'] },
+      },
+      {
+        $set: {
+          status: 'RECEIPT_CONFIRMED',
+          receivedQuantity: params.receivedQuantity,
+          receiptNotes: params.receiptNotes ?? null,
+          receiptConfirmedAt: now,
+          receiptConfirmedByUserId: params.confirmerUserId,
+          deliveredAt: params.existingDeliveredAt ? new Date(params.existingDeliveredAt) : now,
+          updatedAt: now,
+        },
+      },
+      {
+        returnDocument: 'after',
+        ...(params.session ? { session: params.session } : {}),
+      }
+    );
+
+    return (result as unknown as StoredContributionDoc | null) ?? null;
+  },
+
+  async settleNeedOnReceipt(params: {
+    needId: string;
+    institutionObjectId: Types.ObjectId;
+    pledgedQuantity: number;
+    receivedQuantity: number;
+    session?: ClientSession;
+  }): Promise<NeedCapacityRecord | null> {
+    const queryOptions = params.session ? { session: params.session } : undefined;
+    const currentNeed = (await NeedModel.findOne(
+      {
+        _id: new Types.ObjectId(params.needId),
+        institutionId: params.institutionObjectId,
+      },
+      null,
+      queryOptions
+    )) as unknown as NeedCapacityRecord | null;
+
+    if (!currentNeed) {
+      return null;
+    }
+
+    const currentReserved =
+      typeof currentNeed.reservedQuantity === 'number' ? currentNeed.reservedQuantity : 0;
+    const releaseAmount = Math.min(currentReserved, params.pledgedQuantity);
+    const nextReserved = Math.max(
+      0,
+      Number((currentReserved - releaseAmount).toFixed(2))
+    );
+    const nextFulfilled = Number(
+      (currentNeed.fulfilledQuantity + params.receivedQuantity).toFixed(2)
+    );
+    const nextRemaining = Math.max(
+      0,
+      Number((currentNeed.quantityRequired - nextFulfilled).toFixed(2))
+    );
+
+    let nextStatus = currentNeed.status;
+    if (nextRemaining === 0 && currentNeed.status !== 'CLOSED') {
+      nextStatus = 'FULFILLED';
+    } else if (nextFulfilled > 0 && currentNeed.status === 'ACTIVE') {
+      nextStatus = 'PARTIALLY_FULFILLED';
+    }
+
+    const updated = await NeedModel.findOneAndUpdate(
+      {
+        _id: new Types.ObjectId(params.needId),
+        institutionId: params.institutionObjectId,
+      },
+      {
+        $set: {
+          reservedQuantity: nextReserved,
+          fulfilledQuantity: nextFulfilled,
+          remainingQuantity: nextRemaining,
+          status: nextStatus,
+        },
+      },
+      {
+        new: true,
+        ...(params.session ? { session: params.session } : {}),
+      }
+    );
+
+    return (updated as unknown as NeedCapacityRecord | null) ?? null;
+  },
 };
+
+export async function ensureInstitutionIndexes(): Promise<void> {
+  if (mongoose.connection.readyState !== 1 || !mongoose.connection.db) {
+    return;
+  }
+
+  await Promise.all([
+    NeedModel.createIndexes(),
+    InstitutionDocumentModel.createIndexes(),
+    mongoose.connection.db
+      .collection('donations')
+      .createIndex({ institutionId: 1, status: 1, createdAt: -1 }),
+    mongoose.connection.db
+      .collection('donations')
+      .createIndex({ needId: 1, status: 1 }),
+  ]);
+}
 
 export async function listInstitutionContributions(
   authenticatedUserId: string,
@@ -703,5 +883,322 @@ export async function rejectInstitutionContribution(
   return {
     contribution: toSafeContributionDto(updated, linkedNeed?.title),
     linkedNeed: linkedNeed ? toLinkedNeedSnapshot(linkedNeed) : null,
+  };
+}
+
+export async function recordContributionDelivery(
+  authenticatedUserId: string,
+  contributionId: string,
+  input: RecordDeliveryInput = {}
+): Promise<InstitutionContributionDetailResponseDto> {
+  const ctx = await requireApprovedInstitutionContext(authenticatedUserId);
+
+  if (!Types.ObjectId.isValid(contributionId)) {
+    throw new AppError('Invalid contribution identifier', 400, 'INVALID_CONTRIBUTION_ID');
+  }
+
+  const existing = await contributionStore.findById(contributionId);
+  if (!existing) {
+    throw new AppError('Incoming contribution not found', 404, 'CONTRIBUTION_NOT_FOUND');
+  }
+
+  if (resolveIdString(existing.institutionId) !== ctx.institutionId) {
+    throw new AppError(
+      'You do not have permission to update delivery status for this contribution',
+      403,
+      'CONTRIBUTION_ACCESS_DENIED'
+    );
+  }
+
+  const currentStatus = normalizeStatus(existing.status);
+  if (currentStatus !== 'ACCEPTED' && currentStatus !== 'PICKUP_ARRANGED') {
+    throw new AppError(
+      `Cannot record delivery for a contribution with status ${currentStatus}`,
+      409,
+      'INVALID_CONTRIBUTION_TRANSITION'
+    );
+  }
+
+  const updated = await contributionStore.markContributionDelivered({
+    contributionId,
+    institutionObjectId: ctx.institutionObjectId,
+    existingPickup: existing.pickupDetails,
+    input,
+  });
+
+  if (!updated) {
+    throw new AppError(
+      'This contribution was updated concurrently',
+      409,
+      'INVALID_CONTRIBUTION_TRANSITION'
+    );
+  }
+
+  const needIdStr = updated.needId ? resolveIdString(updated.needId) : '';
+  const linkedNeed = needIdStr ? await contributionStore.findNeedById(needIdStr) : null;
+
+  return {
+    contribution: toSafeContributionDto(updated, linkedNeed?.title),
+    linkedNeed: linkedNeed ? toLinkedNeedSnapshot(linkedNeed) : null,
+  };
+}
+
+export async function confirmContributionReceipt(
+  authenticatedUserId: string,
+  contributionId: string,
+  input: ConfirmReceiptInput
+): Promise<InstitutionContributionDetailResponseDto> {
+  const ctx = await requireApprovedInstitutionContext(authenticatedUserId);
+
+  if (!Types.ObjectId.isValid(contributionId)) {
+    throw new AppError('Invalid contribution identifier', 400, 'INVALID_CONTRIBUTION_ID');
+  }
+
+  const existing = await contributionStore.findById(contributionId);
+  if (!existing) {
+    throw new AppError('Incoming contribution not found', 404, 'CONTRIBUTION_NOT_FOUND');
+  }
+
+  if (resolveIdString(existing.institutionId) !== ctx.institutionId) {
+    throw new AppError(
+      'You do not have permission to confirm receipt for this contribution',
+      403,
+      'CONTRIBUTION_ACCESS_DENIED'
+    );
+  }
+
+  const currentStatus = normalizeStatus(existing.status);
+  if (currentStatus === 'RECEIPT_CONFIRMED') {
+    throw new AppError(
+      'Receipt has already been confirmed for this contribution',
+      409,
+      'DUPLICATE_CONTRIBUTION_DECISION'
+    );
+  }
+
+  if (
+    currentStatus !== 'ACCEPTED' &&
+    currentStatus !== 'PICKUP_ARRANGED' &&
+    currentStatus !== 'DELIVERED'
+  ) {
+    throw new AppError(
+      `Cannot confirm receipt while contribution status is ${currentStatus}`,
+      409,
+      'INVALID_CONTRIBUTION_TRANSITION'
+    );
+  }
+
+  if (input.receivedQuantity > existing.quantity) {
+    throw new AppError(
+      `Received quantity (${input.receivedQuantity}) cannot exceed committed contribution quantity (${existing.quantity})`,
+      400,
+      'INVALID_RECEIVED_QUANTITY'
+    );
+  }
+
+  const needIdStr = existing.needId ? resolveIdString(existing.needId) : '';
+  if (!needIdStr || !Types.ObjectId.isValid(needIdStr)) {
+    throw new AppError(
+      'Linked requirement identifier is invalid or missing',
+      400,
+      'MISSING_LINKED_NEED'
+    );
+  }
+
+  return contributionStore.runInOptionalTransaction(async (session) => {
+    const claimed = await contributionStore.claimContributionForReceipt({
+      contributionId,
+      institutionObjectId: ctx.institutionObjectId,
+      confirmerUserId: ctx.representativeObjectId,
+      receivedQuantity: input.receivedQuantity,
+      receiptNotes: input.receiptNotes,
+      existingDeliveredAt: existing.deliveredAt,
+      session,
+    });
+
+    if (!claimed) {
+      throw new AppError(
+        'This contribution was already confirmed or modified concurrently',
+        409,
+        'INVALID_CONTRIBUTION_TRANSITION'
+      );
+    }
+
+    const updatedNeed = await contributionStore.settleNeedOnReceipt({
+      needId: needIdStr,
+      institutionObjectId: ctx.institutionObjectId,
+      pledgedQuantity: existing.quantity,
+      receivedQuantity: input.receivedQuantity,
+      session,
+    });
+
+    if (!updatedNeed) {
+      throw new AppError(
+        'Linked institutional requirement could not be updated on receipt confirmation',
+        404,
+        'NEED_NOT_FOUND'
+      );
+    }
+
+    return {
+      contribution: toSafeContributionDto(claimed, updatedNeed.title),
+      linkedNeed: toLinkedNeedSnapshot(updatedNeed),
+    };
+  });
+}
+
+export async function getInstitutionHistory(
+  authenticatedUserId: string
+): Promise<InstitutionHistoryResponseDto> {
+  const ctx = await requireApprovedInstitutionContext(authenticatedUserId);
+
+  const [allNeeds, rawContributions] = await Promise.all([
+    contributionStore.findAllNeedsByInstitution(ctx.institutionObjectId),
+    contributionStore.findByInstitution(ctx.institutionObjectId),
+  ]);
+
+  const needTitleById = new Map<string, string>();
+  for (const n of allNeeds) {
+    const id = n.id?.trim() || resolveIdString(n._id);
+    if (id) {
+      needTitleById.set(id, n.title);
+    }
+  }
+
+  const completedNeeds = allNeeds
+    .filter((n) => n.status === 'FULFILLED' || n.status === 'CLOSED')
+    .map(toLinkedNeedSnapshot);
+
+  const mappedContributions = rawContributions.map((doc) => {
+    const needIdStr = doc.needId ? resolveIdString(doc.needId) : '';
+    return toSafeContributionDto(doc, needTitleById.get(needIdStr));
+  });
+
+  const finalizedContributions = mappedContributions.filter(
+    (c) =>
+      c.status === 'RECEIPT_CONFIRMED' ||
+      c.status === 'REJECTED' ||
+      c.status === 'CANCELLED'
+  );
+
+  const timeline: InstitutionHistoryEventDto[] = [];
+
+  if (ctx.institution.submittedAt) {
+    timeline.push({
+      id: `inst-sub-${ctx.institutionId}`,
+      eventType: 'INSTITUTION_SUBMITTED',
+      title: 'Verification Application Submitted',
+      description: `${ctx.institution.name} onboarding dossier queued for review.`,
+      occurredAt: toIsoString(ctx.institution.submittedAt),
+      referenceId: ctx.institutionId,
+      referenceType: 'INSTITUTION',
+    });
+  }
+
+  if (ctx.institution.verificationTracking?.decidedAt) {
+    timeline.push({
+      id: `inst-ver-${ctx.institutionId}`,
+      eventType: 'INSTITUTION_VERIFIED',
+      title: 'Institution Verified & Approved',
+      description: `${ctx.institution.name} approved for public needs and contributions.`,
+      occurredAt: toIsoString(ctx.institution.verificationTracking.decidedAt),
+      referenceId: ctx.institutionId,
+      referenceType: 'INSTITUTION',
+    });
+  }
+
+  for (const need of allNeeds) {
+    const nId = need.id?.trim() || resolveIdString(need._id);
+    if (need.createdAt) {
+      timeline.push({
+        id: `need-create-${nId}`,
+        eventType: 'NEED_CREATED',
+        title: `Need Published: ${need.title}`,
+        description: `Requested ${need.quantityRequired} ${need.unit} of ${need.itemName}.`,
+        occurredAt: toIsoString(need.createdAt),
+        referenceId: nId,
+        referenceType: 'NEED',
+      });
+    }
+    if (need.status === 'FULFILLED' && need.updatedAt) {
+      timeline.push({
+        id: `need-ful-${nId}`,
+        eventType: 'NEED_FULFILLED',
+        title: `Need Fulfilled: ${need.title}`,
+        description: `Received ${need.fulfilledQuantity} / ${need.quantityRequired} ${need.unit}.`,
+        occurredAt: toIsoString(need.updatedAt),
+        referenceId: nId,
+        referenceType: 'NEED',
+      });
+    } else if (need.status === 'CLOSED') {
+      timeline.push({
+        id: `need-cls-${nId}`,
+        eventType: 'NEED_CLOSED',
+        title: `Need Closed: ${need.title}`,
+        description: `Requirement closed after ${need.fulfilledQuantity} ${need.unit} received.`,
+        occurredAt: toIsoString(need.closedAt ?? need.updatedAt),
+        referenceId: nId,
+        referenceType: 'NEED',
+      });
+    }
+  }
+
+  for (const contrib of mappedContributions) {
+    if (contrib.acceptedAt) {
+      timeline.push({
+        id: `c-acc-${contrib.id}`,
+        eventType: 'CONTRIBUTION_ACCEPTED',
+        title: `Accepted Contribution from ${contrib.donorName}`,
+        description: `${contrib.quantity} ${contrib.unit} reserved toward ${contrib.needTitle}.`,
+        occurredAt: contrib.acceptedAt,
+        referenceId: contrib.id,
+        referenceType: 'CONTRIBUTION',
+      });
+    }
+    if (contrib.deliveredAt) {
+      timeline.push({
+        id: `c-del-${contrib.id}`,
+        eventType: 'CONTRIBUTION_DELIVERED',
+        title: `Delivery Recorded from ${contrib.donorName}`,
+        description: `${contrib.quantity} ${contrib.unit} marked delivered for ${contrib.needTitle}.`,
+        occurredAt: contrib.deliveredAt,
+        referenceId: contrib.id,
+        referenceType: 'CONTRIBUTION',
+      });
+    }
+    if (contrib.receiptConfirmedAt) {
+      timeline.push({
+        id: `c-rec-${contrib.id}`,
+        eventType: 'RECEIPT_CONFIRMED',
+        title: `Receipt Confirmed: ${contrib.needTitle}`,
+        description: `Verified ${contrib.receivedQuantity ?? contrib.quantity} ${contrib.unit} received from ${contrib.donorName}.`,
+        occurredAt: contrib.receiptConfirmedAt,
+        referenceId: contrib.id,
+        referenceType: 'CONTRIBUTION',
+      });
+    }
+    if (contrib.rejectedAt) {
+      timeline.push({
+        id: `c-rej-${contrib.id}`,
+        eventType: 'CONTRIBUTION_REJECTED',
+        title: `Rejected Contribution from ${contrib.donorName}`,
+        description: contrib.rejectionReason
+          ? `Reason: ${contrib.rejectionReason}`
+          : `Rejected pledge for ${contrib.needTitle}.`,
+        occurredAt: contrib.rejectedAt,
+        referenceId: contrib.id,
+        referenceType: 'CONTRIBUTION',
+      });
+    }
+  }
+
+  timeline.sort(
+    (a, b) => new Date(b.occurredAt).getTime() - new Date(a.occurredAt).getTime()
+  );
+
+  return {
+    completedNeeds,
+    finalizedContributions,
+    timeline,
   };
 }

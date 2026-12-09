@@ -2,16 +2,22 @@ import { Router } from 'express';
 import { authenticate, authorizeRoles } from '../../middleware/auth.middleware';
 import {
   acceptContributionHandler,
+  confirmReceiptHandler,
   getContributionDetailHandler,
+  getInstitutionHistoryHandler,
   listContributionsHandler,
+  recordDeliveryHandler,
   rejectContributionHandler,
 } from './i-contribution.controller';
 import {
+  acknowledgeMyInstitutionVisit,
   downloadDocumentContent,
   getInstitutionDashboard,
   getMyInstitution,
   registerInstitution,
   removeDocument,
+  requestMyInstitutionVisitReschedule,
+  updateMyInstitutionProfile,
   uploadDocument,
 } from './i-institution.controller';
 import {
@@ -52,10 +58,30 @@ router.get(
   authorizeRoles('INSTITUTION_REPRESENTATIVE'),
   getMyInstitution
 );
+router.patch(
+  '/me/visit/acknowledge',
+  authorizeRoles('INSTITUTION_REPRESENTATIVE'),
+  acknowledgeMyInstitutionVisit
+);
+router.patch(
+  '/me/visit/reschedule',
+  authorizeRoles('INSTITUTION_REPRESENTATIVE'),
+  requestMyInstitutionVisitReschedule
+);
 router.get(
   '/dashboard',
   authorizeRoles('INSTITUTION_REPRESENTATIVE'),
   getInstitutionDashboard
+);
+router.patch(
+  '/profile',
+  authorizeRoles('INSTITUTION_REPRESENTATIVE'),
+  updateMyInstitutionProfile
+);
+router.get(
+  '/history',
+  authorizeRoles('INSTITUTION_REPRESENTATIVE'),
+  getInstitutionHistoryHandler
 );
 
 router.post(
@@ -103,6 +129,16 @@ router.patch(
   '/contributions/:contributionId/reject',
   authorizeRoles('INSTITUTION_REPRESENTATIVE'),
   rejectContributionHandler
+);
+router.patch(
+  '/contributions/:contributionId/delivery',
+  authorizeRoles('INSTITUTION_REPRESENTATIVE'),
+  recordDeliveryHandler
+);
+router.patch(
+  '/contributions/:contributionId/confirm-receipt',
+  authorizeRoles('INSTITUTION_REPRESENTATIVE'),
+  confirmReceiptHandler
 );
 
 export default router;

@@ -144,19 +144,29 @@ function buildVerificationStages(
     const officerText = tracking.assignedOfficerName
       ? ` with ${tracking.assignedOfficerName}`
       : '';
+    const acknowledgedText = tracking.visitAcknowledgedAt
+      ? ' Confirmed by your institution.'
+      : '';
+    const rescheduleNotice = tracking.visitRescheduleRequested
+      ? ` Reschedule requested (${formatDate(tracking.visitReschedulePreferredDate) ?? 'date pending'}${tracking.visitReschedulePreferredTime ? ` · ${tracking.visitReschedulePreferredTime}` : ''}).`
+      : '';
+
     stage3 = {
       id: 3,
       title: 'Physical Verification Visit',
       shortTitle: 'Visit',
-      state: 'action_required',
-      statusLabel:
-        tracking.visitStatus === 'RESCHEDULED'
-          ? 'Rescheduled'
-          : 'Visit Scheduled',
+      state: tracking.visitAcknowledgedAt ? 'current' : 'action_required',
+      statusLabel: tracking.visitRescheduleRequested
+        ? 'Reschedule Requested'
+        : tracking.visitAcknowledgedAt
+          ? 'Visit Confirmed'
+          : tracking.visitStatus === 'RESCHEDULED'
+            ? 'Rescheduled'
+            : 'Visit Scheduled',
       dateLabel: visitDateLabel,
       detail: tracking.appointmentTime
-        ? `Confirmed visit at ${tracking.appointmentTime}${officerText}. Keep original documents ready.`
-        : `Physical verification visit scheduled${officerText}.`,
+        ? `Visit scheduled at ${tracking.appointmentTime}${officerText}.${acknowledgedText}${rescheduleNotice} Keep original documents ready.`
+        : `Physical verification visit scheduled${officerText}.${acknowledgedText}${rescheduleNotice}`,
     };
   } else if (isVisitCancelled) {
     stage3 = {
@@ -194,6 +204,9 @@ function buildVerificationStages(
 
   let stage4: TrackerStage;
   if (tracking.inspectionReportSubmitted) {
+    const recLabel = tracking.inspectionRecommendation
+      ? ` Recommendation: ${tracking.inspectionRecommendation}.`
+      : '';
     stage4 = {
       id: 4,
       title: 'Inspection Report Submitted',
@@ -201,7 +214,7 @@ function buildVerificationStages(
       state: 'completed',
       statusLabel: 'Completed',
       dateLabel: reportDate,
-      detail: 'Field inspection findings have been submitted for final administrative review.',
+      detail: `Field inspection findings submitted for final administrative review.${recLabel}`,
     };
   } else if (isVisitCompleted && !isRejected && !isApproved) {
     stage4 = {
