@@ -1,25 +1,15 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { Loader2 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
-import type { PublicUserRole } from '../../types/auth';
+import {
+  SIGNUP_ROLE_OPTIONS,
+  type SignupRole,
+} from '../../types/auth';
 import { loadGoogleIdentityScript } from '../../utils/googleIdentity';
 import { Button } from '../common/Button';
 import { Input } from '../common/Input';
 
 const INDIAN_PHONE_PATTERN = /^(?:\+91[\s-]?)?[6-9]\d{9}$/;
-
-const PUBLIC_ROLE_OPTIONS: ReadonlyArray<{
-  value: PublicUserRole;
-  label: string;
-}> = [
-  { value: 'DONOR', label: 'Individual Donor' },
-  { value: 'COMMUNITY_REPRESENTATIVE', label: 'Apartment / Community Group' },
-  { value: 'RESTAURANT_REPRESENTATIVE', label: 'Restaurant / Hotel Partner' },
-  {
-    value: 'INSTITUTION_REPRESENTATIVE',
-    label: 'Care Institution Representative',
-  },
-];
 
 export interface GoogleButtonProps {
   onSuccess?: () => void;
@@ -35,7 +25,7 @@ export function GoogleButton({ onSuccess }: GoogleButtonProps) {
   const [scriptError, setScriptError] = useState<string | null>(null);
   const [pendingCredential, setPendingCredential] = useState<string | null>(null);
   const [phone, setPhone] = useState('');
-  const [role, setRole] = useState<PublicUserRole>('DONOR');
+  const [role, setRole] = useState<SignupRole>('DONOR');
   const [phoneError, setPhoneError] = useState<string | undefined>();
 
   const handleGoogleCredential = useCallback(
@@ -191,12 +181,12 @@ export function GoogleButton({ onSuccess }: GoogleButtonProps) {
             value={role}
             disabled={isLoading}
             onChange={(e) => {
-              setRole(e.target.value as PublicUserRole);
+              setRole(e.target.value as SignupRole);
               clearAuthError();
             }}
             className="mt-1.5 h-12 w-full rounded-[14px] border border-[#EBD4C6] bg-[#FCF4EE] px-4 text-sm text-[#2B1A12] transition-colors focus-visible:border-[#B85F38] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B85F38] disabled:cursor-not-allowed disabled:opacity-55"
           >
-            {PUBLIC_ROLE_OPTIONS.map((option) => (
+            {SIGNUP_ROLE_OPTIONS.map((option) => (
               <option key={option.value} value={option.value}>
                 {option.label}
               </option>
