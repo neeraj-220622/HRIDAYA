@@ -46,6 +46,8 @@
   left: 50%;
   height: 256px;
   width: 80%;
+  box-sizing: border-box;
+  overflow: hidden;
   transform-style: preserve-3d;
   backface-visibility: hidden;
   transition:
