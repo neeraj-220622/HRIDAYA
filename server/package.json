@@ -7,7 +7,8 @@
     "dev": "tsx watch src/server.ts",
     "build": "tsc",
     "start": "node dist/server.js",
-    "test": "tsx --test tests/models.test.ts tests/auth.test.ts tests/restaurant.test.ts"
+    "seed:field-officer": "tsx src/scripts/seedFieldOfficer.ts",
+    "test": "tsx --test tests/models.test.ts tests/auth.test.ts tests/restaurant.test.ts tests/fieldOfficer.test.ts tests/fieldOfficerAuth.test.ts"
   },
   "private": true,
   "dependencies": {
@@ -19,6 +20,7 @@
     "jsonwebtoken": "^9.0.3",
     "mongoose": "^8.9.5",
     "multer": "^2.5.0",
+    "pdfkit": "^0.21.0",
     "zod": "^3.24.2"
   },
   "devDependencies": {
@@ -28,6 +30,7 @@
     "@types/jsonwebtoken": "^9.0.10",
     "@types/multer": "^2.3.0",
     "@types/node": "^22.10.5",
+    "@types/pdfkit": "^0.17.7",
     "tsx": "^4.19.2",
     "typescript": "^5.7.3"
   }

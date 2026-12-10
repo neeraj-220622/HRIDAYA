@@ -20,6 +20,11 @@ const envSchema = z.object({
     .trim()
     .url('FRONTEND_URL must be a valid URL')
     .default('http://localhost:5173'),
+  FIELD_OFFICER_URL: z
+    .string()
+    .trim()
+    .url('FIELD_OFFICER_URL must be a valid URL')
+    .default('http://localhost:5175'),
   JWT_SECRET: z
     .string({ required_error: 'JWT_SECRET is required' })
     .trim()
