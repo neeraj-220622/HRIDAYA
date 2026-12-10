@@ -16,8 +16,6 @@ import {
 } from 'lucide-react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAdminAuth } from '../../context/AdminAuthContext';
-import { fetchBackendHealth } from '../../services/auth.service';
-import type { SystemHealth } from '../../types/admin';
 import { AdminBackgroundBubbles } from './AdminBackgroundBubbles';
 
 const PRIMARY_TABS = [
@@ -42,25 +40,10 @@ export function AdminLayout() {
   const { user, logout } = useAdminAuth();
   const location = useLocation();
   const navigate = useNavigate();
-  const [health, setHealth] = useState<SystemHealth | null>(null);
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
 
   useEffect(() => {
     setMobileMoreOpen(false);
-  }, [location.pathname]);
-
-  useEffect(() => {
-    let active = true;
-    fetchBackendHealth()
-      .then((res) => {
-        if (active) setHealth(res);
-      })
-      .catch(() => {
-        if (active) setHealth(null);
-      });
-    return () => {
-      active = false;
-    };
   }, [location.pathname]);
 
   const isTabActive = (tab: (typeof PRIMARY_TABS)[number]) => {
@@ -135,22 +118,8 @@ export function AdminLayout() {
             })}
           </nav>
 
-          {/* Right Status & Settings */}
+          {/* Right Settings & Logout */}
           <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-            <span
-              title={health ? `${health.message} (DB: ${health.database})` : 'API Offline'}
-              className="inline-flex items-center gap-1.5 rounded-full border border-[#EBD4C6] bg-[#F6E8DF] px-2.5 py-1 text-[11px] font-semibold text-[#3A2016]"
-            >
-              <span
-                className={`h-2 w-2 rounded-full ${
-                  health?.database === 'Connected' ? 'bg-emerald-600' : 'bg-[#A8382A]'
-                }`}
-              />
-              <span className="hidden sm:inline">
-                {health?.database === 'Connected' ? 'Live DB' : 'Offline'}
-              </span>
-            </span>
-
             <NavLink
               to="/settings"
               title="Settings & Session"
