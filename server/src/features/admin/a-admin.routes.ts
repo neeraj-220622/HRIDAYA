@@ -11,6 +11,7 @@ import {
   getInspections,
   getInstitutionInspectionReport,
   getInstitutions,
+  getInstitutionInspectionReportPdf,
   getNeeds,
   getOverview,
   getReports,
@@ -34,6 +35,7 @@ router.get('/overview', getOverview);
 router.get('/institutions', getInstitutions);
 router.get('/institutions/:id/documents/:docId', streamInstitutionDocument);
 router.get('/institutions/:id/inspection-report', getInstitutionInspectionReport);
+router.get('/institutions/:id/inspection-report/pdf', getInstitutionInspectionReportPdf);
 router.post('/institutions/:id/assign-officer', assignInstitutionOfficerHandler);
 router.patch('/institutions/:id/decision', decideInstitutionHandler);
 

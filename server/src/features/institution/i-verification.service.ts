@@ -9,7 +9,16 @@ import {
   InstitutionType,
   VerificationStatus,
 } from '../../models/institution.model';
+import {
+  InspectionAssignment,
+  InspectionReport,
+} from '../../models/inspection.model';
 import { User, UserRole } from '../../models/user.model';
+import {
+  canExecuteModelMethod,
+  loadCanonicalVerificationState,
+  projectCanonicalVerificationTracking,
+} from '../../services/canonicalVerification.service';
 import {
   toSafeVerificationTracking,
 } from './i-institution.service';
@@ -126,15 +135,17 @@ async function resolveUserNamesByIds(
 
 function mapReviewerApplicationDto(
   institution: InstitutionEntity,
-  userMap: Map<string, ReviewerRecord>
+  userMap: Map<string, ReviewerRecord>,
+  projectedTracking?: Partial<IInstitutionVerificationTracking>
 ): ReviewerVerificationApplicationDto {
   const repUserIdRaw =
     institution.representativeProfile?.userId?.toString() ??
     institution.representatives?.[0]?.toString() ??
     '';
   const repUser = repUserIdRaw ? userMap.get(repUserIdRaw) : undefined;
+  const effectiveTracking = projectedTracking ?? institution.verificationTracking;
   const officerIdRaw =
-    institution.verificationTracking?.assignedOfficerId?.toString() ?? '';
+    effectiveTracking?.assignedOfficerId?.toString() ?? '';
   const officerUser = officerIdRaw ? userMap.get(officerIdRaw) : undefined;
 
   const docs: SafeInstitutionDocumentDto[] = Array.isArray(institution.documents)
@@ -153,7 +164,7 @@ function mapReviewerApplicationDto(
     : [];
 
   const tracking: SafeVerificationTrackingDto = toSafeVerificationTracking(
-    institution.verificationTracking,
+    effectiveTracking,
     officerUser?.name?.trim() || null
   );
 
@@ -205,18 +216,40 @@ function mapReviewerApplicationDto(
 async function hydrateReviewerApplications(
   institutions: InstitutionEntity[]
 ): Promise<ReviewerVerificationApplicationDto[]> {
+  const trackingMap = new Map<string, Partial<IInstitutionVerificationTracking>>();
   const userIds: string[] = [];
+
   for (const inst of institutions) {
     const repId =
       inst.representativeProfile?.userId?.toString() ??
       inst.representatives?.[0]?.toString();
     if (repId) userIds.push(repId);
-    const officerId = inst.verificationTracking?.assignedOfficerId?.toString();
+
+    const instIdRaw = resolveId(inst);
+    let projected = inst.verificationTracking;
+    if (Types.ObjectId.isValid(instIdRaw)) {
+      const canonical = await loadCanonicalVerificationState(
+        new Types.ObjectId(instIdRaw)
+      );
+      projected = projectCanonicalVerificationTracking({
+        verificationStatus: inst.verificationStatus,
+        existingTracking: inst.verificationTracking,
+        institutionUpdatedAt: inst.updatedAt,
+        canonical,
+      });
+    }
+    if (instIdRaw && projected) {
+      trackingMap.set(instIdRaw, projected);
+    }
+
+    const officerId = projected?.assignedOfficerId?.toString();
     if (officerId) userIds.push(officerId);
   }
 
   const userMap = await resolveUserNamesByIds(userIds);
-  return institutions.map((inst) => mapReviewerApplicationDto(inst, userMap));
+  return institutions.map((inst) =>
+    mapReviewerApplicationDto(inst, userMap, trackingMap.get(resolveId(inst)))
+  );
 }
 
 async function loadActiveUserWithRole(
@@ -303,10 +336,33 @@ export async function listAssignedInstitutionsForOfficer(
 ): Promise<ReviewerVerificationApplicationDto[]> {
   await loadActiveUserWithRole(officerUserId, ['VERIFICATION_OFFICER']);
 
-  const institutions = (await Institution.find({
-    isActive: true,
-    'verificationTracking.assignedOfficerId': new Types.ObjectId(officerUserId),
-  })
+  const officerObjectId = new Types.ObjectId(officerUserId);
+  let canonicalInstIds: Types.ObjectId[] = [];
+  if (canExecuteModelMethod(InspectionAssignment, 'find')) {
+    const assignments = (await InspectionAssignment.find({
+      officerId: officerObjectId,
+      status: { $ne: 'CANCELLED' },
+    })) as Array<{ institutionId?: Types.ObjectId }>;
+    canonicalInstIds = assignments
+      .map((a) => a.institutionId)
+      .filter((id): id is Types.ObjectId => Boolean(id));
+  }
+
+  const filter: Record<string, unknown> =
+    canonicalInstIds.length > 0
+      ? {
+          isActive: true,
+          $or: [
+            { _id: { $in: canonicalInstIds } },
+            { 'verificationTracking.assignedOfficerId': officerObjectId },
+          ],
+        }
+      : {
+          isActive: true,
+          'verificationTracking.assignedOfficerId': officerObjectId,
+        };
+
+  const institutions = (await Institution.find(filter)
     .select('+verificationTracking.internalReviewerNotes')
     .sort({ updatedAt: -1 })) as InstitutionEntity[];
 
@@ -334,7 +390,13 @@ export async function getVerificationApplicationDetail(
   }
 
   if (requesterRole === 'VERIFICATION_OFFICER') {
-    const assignedId = institution.verificationTracking?.assignedOfficerId?.toString();
+    const canonical = await loadCanonicalVerificationState(
+      new Types.ObjectId(institutionId)
+    );
+    const assignedId =
+      canonical.assignment && canonical.assignment.status !== 'CANCELLED'
+        ? canonical.assignment.officerId?.toString()
+        : institution.verificationTracking?.assignedOfficerId?.toString();
     if (!assignedId || assignedId !== requesterId) {
       throw new AppError(
         'You can only view institution applications assigned to you',
@@ -419,6 +481,56 @@ export async function assignVerificationOfficer(
     throw new AppError('Unable to assign verification officer', 404, 'INSTITUTION_NOT_FOUND');
   }
 
+  if (canExecuteModelMethod(InspectionAssignment, 'create')) {
+    const instObjId = new Types.ObjectId(input.institutionId);
+    const officerObjId = new Types.ObjectId(input.officerId);
+    const adminObjId = new Types.ObjectId(adminUserId);
+    const now = new Date();
+    const priorCount = canExecuteModelMethod(InspectionAssignment, 'countDocuments')
+      ? await InspectionAssignment.countDocuments({ institutionId: instObjId })
+      : 0;
+    if (canExecuteModelMethod(InspectionAssignment, 'updateMany')) {
+      await InspectionAssignment.updateMany(
+        {
+          institutionId: instObjId,
+          status: {
+            $in: [
+              'ASSIGNED',
+              'PENDING',
+              'SCHEDULED',
+              'IN_PROGRESS',
+              'RESCHEDULE_REQUESTED',
+              'REINSPECTION_REQUESTED',
+            ],
+          },
+        },
+        { $set: { status: 'CANCELLED' } }
+      );
+    }
+    await InspectionAssignment.create({
+      institutionId: instObjId,
+      officerId: officerObjId,
+      assignedBy: adminObjId,
+      assignedByAdminId: adminObjId,
+      visitNumber: priorCount + 1,
+      visitPurpose: priorCount > 0 ? 'REINSPECTION' : 'INITIAL_VERIFICATION',
+      scheduledDate: updated.verificationTracking?.appointmentDate ?? now,
+      scheduledAt: updated.verificationTracking?.appointmentDate ?? now,
+      status: 'SCHEDULED',
+      auditTrail: [
+        {
+          action: 'ASSIGNED_BY_ADMIN',
+          actorId: adminObjId,
+          actorRole: 'ADMIN',
+          previousStatus: institution.verificationStatus,
+          newStatus: 'SCHEDULED',
+          note: `Assigned to ${officer.name}`,
+          timestamp: now,
+        },
+      ],
+    });
+  }
+
   const [hydrated] = await hydrateReviewerApplications([updated]);
   return hydrated;
 }
@@ -438,7 +550,13 @@ async function loadAssignedInstitutionForOfficer(
     throw new AppError('Institution application not found', 404, 'INSTITUTION_NOT_FOUND');
   }
 
-  const assignedId = institution.verificationTracking?.assignedOfficerId?.toString();
+  const canonical = await loadCanonicalVerificationState(
+    new Types.ObjectId(institutionId)
+  );
+  const assignedId =
+    canonical.assignment && canonical.assignment.status !== 'CANCELLED'
+      ? canonical.assignment.officerId?.toString()
+      : institution.verificationTracking?.assignedOfficerId?.toString();
   if (!assignedId || assignedId !== officerUserId) {
     throw new AppError(
       'Only the assigned field verification officer can perform this action',
@@ -516,6 +634,28 @@ export async function scheduleOrReschedulePhysicalVisit(
     throw new AppError('Unable to schedule physical visit', 404, 'INSTITUTION_NOT_FOUND');
   }
 
+  if (canExecuteModelMethod(InspectionAssignment, 'findOneAndUpdate')) {
+    await InspectionAssignment.findOneAndUpdate(
+      {
+        institutionId: new Types.ObjectId(institutionId),
+        officerId: new Types.ObjectId(officerUserId),
+        status: { $in: ['ASSIGNED', 'PENDING', 'SCHEDULED', 'IN_PROGRESS', 'RESCHEDULE_REQUESTED'] },
+      },
+      {
+        $set: {
+          scheduledDate: input.appointmentDate,
+          scheduledAt: input.appointmentDate,
+          scheduledTimeSlot: input.appointmentTime,
+          ...(input.authorizedVisitNotes !== undefined
+            ? { instructions: input.authorizedVisitNotes }
+            : {}),
+          status: 'SCHEDULED',
+        },
+        $unset: { rescheduleRequest: 1 },
+      }
+    );
+  }
+
   const [hydrated] = await hydrateReviewerApplications([updated]);
   return hydrated;
 }
@@ -578,6 +718,22 @@ export async function submitInspectionReport(
     throw new AppError('Unable to submit inspection report', 404, 'INSTITUTION_NOT_FOUND');
   }
 
+  if (canExecuteModelMethod(InspectionAssignment, 'findOneAndUpdate')) {
+    await InspectionAssignment.findOneAndUpdate(
+      {
+        institutionId: new Types.ObjectId(input.institutionId),
+        officerId: new Types.ObjectId(officerUserId),
+        status: { $in: ['ASSIGNED', 'PENDING', 'SCHEDULED', 'IN_PROGRESS', 'RESCHEDULE_REQUESTED'] },
+      },
+      {
+        $set: {
+          status: 'COMPLETED',
+          completedAt: now,
+        },
+      }
+    );
+  }
+
   const [hydrated] = await hydrateReviewerApplications([updated]);
   return hydrated;
 }
@@ -629,8 +785,18 @@ export async function decideInstitutionVerification(
       input.internalReviewerNotes;
   }
 
+  const canonicalBefore = await loadCanonicalVerificationState(
+    new Types.ObjectId(institutionId)
+  );
+  const projectedBefore = projectCanonicalVerificationTracking({
+    verificationStatus: institution.verificationStatus,
+    existingTracking: institution.verificationTracking,
+    institutionUpdatedAt: institution.updatedAt,
+    canonical: canonicalBefore,
+  });
+
   if (input.decision === 'APPROVED') {
-    if (!institution.verificationTracking?.inspectionReportSubmitted) {
+    if (!projectedBefore.inspectionReportSubmitted) {
       throw new AppError(
         'Cannot approve institution before the field verification inspection report is submitted',
         409,
@@ -646,7 +812,7 @@ export async function decideInstitutionVerification(
     setUpdate['verificationTracking.decidedAt'] = now;
   } else {
     // REINSPECT: reopen UNDER_REVIEW and require a fresh follow-up visit + report
-    if (!institution.verificationTracking?.assignedOfficerId) {
+    if (!projectedBefore.assignedOfficerId) {
       throw new AppError(
         'Assign a field verification officer before requesting reinspection',
         409,
@@ -684,6 +850,28 @@ export async function decideInstitutionVerification(
       'Unable to record administrative verification decision',
       404,
       'INSTITUTION_NOT_FOUND'
+    );
+  }
+
+  const instObjId = new Types.ObjectId(institutionId);
+  if (
+    input.decision === 'REINSPECT' &&
+    canExecuteModelMethod(InspectionAssignment, 'updateMany')
+  ) {
+    await InspectionAssignment.updateMany(
+      {
+        institutionId: instObjId,
+        status: { $in: ['ASSIGNED', 'SCHEDULED', 'IN_PROGRESS', 'COMPLETED'] },
+      },
+      { $set: { status: 'REINSPECTION_REQUESTED' } }
+    );
+  }
+  if (canExecuteModelMethod(InspectionReport, 'updateMany')) {
+    const adminReviewStatus =
+      input.decision === 'REINSPECT' ? 'REINSPECTION_REQUESTED' : input.decision;
+    await InspectionReport.updateMany(
+      { institutionId: instObjId },
+      { $set: { adminReviewStatus } }
     );
   }
 

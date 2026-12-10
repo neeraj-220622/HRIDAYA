@@ -194,6 +194,26 @@ export function InstitutionsPage() {
     await handleViewSecureEndpoint(`/api/admin/institutions/${instId}/documents/${docId}`);
   };
 
+  const handleDownloadInspectionPdf = async (
+    instId: string,
+    reportCode?: string
+  ) => {
+    setActionFeedback(null);
+    const res = await fetchPrivateDocumentBlob(
+      `/api/admin/institutions/${instId}/inspection-report/pdf`
+    );
+    if (res.status === 'LIVE' && res.data) {
+      const link = document.createElement('a');
+      link.href = res.data.objectUrl;
+      link.download = `HRIDAYA-Inspection-Report-${reportCode || instId}.pdf`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+    } else {
+      setActionFeedback(res.message || 'Unable to download inspection PDF.');
+    }
+  };
+
   const handleAssignOfficer = async () => {
     if (!selected || !assignOfficerId) return;
     setIsMutating(true);
@@ -574,6 +594,21 @@ export function InstitutionsPage() {
                           >
                             Full Report
                           </Button>
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            icon={Download}
+                            iconPosition="left"
+                            className="min-h-[34px] px-3 py-1.5 text-xs"
+                            onClick={() =>
+                              void handleDownloadInspectionPdf(
+                                selected.id,
+                                activeReport.reportCode
+                              )
+                            }
+                          >
+                            Download PDF
+                          </Button>
                           {activeReport.reportDocumentId && (
                             <Button
                               type="button"
@@ -927,6 +962,21 @@ export function InstitutionsPage() {
                 </h3>
               </div>
               <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  icon={Download}
+                  iconPosition="left"
+                  className="min-h-[36px] px-3.5 py-1.5 text-xs"
+                  onClick={() =>
+                    void handleDownloadInspectionPdf(
+                      selected.id,
+                      activeReport.reportCode
+                    )
+                  }
+                >
+                  Download PDF
+                </Button>
                 <Button
                   type="button"
                   variant="secondary"

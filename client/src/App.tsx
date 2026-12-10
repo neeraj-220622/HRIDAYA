@@ -106,11 +106,14 @@ export default function App() {
         }
       >
         <Route path="/donor" element={<DonorDashboard />} />
-        <Route path="/donor/onboarding" element={<DonorOnboardingPage />} />
         <Route
           path="/donor/dashboard"
           element={<Navigate to="/donor" replace />}
         />
+      </Route>
+
+      <Route element={<ProtectedRoute allowedRoles={['DONOR']} />}>
+        <Route path="/donor/onboarding" element={<DonorOnboardingPage />} />
       </Route>
 
       <Route

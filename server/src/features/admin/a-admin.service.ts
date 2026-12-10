@@ -5,6 +5,7 @@ import { Types } from 'mongoose';
 import { env } from '../../config/env';
 import { AppError } from '../../middleware/error.middleware';
 import { Donation } from '../../models/donation.model';
+import { FieldOfficerProfile } from '../../models/fieldOfficerProfile.model';
 import { Institution } from '../../models/institution.model';
 import {
   IRestaurant,
@@ -12,6 +13,8 @@ import {
   RestaurantApplicationStatus,
 } from '../../models/restaurant.model';
 import { User, UserRole } from '../../models/user.model';
+import { generateInspectionReportPdf } from '../../services/inspectionPdf.service';
+import { syncInstitutionVerificationTrackingFromCanonical } from '../../services/canonicalVerification.service';
 import { InstitutionDocumentModel } from '../institution/i-institution-document.model';
 import { NeedModel } from '../institution/i-need.model';
 import { FoodOffer } from '../restaurant/r-food-offer.model';
@@ -166,6 +169,7 @@ function resolvePrivateStorageCandidatePaths(storageKey: string): string[] {
   }
 
   const baseRoots = [
+    path.join(env.UPLOAD_DIR, 'inspection-evidence'),
     env.UPLOAD_DIR,
     env.PRIVATE_STORAGE_DIR,
     process.env.INSTITUTION_PRIVATE_STORAGE_DIR?.trim(),
@@ -359,7 +363,9 @@ function computeInstitutionUiStatus(
 
   if (
     latestAssignment &&
-    ['ASSIGNED', 'SCHEDULED', 'IN_PROGRESS'].includes(latestAssignment.status)
+    ['ASSIGNED', 'PENDING', 'SCHEDULED', 'IN_PROGRESS', 'RESCHEDULE_REQUESTED'].includes(
+      latestAssignment.status
+    )
   ) {
     return 'INSPECTION_SCHEDULED';
   }
@@ -485,8 +491,8 @@ function buildInstitutionDto(
     documents: Array.from(docMap.values()),
     assignedOfficerId,
     assignedOfficerName,
-    scheduledVisitAt: latestAssignment?.scheduledAt
-      ? formatDateLabel(latestAssignment.scheduledAt)
+    scheduledVisitAt: (latestAssignment?.scheduledDate ?? latestAssignment?.scheduledAt)
+      ? formatDateLabel(latestAssignment?.scheduledDate ?? latestAssignment?.scheduledAt)
       : undefined,
     inspectionReport: latestReport
       ? mapInspectionReportDto(latestReport, officerNameMap)
@@ -622,7 +628,14 @@ export async function getAdminOverview() {
     User.countDocuments({ role: 'VERIFICATION_OFFICER', isActive: true }),
     InspectionAssignment.countDocuments({
       status: {
-        $in: ['ASSIGNED', 'SCHEDULED', 'IN_PROGRESS', 'REINSPECTION_REQUESTED'],
+        $in: [
+          'ASSIGNED',
+          'PENDING',
+          'SCHEDULED',
+          'IN_PROGRESS',
+          'RESCHEDULE_REQUESTED',
+          'REINSPECTION_REQUESTED',
+        ],
       },
     }),
     NeedModel.countDocuments({ status: { $in: ['ACTIVE', 'PARTIALLY_FULFILLED'] } }),
@@ -792,15 +805,44 @@ export async function getAdminInstitutionInspectionReport(institutionId: string)
   return mapInspectionReportDto(report, officerNameMap);
 }
 
+export async function getAdminInstitutionInspectionReportPdf(
+  institutionId: string
+): Promise<{ pdfBuffer: Buffer; reportCode: string }> {
+  const instObjectId = validateObjectId(institutionId, 'institution ID');
+  const instExists = await Institution.exists({ _id: instObjectId });
+  if (!instExists) {
+    throw new AppError('Institution application not found', 404);
+  }
+
+  const report = await InspectionReport.findOne({ institutionId: instObjectId })
+    .sort({ submittedAt: -1, createdAt: -1 })
+    .lean();
+  if (!report) {
+    throw new AppError('No submitted inspection report found for this institution', 404);
+  }
+
+  const pdfBuffer = await generateInspectionReportPdf(report);
+  return {
+    pdfBuffer,
+    reportCode: report.reportCode || report._id.toString(),
+  };
+}
+
 export async function assignFieldOfficerToInstitution(
   institutionId: string,
-  input: { officerId: string; scheduledVisitAt: string },
+  input: {
+    officerId: string;
+    scheduledVisitAt: string;
+    visitPurpose?: 'INITIAL_VERIFICATION' | 'REINSPECTION' | 'CLARIFICATION';
+    scheduledTimeSlot?: string;
+    instructions?: string;
+  },
   actor: ActorIdentity
 ) {
   const instObjectId = validateObjectId(institutionId, 'institution ID');
   const officerObjectId = validateObjectId(input.officerId, 'officer ID');
 
-  const [inst, officer, actorName] = await Promise.all([
+  const [inst, officer, actorName, priorCount] = await Promise.all([
     Institution.findById(instObjectId),
     User.findOne({
       _id: officerObjectId,
@@ -808,6 +850,7 @@ export async function assignFieldOfficerToInstitution(
       isActive: true,
     }).select('name'),
     getAdminActorName(actor.id),
+    InspectionAssignment.countDocuments({ institutionId: instObjectId }),
   ]);
 
   if (!inst) {
@@ -835,17 +878,48 @@ export async function assignFieldOfficerToInstitution(
   await InspectionAssignment.updateMany(
     {
       institutionId: instObjectId,
-      status: { $in: ['ASSIGNED', 'SCHEDULED', 'IN_PROGRESS', 'REINSPECTION_REQUESTED'] },
+      status: {
+        $in: [
+          'ASSIGNED',
+          'PENDING',
+          'SCHEDULED',
+          'IN_PROGRESS',
+          'RESCHEDULE_REQUESTED',
+          'REINSPECTION_REQUESTED',
+        ],
+      },
     },
     { $set: { status: 'CANCELLED' } }
   );
 
+  const scheduledDate = new Date(input.scheduledVisitAt);
+  const visitNumber = priorCount + 1;
+  const visitPurpose =
+    input.visitPurpose ?? (priorCount > 0 ? 'REINSPECTION' : 'INITIAL_VERIFICATION');
+
   await InspectionAssignment.create({
     institutionId: instObjectId,
     officerId: officerObjectId,
+    assignedBy: new Types.ObjectId(actor.id),
     assignedByAdminId: new Types.ObjectId(actor.id),
-    scheduledAt: new Date(input.scheduledVisitAt),
+    visitNumber,
+    visitPurpose,
+    scheduledDate,
+    scheduledAt: scheduledDate,
+    ...(input.scheduledTimeSlot ? { scheduledTimeSlot: input.scheduledTimeSlot } : {}),
+    ...(input.instructions ? { instructions: input.instructions } : {}),
     status: 'SCHEDULED',
+    auditTrail: [
+      {
+        action: 'ASSIGNED_BY_ADMIN',
+        actorId: new Types.ObjectId(actor.id),
+        actorRole: actor.role,
+        previousStatus,
+        newStatus: 'SCHEDULED',
+        note: `Assigned to ${officer.name} for ${formatDateLabel(input.scheduledVisitAt)}`,
+        timestamp: new Date(),
+      },
+    ],
   });
 
   await AdminAuditLog.create({
@@ -858,6 +932,10 @@ export async function assignFieldOfficerToInstitution(
     actorName,
     actorRole: actor.role,
     remarks: `Scheduled visit: ${formatDateLabel(input.scheduledVisitAt)}`,
+  });
+
+  await syncInstitutionVerificationTrackingFromCanonical(instObjectId, {
+    resetRescheduleFlags: true,
   });
 
   const hydrated = (await Institution.findById(
@@ -933,6 +1011,15 @@ export async function decideInstitutionApplication(
     remarks: input.remarks,
   });
 
+  await syncInstitutionVerificationTrackingFromCanonical(instObjectId, {
+    decidedByAdminId: new Types.ObjectId(actor.id),
+    decidedAt:
+      input.decision === 'APPROVED' || input.decision === 'REJECTED'
+        ? new Date()
+        : undefined,
+    resetRescheduleFlags: input.decision === 'REINSPECTION_REQUESTED',
+  });
+
   const hydrated = (await Institution.findById(
     instObjectId
   ).lean()) as unknown as InstitutionLean;
@@ -998,7 +1085,9 @@ export async function getInspectionEvidenceFile(
   evidenceId: string
 ): Promise<{ filePath: string; mimeType: string; fileName: string }> {
   const evObjectId = validateObjectId(evidenceId, 'evidence ID');
-  const evidence = await InspectionEvidence.findById(evObjectId).lean();
+  const evidence = await InspectionEvidence.findById(evObjectId)
+    .select('+storageKey')
+    .lean();
   if (!evidence) {
     throw new AppError('Inspection evidence record not found', 404);
   }
@@ -1144,16 +1233,25 @@ export async function getRestaurantPrivateDocumentFile(
 }
 
 export async function listFieldOfficers() {
-  const [officers, metas, assignments] = await Promise.all([
+  const [officers, metas, profiles, assignments] = await Promise.all([
     User.find({ role: 'VERIFICATION_OFFICER' })
       .sort({ createdAt: -1 })
       .select('name email phone isActive createdAt')
       .lean(),
     FieldOfficerMeta.find().lean(),
+    FieldOfficerProfile.find().select('userId address.city address.district').lean(),
     InspectionAssignment.find().select('officerId status').lean(),
   ]);
 
   const regionMap = new Map<string, string>();
+  for (const p of profiles) {
+    const cityOrDistrict = [p.address?.city, p.address?.district]
+      .filter(Boolean)
+      .join(', ');
+    if (cityOrDistrict) {
+      regionMap.set(p.userId.toString(), cityOrDistrict);
+    }
+  }
   for (const m of metas) {
     regionMap.set(m.userId.toString(), m.assignedRegion);
   }
@@ -1168,9 +1266,14 @@ export async function listFieldOfficers() {
     if (a.status === 'COMPLETED') {
       cur.completed += 1;
     } else if (
-      ['ASSIGNED', 'SCHEDULED', 'IN_PROGRESS', 'REINSPECTION_REQUESTED'].includes(
-        a.status
-      )
+      [
+        'ASSIGNED',
+        'PENDING',
+        'SCHEDULED',
+        'IN_PROGRESS',
+        'RESCHEDULE_REQUESTED',
+        'REINSPECTION_REQUESTED',
+      ].includes(a.status)
     ) {
       cur.active += 1;
     }
@@ -1300,7 +1403,7 @@ export async function listAdminInspections() {
       officerId: a.officerId.toString(),
       officerName: officerMap.get(a.officerId.toString()) ?? 'Field Officer',
       status: a.status,
-      scheduledAt: formatDateLabel(a.scheduledAt),
+      scheduledAt: formatDateLabel(a.scheduledDate ?? a.scheduledAt),
       report: report ? mapInspectionReportDto(report, officerMap) : undefined,
     };
   });
@@ -1338,11 +1441,26 @@ export async function reassignInspection(
   }
 
   const prevStatus = assignment.status;
+  const rescheduledDate = new Date(input.scheduledAt);
   assignment.officerId = officerObjectId;
-  assignment.scheduledAt = new Date(input.scheduledAt);
-  if (assignment.status === 'REINSPECTION_REQUESTED') {
+  assignment.scheduledAt = rescheduledDate;
+  assignment.scheduledDate = rescheduledDate;
+  if (
+    assignment.status === 'REINSPECTION_REQUESTED' ||
+    assignment.status === 'RESCHEDULE_REQUESTED'
+  ) {
     assignment.status = 'SCHEDULED';
   }
+  assignment.auditTrail = assignment.auditTrail ?? [];
+  assignment.auditTrail.push({
+    action: 'REASSIGNED_BY_ADMIN',
+    actorId: new Types.ObjectId(actor.id),
+    actorRole: actor.role,
+    previousStatus: prevStatus,
+    newStatus: assignment.status,
+    note: `Reassigned to ${officer.name} for ${formatDateLabel(input.scheduledAt)}`,
+    timestamp: new Date(),
+  });
   await assignment.save();
 
   const inst = await Institution.findById(assignment.institutionId)
@@ -1361,6 +1479,11 @@ export async function reassignInspection(
     remarks: `Rescheduled visit: ${formatDateLabel(input.scheduledAt)}`,
   });
 
+  await syncInstitutionVerificationTrackingFromCanonical(
+    assignment.institutionId,
+    { resetRescheduleFlags: true }
+  );
+
   return {
     id: assignment._id.toString(),
     institutionId: assignment.institutionId.toString(),
@@ -1370,7 +1493,7 @@ export async function reassignInspection(
     officerId: officer._id.toString(),
     officerName: officer.name,
     status: assignment.status,
-    scheduledAt: formatDateLabel(assignment.scheduledAt),
+    scheduledAt: formatDateLabel(assignment.scheduledDate ?? assignment.scheduledAt),
   };
 }
 

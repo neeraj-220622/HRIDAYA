@@ -52,7 +52,10 @@ function requireDonorId(req: Request): string {
 
 export const getWorkspace = asyncHandler(
   async (req: Request, res: Response): Promise<void> => {
-    const data = await getDonorWorkspaceData(requireDonorId(req));
+    const data = await getDonorWorkspaceData(
+      requireDonorId(req),
+      req.user?.role
+    );
     res.status(200).json({
       success: true,
       message: 'Donor workspace loaded successfully',

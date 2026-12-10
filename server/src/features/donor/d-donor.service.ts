@@ -356,7 +356,12 @@ export async function skipOnboardingForDonor(userId: string) {
   return serializeOnboardingProfile(doc);
 }
 
-export async function getDonorWorkspaceData(userId: string) {
+export async function getDonorWorkspaceData(
+  userId: string,
+  requesterRole?: string
+) {
+  const isCommunityRep = requesterRole === 'COMMUNITY_REPRESENTATIVE';
+
   const [
     onboardingDoc,
     institutionDocs,
@@ -365,14 +370,16 @@ export async function getDonorWorkspaceData(userId: string) {
     donationDocs,
     occasionDocs,
   ] = await Promise.all([
-    DonorProfile.findOne({ userId }),
+    isCommunityRep ? Promise.resolve(null) : DonorProfile.findOne({ userId }),
     Institution.find({ verificationStatus: 'APPROVED', isActive: true }).sort({
       createdAt: 1,
     }),
     DonorCommunity.find({ isActive: true }).sort({ createdAt: -1 }),
     CommunityDrive.find().sort({ createdAt: -1 }),
     Donation.find({ donorId: userId }).sort({ createdAt: -1 }),
-    SpecialOccasionRequest.find({ donorId: userId }).sort({ createdAt: -1 }),
+    isCommunityRep
+      ? Promise.resolve([])
+      : SpecialOccasionRequest.find({ donorId: userId }).sort({ createdAt: -1 }),
   ]);
 
   const approvedInstIds = institutionDocs.map((inst) => inst._id);
@@ -426,14 +433,23 @@ export async function getDonorWorkspaceData(userId: string) {
     verified: inst.verificationStatus === 'APPROVED',
   }));
 
+  const activeCommunityIds = new Set(
+    communityDocs.map((c) => c._id.toString())
+  );
+  const scopedDrives = isCommunityRep
+    ? driveDocs.filter((d) => activeCommunityIds.has(d.communityId.toString()))
+    : driveDocs;
+
   return {
-    onboarding: serializeOnboardingProfile(onboardingDoc),
+    onboarding: isCommunityRep
+      ? { resolved: true, skipped: false, profile: undefined }
+      : serializeOnboardingProfile(onboardingDoc),
     needs: needsDocs.map((doc) =>
       serializeNeed(doc, instMap.get(doc.institutionId.toString()))
     ),
     institutions,
     communities,
-    drives: driveDocs.map(serializeDrive),
+    drives: scopedDrives.map(serializeDrive),
     donations: donationDocs.map(serializeDonation),
     occasionRequests: occasionDocs.map(serializeOccasion),
   };

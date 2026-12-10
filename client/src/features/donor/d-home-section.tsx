@@ -19,6 +19,7 @@ import {
 
 export interface DonorHomeSectionProps {
   donorName: string;
+  isCommunityRep?: boolean;
   urgentNeeds: DonorNeedPreview[];
   occasionRequests: SpecialOccasionRequestPreview[];
   onDonateToNeed: () => void;
@@ -38,6 +39,7 @@ function getTimeGreeting(): string {
 
 export function DonorHomeSection({
   donorName,
+  isCommunityRep = false,
   urgentNeeds,
   occasionRequests,
   onDonateToNeed,
@@ -56,12 +58,16 @@ export function DonorHomeSection({
       icon: HandHeart,
       onClick: onDonateToNeed,
     },
-    {
-      title: 'Special Occasion',
-      subtitle: 'Birthdays & milestones',
-      icon: CalendarHeart,
-      onClick: onStartSpecialOccasion,
-    },
+    ...(!isCommunityRep
+      ? [
+          {
+            title: 'Special Occasion',
+            subtitle: 'Birthdays & milestones',
+            icon: CalendarHeart,
+            onClick: onStartSpecialOccasion,
+          },
+        ]
+      : []),
     {
       title: 'My Giving',
       subtitle: 'Track & schedule',
@@ -96,7 +102,7 @@ export function DonorHomeSection({
           </div>
         </div>
 
-        <div className="mt-6 grid grid-cols-2 gap-3.5 sm:grid-cols-4">
+        <div className={`mt-6 grid grid-cols-2 gap-3.5 ${isCommunityRep ? 'sm:grid-cols-3' : 'sm:grid-cols-4'}`}>
           {quickActions.map((action) => {
             const Icon = action.icon;
             return (
@@ -122,7 +128,7 @@ export function DonorHomeSection({
       </div>
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        <div className="space-y-4 rounded-[24px] border border-[#EBD4C6] bg-[#FCF4EE] p-6 shadow-[0_2px_10px_rgba(80,40,20,0.08)] lg:col-span-7">
+        <div className={`space-y-4 rounded-[24px] border border-[#EBD4C6] bg-[#FCF4EE] p-6 shadow-[0_2px_10px_rgba(80,40,20,0.08)] ${isCommunityRep ? 'lg:col-span-12' : 'lg:col-span-7'}`}>
           <div className="flex items-center justify-between gap-2">
             <div>
               <h2 className="font-display text-2xl text-[#2B1A12]">
@@ -187,61 +193,63 @@ export function DonorHomeSection({
           </div>
         </div>
 
-        <div className="space-y-4 rounded-[24px] border border-[#EBD4C6] bg-[#FCF4EE] p-6 shadow-[0_2px_10px_rgba(80,40,20,0.08)] lg:col-span-5">
-          <div className="flex items-center justify-between gap-2">
-            <div>
-              <h2 className="font-display text-2xl text-[#2B1A12]">
-                Occasion Requests
-              </h2>
-              <p className="text-xs text-[#8A6A5C]">
-                Celebrate with Purpose visits
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={onViewOccasionRequests}
-              className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-[#EBD4C6] bg-[#F6E8DF] px-3.5 py-1.5 text-xs font-semibold text-[#3A2016] transition-colors hover:border-[#B85F38] hover:bg-[#F2D9C9]"
-            >
-              Track ({occasionRequests.length})
-              <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-            </button>
-          </div>
-
-          <div className="space-y-3">
-            {occasionRequests.length === 0 ? (
-              <div className="rounded-2xl border border-[#EBD4C6] bg-[#F6E8DF]/65 p-5 text-center text-xs text-[#8A6A5C]">
-                No special occasion requests yet. Plan a celebration visit below.
+        {!isCommunityRep && (
+          <div className="space-y-4 rounded-[24px] border border-[#EBD4C6] bg-[#FCF4EE] p-6 shadow-[0_2px_10px_rgba(80,40,20,0.08)] lg:col-span-5">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h2 className="font-display text-2xl text-[#2B1A12]">
+                  Occasion Requests
+                </h2>
+                <p className="text-xs text-[#8A6A5C]">
+                  Celebrate with Purpose visits
+                </p>
               </div>
-            ) : (
-            occasionRequests.slice(0, 3).map((req) => (
               <button
-                key={req.id}
                 type="button"
                 onClick={onViewOccasionRequests}
-                className="flex w-full cursor-pointer items-center justify-between gap-3 rounded-2xl border border-[#EBD4C6] bg-[#F6E8DF]/65 p-4 text-left transition-colors hover:border-[#B85F38]"
+                className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-[#EBD4C6] bg-[#F6E8DF] px-3.5 py-1.5 text-xs font-semibold text-[#3A2016] transition-colors hover:border-[#B85F38] hover:bg-[#F2D9C9]"
               >
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-bold text-[#2B1A12]">
-                    {req.title}
-                  </p>
-                  <p className="mt-0.5 truncate text-xs text-[#8A6A5C]">
-                    {req.institutionName} · {req.occasionDate}
-                  </p>
-                </div>
-                <OccasionStatusBadge status={req.status} />
+                Track ({occasionRequests.length})
+                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
-            ))
-            )}
-          </div>
+            </div>
 
-          <button
-            type="button"
-            onClick={onStartSpecialOccasion}
-            className="w-full cursor-pointer rounded-full bg-[#3A2016] px-5 py-3 text-xs font-semibold text-[#FCF4EE] transition-colors hover:bg-[#B85F38]"
-          >
-            Plan a New Special Occasion →
-          </button>
-        </div>
+            <div className="space-y-3">
+              {occasionRequests.length === 0 ? (
+                <div className="rounded-2xl border border-[#EBD4C6] bg-[#F6E8DF]/65 p-5 text-center text-xs text-[#8A6A5C]">
+                  No special occasion requests yet. Plan a celebration visit below.
+                </div>
+              ) : (
+              occasionRequests.slice(0, 3).map((req) => (
+                <button
+                  key={req.id}
+                  type="button"
+                  onClick={onViewOccasionRequests}
+                  className="flex w-full cursor-pointer items-center justify-between gap-3 rounded-2xl border border-[#EBD4C6] bg-[#F6E8DF]/65 p-4 text-left transition-colors hover:border-[#B85F38]"
+                >
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-bold text-[#2B1A12]">
+                      {req.title}
+                    </p>
+                    <p className="mt-0.5 truncate text-xs text-[#8A6A5C]">
+                      {req.institutionName} · {req.occasionDate}
+                    </p>
+                  </div>
+                  <OccasionStatusBadge status={req.status} />
+                </button>
+              ))
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={onStartSpecialOccasion}
+              className="w-full cursor-pointer rounded-full bg-[#3A2016] px-5 py-3 text-xs font-semibold text-[#FCF4EE] transition-colors hover:bg-[#B85F38]"
+            >
+              Plan a New Special Occasion →
+            </button>
+          </div>
+        )}
       </div>
     </section>
   );

@@ -161,10 +161,13 @@ export function DonorDashboard() {
     void loadCommunityDetail(selectedCommunityId);
   }, [selectedCommunityId, loadCommunityDetail]);
 
+  const isCommunityRep = user?.role === 'COMMUNITY_REPRESENTATIVE';
+
   if (
     !isLoadingData &&
     hasLoadedWorkspace &&
     user &&
+    !isCommunityRep &&
     !onboardingState.resolved &&
     !workspaceError
   ) {
@@ -472,7 +475,7 @@ export function DonorDashboard() {
               Retry Connection
             </button>
           </div>
-        ) : occasionMode !== 'none' ? (
+        ) : !isCommunityRep && occasionMode !== 'none' ? (
           <div className="auth-copy-transition">
             <SpecialOccasionFlow
               institutions={institutions}
@@ -487,17 +490,26 @@ export function DonorDashboard() {
             {activeTab === 'home' && (
               <DonorHomeSection
                 donorName={donorDisplayName}
+                isCommunityRep={isCommunityRep}
                 urgentNeeds={needs}
                 occasionRequests={occasionRequests}
                 onDonateToNeed={() => handleTabChange('explore')}
-                onStartSpecialOccasion={() => setOccasionMode('wizard')}
+                onStartSpecialOccasion={() => {
+                  if (!isCommunityRep) {
+                    setOccasionMode('wizard');
+                  }
+                }}
                 onOpenMyGiving={() => handleTabChange('giving')}
                 onOpenMyCommunity={() => handleTabChange('community')}
                 onSelectNeed={(need) => {
                   setSelectedNeedId(need.id);
                   setActiveTab('explore');
                 }}
-                onViewOccasionRequests={() => setOccasionMode('tracking')}
+                onViewOccasionRequests={() => {
+                  if (!isCommunityRep) {
+                    setOccasionMode('tracking');
+                  }
+                }}
               />
             )}
 

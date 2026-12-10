@@ -31,6 +31,11 @@ const envSchema = z.object({
     .trim()
     .url('ADMIN_PORTAL_URL must be a valid URL')
     .default('http://localhost:5174'),
+  FIELD_OFFICER_URL: z
+    .string()
+    .trim()
+    .url('FIELD_OFFICER_URL must be a valid URL')
+    .default('http://localhost:5175'),
   PRIVATE_STORAGE_DIR: z
     .string()
     .trim()

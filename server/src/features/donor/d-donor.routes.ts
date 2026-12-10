@@ -31,40 +31,70 @@ import {
 import { parseOptionalDonationPhoto } from './d-donation-upload';
 
 const router = Router();
+const donorOnly = authorizeRoles('DONOR');
+const donorOrCommunityRep = authorizeRoles(
+  'DONOR',
+  'COMMUNITY_REPRESENTATIVE'
+);
 
-router.use(authenticate, authorizeRoles('DONOR'));
+router.use(authenticate);
 
-router.get('/workspace', getWorkspace);
+// Scoped workspace snapshot & community-representative supported routes
+router.get('/workspace', donorOrCommunityRep, getWorkspace);
 
-router.get('/onboarding', getOnboarding);
-router.put('/onboarding', upsertOnboarding);
-router.post('/onboarding/skip', skipOnboarding);
+// Individual Donor Aadhaar KYC onboarding — strictly DONOR only
+router.get('/onboarding', donorOnly, getOnboarding);
+router.put('/onboarding', donorOnly, upsertOnboarding);
+router.post('/onboarding/skip', donorOnly, skipOnboarding);
 
-router.get('/needs', getNeeds);
-router.get('/needs/:id', getNeedByIdController);
+router.get('/needs', donorOrCommunityRep, getNeeds);
+router.get('/needs/:id', donorOrCommunityRep, getNeedByIdController);
 
-router.get('/donations', getMyDonations);
-router.get('/donations/my', getMyDonations);
-router.post('/donations', parseOptionalDonationPhoto, submitDonation);
-router.get('/donations/:id', getDonationByIdController);
-router.get('/donations/:id/photo', getDonationPhotoController);
-router.patch('/donations/:id/delivery', updateDonationDelivery);
-router.patch('/donations/:id/receipt', confirmReceipt);
+router.get('/donations', donorOrCommunityRep, getMyDonations);
+router.get('/donations/my', donorOrCommunityRep, getMyDonations);
+router.post(
+  '/donations',
+  donorOrCommunityRep,
+  parseOptionalDonationPhoto,
+  submitDonation
+);
+router.get('/donations/:id', donorOrCommunityRep, getDonationByIdController);
+router.get(
+  '/donations/:id/photo',
+  donorOrCommunityRep,
+  getDonationPhotoController
+);
+router.patch(
+  '/donations/:id/delivery',
+  donorOrCommunityRep,
+  updateDonationDelivery
+);
+router.patch('/donations/:id/receipt', donorOrCommunityRep, confirmReceipt);
 
-router.get('/communities', getCommunities);
-router.get('/communities/my', getMyCommunities);
-router.post('/communities', postCommunity);
-router.get('/communities/:id', getCommunityById);
-router.get('/communities/:id/donations', getCommunityDonationsController);
-router.post('/communities/:id/join', joinCommunity);
-router.patch('/communities/:id/members/:memberId', patchCommunityMember);
+router.get('/communities', donorOrCommunityRep, getCommunities);
+router.get('/communities/my', donorOrCommunityRep, getMyCommunities);
+router.post('/communities', donorOrCommunityRep, postCommunity);
+router.get('/communities/:id', donorOrCommunityRep, getCommunityById);
+router.get(
+  '/communities/:id/donations',
+  donorOrCommunityRep,
+  getCommunityDonationsController
+);
+router.post('/communities/:id/join', donorOrCommunityRep, joinCommunity);
+router.patch(
+  '/communities/:id/members/:memberId',
+  donorOrCommunityRep,
+  patchCommunityMember
+);
 
-router.post('/drives', postDrive);
-router.patch('/drives/:id/inventory', patchDriveInventory);
-router.patch('/drives/:id/pickup', patchDrivePickup);
-router.patch('/drives/:id/complete', patchDriveComplete);
+// Community drives (ACTIVE community membership verified per drive/community in service)
+router.post('/drives', donorOrCommunityRep, postDrive);
+router.patch('/drives/:id/inventory', donorOrCommunityRep, patchDriveInventory);
+router.patch('/drives/:id/pickup', donorOrCommunityRep, patchDrivePickup);
+router.patch('/drives/:id/complete', donorOrCommunityRep, patchDriveComplete);
 
-router.get('/occasions', getMyOccasions);
-router.post('/occasions', postOccasionRequest);
+// Individual Donor "Celebrate with Purpose" occasions — strictly DONOR only
+router.get('/occasions', donorOnly, getMyOccasions);
+router.post('/occasions', donorOnly, postOccasionRequest);
 
 export default router;

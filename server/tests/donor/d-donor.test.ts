@@ -975,4 +975,177 @@ describe('MongoDB Connection Error Handling & Public/REST Donor APIs', () => {
     assert.equal(replayRes.body.data?.donation.id, existingDonationId.toString());
     assert.equal(createMock.mock.callCount(), 0);
   });
+
+  test('COMMUNITY_REPRESENTATIVE gets scoped /api/donor/workspace without DonorProfile KYC or personal occasions', async () => {
+    const repId = new Types.ObjectId();
+    const communityId = new Types.ObjectId();
+    const instId = new Types.ObjectId();
+    mockAuthenticatedUser(repId, 'COMMUNITY_REPRESENTATIVE', 'Meera Circle');
+    const token = makeToken(repId, 'COMMUNITY_REPRESENTATIVE');
+
+    const profileFindMock = mock.method(DonorProfile, 'findOne', async () => {
+      throw new Error('DonorProfile KYC must not be queried for COMMUNITY_REPRESENTATIVE');
+    });
+    const occasionFindMock = mock.method(SpecialOccasionRequest, 'find', () => {
+      throw new Error('Personal occasions must not be queried for COMMUNITY_REPRESENTATIVE');
+    });
+
+    mock.method(Institution, 'find', () => ({
+      sort: async () => [
+        {
+          _id: instId,
+          name: 'Hope Orphanage',
+          institutionType: 'ORPHANAGE',
+          address: { city: 'Bengaluru', district: 'Bengaluru Urban' },
+          location: { area: 'Indiranagar' },
+          verificationStatus: 'APPROVED',
+          isActive: true,
+        },
+      ],
+    }));
+    mock.method(DonorCommunity, 'find', () => ({
+      sort: async () => [
+        {
+          _id: communityId,
+          name: 'Indiranagar Circle',
+          city: 'Bengaluru',
+          description: 'Neighborhood support circle',
+          createdById: repId,
+          isActive: true,
+          members: [
+            {
+              _id: new Types.ObjectId(),
+              userId: repId,
+              name: 'Meera Circle',
+              role: 'CREATOR',
+              status: 'ACTIVE',
+              joinedLabel: '10 Dec 2026',
+            },
+          ],
+          activities: [],
+        },
+      ],
+    }));
+    mock.method(CommunityDrive, 'find', () => ({
+      sort: async () => [],
+    }));
+    mock.method(Donation, 'find', () => ({
+      sort: async () => [],
+    }));
+    mock.method(NeedModel, 'find', () => ({
+      sort: async () => [],
+    }));
+
+    const res = await requestJson<{
+      onboarding: { resolved: boolean; skipped: boolean };
+      communities: Array<{ id: string; name: string }>;
+      institutions: Array<{ id: string; name: string }>;
+      occasionRequests: unknown[];
+    }>('/api/donor/workspace', {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+
+    assert.equal(res.status, 200);
+    assert.equal(profileFindMock.mock.callCount(), 0);
+    assert.equal(occasionFindMock.mock.callCount(), 0);
+    assert.deepEqual(res.body.data?.onboarding, {
+      resolved: true,
+      skipped: false,
+    });
+    assert.equal(res.body.data?.communities.length, 1);
+    assert.equal(res.body.data?.institutions.length, 1);
+    assert.deepEqual(res.body.data?.occasionRequests, []);
+  });
+
+  test('COMMUNITY_REPRESENTATIVE is rejected (403) from individual donor KYC onboarding and personal occasions', async () => {
+    const repId = new Types.ObjectId();
+    mockAuthenticatedUser(repId, 'COMMUNITY_REPRESENTATIVE', 'Meera Circle');
+    const token = makeToken(repId, 'COMMUNITY_REPRESENTATIVE');
+
+    const getOnboardingRes = await requestJson('/api/donor/onboarding', {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    assert.equal(getOnboardingRes.status, 403);
+
+    const putOnboardingRes = await requestJson('/api/donor/onboarding', {
+      method: 'PUT',
+      headers: { Authorization: `Bearer ${token}` },
+      body: JSON.stringify({}),
+    });
+    assert.equal(putOnboardingRes.status, 403);
+
+    const skipOnboardingRes = await requestJson('/api/donor/onboarding/skip', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    assert.equal(skipOnboardingRes.status, 403);
+
+    const getOccasionsRes = await requestJson('/api/donor/occasions', {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    assert.equal(getOccasionsRes.status, 403);
+
+    const postOccasionRes = await requestJson('/api/donor/occasions', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+      body: JSON.stringify({}),
+    });
+    assert.equal(postOccasionRes.status, 403);
+  });
+
+  test('COMMUNITY_REPRESENTATIVE can launch a community drive when ACTIVE member', async () => {
+    const repId = new Types.ObjectId();
+    const communityId = new Types.ObjectId();
+    const instId = new Types.ObjectId();
+    mockAuthenticatedUser(repId, 'COMMUNITY_REPRESENTATIVE', 'Meera Circle');
+    const token = makeToken(repId, 'COMMUNITY_REPRESENTATIVE');
+
+    mock.method(DonorCommunity, 'findById', async () => ({
+      _id: communityId,
+      name: 'Indiranagar Circle',
+      isActive: true,
+      members: [
+        {
+          userId: repId,
+          name: 'Meera Circle',
+          role: 'CREATOR',
+          status: 'ACTIVE',
+        },
+      ],
+      activities: [],
+      save: async () => undefined,
+    }));
+    mock.method(Institution, 'findById', async () => ({
+      _id: instId,
+      name: 'Verified Hope Home',
+      verificationStatus: 'APPROVED',
+      isActive: true,
+    }));
+    mock.method(CommunityDrive, 'create', async (doc: Record<string, unknown>) => ({
+      _id: new Types.ObjectId(),
+      ...doc,
+    }));
+
+    const driveRes = await requestJson<{ drive: { title: string; status: string } }>(
+      '/api/donor/drives',
+      {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          title: 'Winter Blanket Collection',
+          communityId: communityId.toString(),
+          targetInstitutionId: instId.toString(),
+          description: 'Warm blankets for winter shelter support.',
+          collectionPeriod: 'Dec 15 - Dec 22',
+          collectionLocation: 'Indiranagar Community Hall',
+          itemCategories: ['Bedding'],
+          targetItems: 50,
+        }),
+      }
+    );
+
+    assert.equal(driveRes.status, 201);
+    assert.equal(driveRes.body.data?.drive.title, 'Winter Blanket Collection');
+    assert.equal(driveRes.body.data?.drive.status, 'ONGOING');
+  });
 });

@@ -18,7 +18,9 @@ import {
   AdminAuditLog,
   FieldOfficerMeta,
   InspectionAssignment,
+  InspectionEvidence,
   InspectionReport,
+  InspectionVisit,
 } from '../../src/features/admin/a-inspection.models';
 import { PlatformComplaint } from '../../src/features/admin/a-operations.models';
 
@@ -658,5 +660,406 @@ describe('Admin Portal Backend APIs & RBAC', () => {
       });
       assert.equal(res.status, 200, `Expected 200 for ${ep}`);
     }
+  });
+
+  test('Admin-to-Field-Officer connectivity: assignment, officer retrieval, evidence stream, PDF download, and role guard', async () => {
+    const adminId = new Types.ObjectId();
+    const officerId = new Types.ObjectId();
+    const instId = new Types.ObjectId();
+    const assignmentId = new Types.ObjectId();
+    const evidenceId = new Types.ObjectId();
+
+    mock.method(User, 'findById', (id: unknown) => {
+      const idStr = String(id);
+      if (idStr === adminId.toString()) {
+        return mockQueryResult({
+          _id: adminId,
+          id: idStr,
+          name: 'Chief Admin',
+          role: 'ADMIN',
+          isActive: true,
+        });
+      }
+      if (idStr === officerId.toString()) {
+        return mockQueryResult({
+          _id: officerId,
+          id: idStr,
+          name: 'Officer Two',
+          role: 'VERIFICATION_OFFICER',
+          isActive: true,
+        });
+      }
+      return mockQueryResult(null);
+    });
+
+    const instRecord = {
+      _id: instId,
+      name: 'Hope Orphanage',
+      institutionType: 'ORPHANAGE',
+      description: 'Child care home',
+      contactEmail: 'hope@example.org',
+      contactPhone: '9876543210',
+      address: {
+        street: '10 Beach Rd',
+        city: 'Visakhapatnam',
+        state: 'Andhra Pradesh',
+        postalCode: '530001',
+        country: 'India',
+      },
+      verificationStatus: 'PENDING',
+      isActive: true,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      save: async function () {
+        return this;
+      },
+    };
+
+    let createdAssignment: Record<string, unknown> | null = null;
+    mock.method(Institution, 'findById', () => mockQueryResult(instRecord));
+    mock.method(User, 'findOne', () =>
+      mockQueryResult({ _id: officerId, name: 'Officer Two' })
+    );
+    mock.method(InspectionAssignment, 'countDocuments', async () => 0);
+    mock.method(InspectionAssignment, 'updateMany', async () => ({ modifiedCount: 0 }));
+    mock.method(InspectionAssignment, 'create', async (doc: Record<string, unknown>) => {
+      createdAssignment = {
+        _id: assignmentId,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+        ...doc,
+      };
+      return createdAssignment;
+    });
+    mock.method(AdminAuditLog, 'create', async (doc: Record<string, unknown>) => ({
+      _id: new Types.ObjectId(),
+      createdAt: new Date(),
+      ...doc,
+    }));
+    mock.method(User, 'find', () =>
+      mockQueryResult([{ _id: officerId, name: 'Officer Two' }])
+    );
+    mock.method(InstitutionDocumentModel, 'find', () => mockQueryResult([]));
+    mock.method(InspectionAssignment, 'find', () =>
+      mockQueryResult(createdAssignment ? [createdAssignment] : [])
+    );
+    mock.method(InspectionReport, 'find', () => mockQueryResult([]));
+    mock.method(AdminAuditLog, 'find', () => mockQueryResult([]));
+
+    const assignRes = await requestJson<{
+      institution: { assignedOfficerId: string; verificationStatus: string };
+    }>(`/api/admin/institutions/${instId.toString()}/assign-officer`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${makeToken(adminId, 'ADMIN')}` },
+      body: JSON.stringify({
+        officerId: officerId.toString(),
+        scheduledVisitAt: '2026-12-20',
+      }),
+    });
+    assert.equal(assignRes.status, 200);
+    assert.equal(assignRes.body.data?.institution.assignedOfficerId, officerId.toString());
+    assert.ok(createdAssignment?.scheduledDate);
+    assert.ok(createdAssignment?.scheduledAt);
+    assert.equal(createdAssignment?.visitNumber, 1);
+    assert.equal(createdAssignment?.visitPurpose, 'INITIAL_VERIFICATION');
+
+    // Field Officer retrieves the exact assignment created by Admin
+    mock.method(Institution, 'find', () => mockQueryResult([instRecord]));
+    mock.method(InspectionVisit, 'find', () => mockQueryResult([]));
+    const officerListRes = await requestJson<{
+      assignments: Array<{ id: string; institutionName: string; status: string }>;
+    }>('/api/field-officer/assignments', {
+      headers: { Authorization: `Bearer ${makeToken(officerId, 'VERIFICATION_OFFICER')}` },
+    });
+    assert.equal(officerListRes.status, 200);
+    assert.equal(officerListRes.body.data?.assignments.length, 1);
+    assert.equal(officerListRes.body.data?.assignments[0].id, assignmentId.toString());
+    assert.equal(officerListRes.body.data?.assignments[0].institutionName, 'Hope Orphanage');
+
+    // Field Officer cannot make Admin approval decisions
+    const officerDecisionAttempt = await requestJson(
+      `/api/admin/institutions/${instId.toString()}/decision`,
+      {
+        method: 'PATCH',
+        headers: { Authorization: `Bearer ${makeToken(officerId, 'VERIFICATION_OFFICER')}` },
+        body: JSON.stringify({
+          decision: 'APPROVED',
+          remarks: 'Attempted officer approval',
+        }),
+      }
+    );
+    assert.equal(officerDecisionAttempt.status, 403);
+
+    // Admin downloads generated PDF report
+    mock.method(Institution, 'exists', async () => ({ _id: instId }));
+    mock.method(InspectionReport, 'findOne', () =>
+      mockQueryResult({
+        _id: new Types.ObjectId(),
+        reportCode: 'HRD-INSP-20261220-ABCD',
+        visitId: new Types.ObjectId(),
+        assignmentId,
+        institutionId: instId,
+        officerId,
+        visitNumber: 1,
+        checklistVersion: '1.0.0',
+        institutionSnapshot: {
+          name: 'Hope Orphanage',
+          institutionType: 'ORPHANAGE',
+          registrationNumber: 'REG-101',
+          description: 'Child care home',
+          residentCapacity: 40,
+          contactEmail: 'hope@example.org',
+          contactPhone: '9876543210',
+          addressText: '10 Beach Rd, Visakhapatnam',
+          submittedDocuments: [],
+        },
+        officerSnapshot: {
+          name: 'Officer Two',
+          email: 'officer2@hridaya.org',
+          phone: '9876543210',
+        },
+        commonFindings: [],
+        categoryFindings: [],
+        summaryCounts: {
+          verified: 25,
+          notVerified: 0,
+          needsClarification: 0,
+          notApplicable: 0,
+          total: 25,
+        },
+        issuesIdentified: [],
+        clarificationRequirements: [],
+        overallSummary: 'Verified on site.',
+        evidenceReferences: [],
+        overallOutcome: 'COMPLIANT',
+        adminReviewStatus: 'PENDING_ADMIN_REVIEW',
+        startedAt: new Date(),
+        submittedAt: new Date(),
+      })
+    );
+
+    const adminPdfRes = await fetch(
+      `${baseUrl}/api/admin/institutions/${instId.toString()}/inspection-report/pdf`,
+      { headers: { Authorization: `Bearer ${makeToken(adminId, 'ADMIN')}` } }
+    );
+    assert.equal(adminPdfRes.status, 200);
+    assert.equal(adminPdfRes.headers.get('content-type'), 'application/pdf');
+    assert.equal(adminPdfRes.headers.get('cache-control'), 'private, no-store');
+    const adminPdfBuf = Buffer.from(await adminPdfRes.arrayBuffer());
+    assert.equal(adminPdfBuf.subarray(0, 5).toString('ascii'), '%PDF-');
+
+    // Admin evidence stream selects +storageKey cleanly
+    const evPath = path.join(tempStorageDir, 'ev-photo.png');
+    fs.writeFileSync(evPath, Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+    let evSelectArg: unknown;
+    mock.method(InspectionEvidence, 'findById', () => {
+      const chain = mockQueryResult({
+        _id: evidenceId,
+        originalName: 'ev-photo.png',
+        mimeType: 'image/png',
+        storageKey: 'ev-photo.png',
+      });
+      const origSelect = chain.select;
+      chain.select = (fields?: unknown) => {
+        evSelectArg = fields;
+        return origSelect();
+      };
+      return chain;
+    });
+    const evRes = await fetch(
+      `${baseUrl}/api/admin/inspections/evidence/${evidenceId.toString()}`,
+      { headers: { Authorization: `Bearer ${makeToken(adminId, 'ADMIN')}` } }
+    );
+    assert.equal(evRes.status, 200);
+    assert.equal(evSelectArg, '+storageKey');
+  });
+
+  test('Canonical verification reconciliation: /api/institutions/me, visit acknowledge, and document auth reflect InspectionAssignment & InspectionReport', async () => {
+    const repId = new Types.ObjectId();
+    const officerId = new Types.ObjectId();
+    const otherOfficerId = new Types.ObjectId();
+    const instId = new Types.ObjectId();
+    const assignmentId = new Types.ObjectId();
+    const visitId = new Types.ObjectId();
+    const reportId = new Types.ObjectId();
+    const docId = new Types.ObjectId();
+
+    mock.method(User, 'findById', (id: unknown) => {
+      const idStr =
+        typeof id === 'string'
+          ? id
+          : id && typeof (id as { toString?: () => string }).toString === 'function'
+            ? (id as { toString: () => string }).toString()
+            : '';
+      if (idStr === repId.toString()) {
+        return mockQueryResult({
+          _id: repId,
+          id: repId.toString(),
+          name: 'Lakshmi Menon',
+          email: 'lakshmi@hope.org',
+          phone: '9876543210',
+          role: 'INSTITUTION_REPRESENTATIVE',
+          isActive: true,
+        });
+      }
+      if (idStr === officerId.toString()) {
+        return mockQueryResult({
+          _id: officerId,
+          id: officerId.toString(),
+          name: 'Ravi Field Officer',
+          role: 'VERIFICATION_OFFICER',
+          isActive: true,
+        });
+      }
+      if (idStr === otherOfficerId.toString()) {
+        return mockQueryResult({
+          _id: otherOfficerId,
+          id: otherOfficerId.toString(),
+          name: 'Other Officer',
+          role: 'VERIFICATION_OFFICER',
+          isActive: true,
+        });
+      }
+      return mockQueryResult(null);
+    });
+
+    // Institution document has NO legacy verificationTracking fields populated yet
+    mock.method(Institution, 'findOne', async (filter: Record<string, unknown>) => {
+      if (filter['verificationTracking.assignedOfficerId']) {
+        return null;
+      }
+      return {
+        _id: instId,
+        name: 'Hope Children Home',
+      institutionType: 'ORPHANAGE',
+      registrationNumber: 'REG-CANONICAL-01',
+      description: 'Dedicated care center.',
+      contactEmail: 'hope@example.org',
+      contactPhone: '9876543210',
+      residentCapacity: 40,
+      address: {
+        street: '10 Anna Salai',
+        city: 'Chennai',
+        district: 'Chennai',
+        state: 'Tamil Nadu',
+        postalCode: '600002',
+        country: 'India',
+      },
+      representatives: [repId],
+      documents: [],
+      declarationAccepted: true,
+      verificationStatus: 'UNDER_REVIEW',
+      verificationTracking: {
+        visitStatus: 'NOT_SCHEDULED',
+        inspectionReportSubmitted: false,
+      },
+      isActive: true,
+      createdAt: new Date('2026-12-01T00:00:00.000Z'),
+      updatedAt: new Date('2026-12-10T00:00:00.000Z'),
+      };
+    });
+
+    const scheduledAt = new Date('2026-12-18T10:00:00.000Z');
+    const submittedAt = new Date('2026-12-18T14:00:00.000Z');
+
+    // Canonical assignment (COMPLETED) + report exist
+    mock.method(InspectionAssignment, 'findOne', (filter: Record<string, unknown>) => {
+      if (filter.officerId && String(filter.officerId) !== officerId.toString()) {
+        return mockQueryResult(null);
+      }
+      return mockQueryResult({
+        _id: assignmentId,
+        institutionId: instId,
+        officerId,
+        status: 'COMPLETED',
+        scheduledDate: scheduledAt,
+        scheduledAt,
+        scheduledTimeSlot: '10:00 AM - 12:00 PM',
+        instructions: 'Bring original trust deed.',
+        completedAt: submittedAt,
+        createdAt: new Date('2026-12-12T00:00:00.000Z'),
+      });
+    });
+    mock.method(InspectionVisit, 'findOne', () =>
+      mockQueryResult({
+        _id: visitId,
+        assignmentId,
+        status: 'SUBMITTED',
+        submittedAt,
+      })
+    );
+    mock.method(InspectionReport, 'findOne', () =>
+      mockQueryResult({
+        _id: reportId,
+        assignmentId,
+        institutionId: instId,
+        officerSnapshot: { name: 'Ravi Field Officer', email: 'ravi@hridaya.org', phone: '9888888888' },
+        overallOutcome: 'COMPLIANT',
+        overallSummary: 'All dormitories and registers verified.',
+        submittedAt,
+      })
+    );
+
+    const meRes = await requestJson<{
+      institution: {
+        verificationStatus: string;
+        verificationTracking: {
+          assignedOfficerId: string | null;
+          assignedOfficerName: string | null;
+          visitStatus: string;
+          appointmentTime: string | null;
+          inspectionReportSubmitted: boolean;
+          inspectionRecommendation: string | null;
+          inspectionFindings: string | null;
+        };
+      };
+    }>('/api/institutions/me', {
+      headers: { Authorization: `Bearer ${makeToken(repId, 'INSTITUTION_REPRESENTATIVE')}` },
+    });
+
+    assert.equal(meRes.status, 200);
+    const tracking = meRes.body.data?.institution.verificationTracking;
+    assert.ok(tracking);
+    assert.equal(tracking.assignedOfficerId, officerId.toString());
+    assert.equal(tracking.assignedOfficerName, 'Ravi Field Officer');
+    assert.equal(tracking.visitStatus, 'COMPLETED');
+    assert.equal(tracking.appointmentTime, '10:00 AM - 12:00 PM');
+    assert.equal(tracking.inspectionReportSubmitted, true);
+    assert.equal(tracking.inspectionRecommendation, 'APPROVE');
+    assert.equal(tracking.inspectionFindings, 'All dormitories and registers verified.');
+
+    // Unassigned officer blocked from private document (403)
+    mock.method(InstitutionDocumentModel, 'findById', () =>
+      mockQueryResult({
+        _id: docId,
+        ownerUserId: repId,
+        institutionId: instId,
+        category: 'REGISTRATION_CERTIFICATE',
+        originalFileName: 'reg.pdf',
+        mimeType: 'application/pdf',
+        sizeBytes: 10,
+        storageKey: 'missing-only-to-verify-auth.pdf',
+      })
+    );
+    const otherOfficerDocRes = await fetch(
+      `${baseUrl}/api/institutions/documents/${docId.toString()}/content`,
+      {
+        headers: {
+          Authorization: `Bearer ${makeToken(otherOfficerId, 'VERIFICATION_OFFICER')}`,
+        },
+      }
+    );
+    assert.equal(otherOfficerDocRes.status, 403);
+
+    // Assigned officer via canonical InspectionAssignment passes ownership check (not 403)
+    const assignedOfficerDocRes = await fetch(
+      `${baseUrl}/api/institutions/documents/${docId.toString()}/content`,
+      {
+        headers: {
+          Authorization: `Bearer ${makeToken(officerId, 'VERIFICATION_OFFICER')}`,
+        },
+      }
+    );
+    assert.notEqual(assignedOfficerDocRes.status, 403);
   });
 });

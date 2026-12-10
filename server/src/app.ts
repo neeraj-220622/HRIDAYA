@@ -3,6 +3,7 @@ import express, { Application } from 'express';
 import { env } from './config/env';
 import { errorHandler, notFoundHandler } from './middleware/error.middleware';
 import authRoutes from './routes/auth.routes';
+import fieldOfficerRoutes from './routes/fieldOfficer.routes';
 import healthRoutes from './routes/health.routes';
 import communityRoutes from './features/donor/d-community.routes';
 import donationRoutes from './features/donor/d-donation.routes';
@@ -16,7 +17,11 @@ import restaurantRoutes from './routes/restaurant.routes';
 
 export function createApp(): Application {
   const app = express();
-  const allowedOrigins = new Set([env.FRONTEND_URL, env.ADMIN_PORTAL_URL]);
+  const allowedOrigins = new Set([
+    env.FRONTEND_URL,
+    env.ADMIN_PORTAL_URL,
+    env.FIELD_OFFICER_URL,
+  ]);
 
   app.use(
     cors({
@@ -46,6 +51,7 @@ export function createApp(): Application {
   app.use('/api/communities', communityRoutes);
   app.use('/api/donor', donorRoutes);
   app.use('/api/admin', adminRoutes);
+  app.use('/api/field-officer', fieldOfficerRoutes);
 
   app.use(notFoundHandler);
   app.use(errorHandler);

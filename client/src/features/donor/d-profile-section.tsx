@@ -142,40 +142,50 @@ export function DonorProfileSection({
               <p>
                 <strong>Role:</strong> {user?.role ?? 'DONOR'}
               </p>
-              {onboardingProfile ? (
-                <>
-                  <p>
-                    <strong>DOB:</strong> {onboardingProfile.dob}
-                  </p>
-                  <p>
-                    <strong>Phone:</strong> {onboardingProfile.phone}
-                  </p>
-                  <p>
-                    <strong>Aadhaar:</strong> {onboardingProfile.aadhaarMasked}
-                  </p>
-                  <p>
-                    <strong>ID Document:</strong> {onboardingProfile.documentFileName} (
-                    {onboardingProfile.documentFileSizeLabel})
-                  </p>
-                  <p>
-                    <strong>Address:</strong> {onboardingProfile.address}
-                  </p>
-                </>
-              ) : (
+              {user?.role === 'COMMUNITY_REPRESENTATIVE' ? (
                 <p className="pt-1 text-[#8A6A5C]">
-                  Onboarding details not yet submitted for this session.
+                  Community Representative workspace — manage communities,
+                  drives, and community-attributed contributions. Individual
+                  donor Aadhaar onboarding is not required.
                 </p>
+              ) : (
+                <>
+                  {onboardingProfile ? (
+                    <>
+                      <p>
+                        <strong>DOB:</strong> {onboardingProfile.dob}
+                      </p>
+                      <p>
+                        <strong>Phone:</strong> {onboardingProfile.phone}
+                      </p>
+                      <p>
+                        <strong>Aadhaar:</strong> {onboardingProfile.aadhaarMasked}
+                      </p>
+                      <p>
+                        <strong>ID Document:</strong> {onboardingProfile.documentFileName} (
+                        {onboardingProfile.documentFileSizeLabel})
+                      </p>
+                      <p>
+                        <strong>Address:</strong> {onboardingProfile.address}
+                      </p>
+                    </>
+                  ) : (
+                    <p className="pt-1 text-[#8A6A5C]">
+                      Onboarding details not yet submitted for this session.
+                    </p>
+                  )}
+                  <div className="pt-2">
+                    <Link
+                      to="/donor/onboarding"
+                      className="inline-flex items-center rounded-full border border-[#B85F38] bg-[#FCF4EE] px-3.5 py-1.5 text-[11px] font-semibold text-[#3A2016] transition-colors hover:bg-[#F2D9C9]"
+                    >
+                      {onboardingProfile
+                        ? 'Update Onboarding Details'
+                        : 'Complete Onboarding'}
+                    </Link>
+                  </div>
+                </>
               )}
-              <div className="pt-2">
-                <Link
-                  to="/donor/onboarding"
-                  className="inline-flex items-center rounded-full border border-[#B85F38] bg-[#FCF4EE] px-3.5 py-1.5 text-[11px] font-semibold text-[#3A2016] transition-colors hover:bg-[#F2D9C9]"
-                >
-                  {onboardingProfile
-                    ? 'Update Onboarding Details'
-                    : 'Complete Onboarding'}
-                </Link>
-              </div>
             </div>
           )}
 

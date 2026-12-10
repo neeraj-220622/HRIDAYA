@@ -18,6 +18,11 @@ export const assignOfficerSchema = z.object({
       (val) => !Number.isNaN(new Date(val).getTime()),
       'Please provide a valid visit date'
     ),
+  visitPurpose: z
+    .enum(['INITIAL_VERIFICATION', 'REINSPECTION', 'CLARIFICATION'])
+    .optional(),
+  scheduledTimeSlot: z.string().trim().max(100).optional(),
+  instructions: z.string().trim().max(1000).optional(),
 });
 
 export const institutionDecisionSchema = z.object({

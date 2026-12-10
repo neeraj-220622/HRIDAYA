@@ -8,6 +8,7 @@ import {
   decideInstitutionApplication,
   decideRestaurantApplication,
   getAdminInstitutionInspectionReport,
+  getAdminInstitutionInspectionReportPdf,
   getAdminOverview,
   getAdminReportsAnalytics,
   getInstitutionPrivateDocumentFile,
@@ -80,6 +81,22 @@ export const getInstitutionInspectionReport = asyncHandler(
         : 'No inspection report submitted yet',
       data: { report },
     });
+  }
+);
+
+export const getInstitutionInspectionReportPdf = asyncHandler(
+  async (req: Request, res: Response): Promise<void> => {
+    const { pdfBuffer, reportCode } = await getAdminInstitutionInspectionReportPdf(
+      String(req.params.id ?? '')
+    );
+    const safeCode = safeHeaderFilename(reportCode);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="HRIDAYA-Inspection-Report-${safeCode}.pdf"`
+    );
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.send(pdfBuffer);
   }
 );
 
