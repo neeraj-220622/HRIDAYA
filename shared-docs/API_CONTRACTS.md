@@ -391,7 +391,8 @@ Protected by `authenticate, authorizeRoles('DONOR')` for the integrated Donor Da
 | `GET` | `/overview` | Aggregated counts (`registeredUsers`, `verifiedInstitutions`, pending reviews, officers, needs, donations, food offers) and `recentActivities` |
 | `GET` | `/institutions` | Institution applications hydrated with representative, private document endpoints, active officer assignment, generated inspection report, and verification history |
 | `GET` | `/institutions/:id/documents/:docId` | Authenticated private binary stream for institution verification documents (`Cache-Control: private, no-store`) |
-| `GET` | `/institutions/:id/inspection-report` | Fetch latest Field Officer inspection report (`reportCode`, ratings matrix, `findings`, `checklistItems`, `recommendation`) |
+| `GET` | `/institutions/:id/inspection-report` | Fetch latest Field Officer report directly from `inspectionreports` (`reportCode`, `visitNumber`, `officerSnapshot`, `summaryCounts`, `overallOutcome`, `adminReviewStatus`, `overallSummary`, `commonFindings`/`categoryFindings`, `evidenceReferences`) |
+| `GET` | `/inspections/evidence/:evidenceId` | Authenticated private binary stream for inspection evidence stored in `inspectionevidences` |
 | `POST` | `/institutions/:id/assign-officer` | Assign active `VERIFICATION_OFFICER` (`{ officerId, scheduledVisitAt }`) |
 | `PATCH` | `/institutions/:id/decision` | Record final Admin decision (`{ decision: APPROVED\|REJECTED\|CORRECTIONS_REQUIRED\|REINSPECTION_REQUESTED, remarks }`) |
 | `GET` | `/restaurants` | Restaurant partner applications (`SUBMITTED`, `PENDING`, `UNDER_REVIEW`, `CORRECTIONS_REQUIRED`, `APPROVED`, `REJECTED`) with private KYC endpoints |

@@ -291,9 +291,22 @@ export function FieldOfficersPage() {
                       </div>
 
                       {insp.report && (
-                        <p className="rounded-xl bg-[#F6E8DF]/75 px-3 py-2 text-[11px] text-[#3A2016]">
-                          <strong>Report:</strong> {insp.report.findings}
-                        </p>
+                        <div className="rounded-xl bg-[#F6E8DF]/75 px-3 py-2 text-[11px] text-[#3A2016]">
+                          <p className="font-bold">
+                            Report {insp.report.reportCode ?? insp.report.id}
+                            {insp.report.overallOutcome
+                              ? ` · ${insp.report.overallOutcome.replace(/_/g, ' ')}`
+                              : ''}
+                            {insp.report.summaryCounts
+                              ? ` (${insp.report.summaryCounts.verified}/${insp.report.summaryCounts.total} verified)`
+                              : ''}
+                          </p>
+                          {(insp.report.overallSummary || insp.report.findings) && (
+                            <p className="mt-0.5 text-[#5E4133]">
+                              {insp.report.overallSummary || insp.report.findings}
+                            </p>
+                          )}
+                        </div>
                       )}
 
                       {insp.status !== 'COMPLETED' && (

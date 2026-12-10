@@ -72,23 +72,75 @@ export interface InspectionChecklistItem {
   note?: string;
 }
 
+export interface InspectionFindingEntry {
+  itemId: string;
+  sectionKey: string;
+  scope?: string;
+  label: string;
+  registeredValue?: string;
+  observedValue?: string;
+  result: string;
+  remarks?: string;
+  evidenceIds?: string[];
+}
+
+export interface InspectionEvidenceRef {
+  evidenceId: string;
+  category: string;
+  description?: string;
+  originalName: string;
+  uploadedAt?: string;
+  secureEndpoint: string;
+}
+
+export interface InspectionSummaryCounts {
+  verified: number;
+  notVerified: number;
+  needsClarification: number;
+  notApplicable: number;
+  total: number;
+}
+
 export interface InspectionReportSummary {
   id: string;
   reportCode?: string;
+  visitNumber?: number;
+  checklistVersion?: string;
   officerName: string;
+  officerEmail?: string;
+  officerPhone?: string;
+  startedAt?: string;
   visitDate?: string;
   submittedAt: string;
+  overallOutcome?: string;
+  adminReviewStatus?: string;
+  overallSummary?: string;
+  summaryCounts?: InspectionSummaryCounts;
+  issuesIdentified?: string[];
+  clarificationRequirements?: string[];
+  institutionSnapshot?: {
+    name?: string;
+    institutionType?: string;
+    registrationNumber?: string;
+    description?: string;
+    residentCapacity?: number;
+    addressText?: string;
+    representativeName?: string;
+    representativeDesignation?: string;
+  };
+  checklistFindings?: InspectionFindingEntry[];
+  evidenceReferences?: InspectionEvidenceRef[];
   verifiedCapacity?: number;
-  infrastructureStatus: InspectionRating;
-  hygieneStatus: InspectionRating;
-  residentCareStatus: InspectionRating;
-  documentsVerified: boolean;
-  findings: string;
+  infrastructureStatus?: InspectionRating;
+  hygieneStatus?: InspectionRating;
+  residentCareStatus?: InspectionRating;
+  documentsVerified?: boolean;
+  findings?: string;
   officerNotes?: string;
   checklistItems?: InspectionChecklistItem[];
   reportDocumentId?: string;
   reportDocumentName?: string;
-  recommendation: 'RECOMMEND_APPROVAL' | 'RECOMMEND_REINSPECTION' | 'RECOMMEND_REJECTION';
+  recommendation?: 'RECOMMEND_APPROVAL' | 'RECOMMEND_REINSPECTION' | 'RECOMMEND_REJECTION';
 }
 
 export interface InstitutionApplication {

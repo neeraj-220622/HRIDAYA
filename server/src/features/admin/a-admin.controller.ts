@@ -11,6 +11,7 @@ import {
   getAdminOverview,
   getAdminReportsAnalytics,
   getInstitutionPrivateDocumentFile,
+  getInspectionEvidenceFile,
   getRestaurantPrivateDocumentFile,
   listAdminComplaints,
   listAdminDonations,
@@ -119,6 +120,21 @@ export const streamInstitutionDocument = asyncHandler(
     const file = await getInstitutionPrivateDocumentFile(
       String(req.params.id ?? ''),
       String(req.params.docId ?? '')
+    );
+    res.setHeader('Content-Type', file.mimeType);
+    res.setHeader(
+      'Content-Disposition',
+      `inline; filename="${safeHeaderFilename(file.fileName)}"`
+    );
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.sendFile(file.filePath);
+  }
+);
+
+export const streamInspectionEvidence = asyncHandler(
+  async (req: Request, res: Response): Promise<void> => {
+    const file = await getInspectionEvidenceFile(
+      String(req.params.evidenceId ?? '')
     );
     res.setHeader('Content-Type', file.mimeType);
     res.setHeader(

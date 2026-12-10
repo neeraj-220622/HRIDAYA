@@ -118,10 +118,16 @@ export const InspectionAssignment = model<IInspectionAssignment>(
   inspectionAssignmentSchema
 );
 
-export interface IInspectionChecklistItem {
+export interface IInspectionFindingEntry {
+  itemId?: string;
+  sectionKey?: string;
+  scope?: string;
   label: string;
-  status: InspectionRating;
-  note?: string;
+  registeredValue?: string;
+  observedValue?: string;
+  result: string;
+  remarks?: string;
+  evidenceIds?: string[];
 }
 
 export interface IInspectionReport {
@@ -130,34 +136,76 @@ export interface IInspectionReport {
   assignmentId?: Types.ObjectId;
   institutionId: Types.ObjectId;
   officerId: Types.ObjectId;
+  visitNumber?: number;
+  checklistVersion?: string;
+  institutionSnapshot?: {
+    name?: string;
+    institutionType?: string;
+    registrationNumber?: string;
+    description?: string;
+    residentCapacity?: number;
+    contactEmail?: string;
+    contactPhone?: string;
+    addressText?: string;
+    representativeName?: string;
+    representativeDesignation?: string;
+    submittedDocuments?: Array<{
+      documentId?: string;
+      category?: string;
+      originalFileName?: string;
+    }>;
+  };
+  officerSnapshot?: {
+    name?: string;
+    email?: string;
+    phone?: string;
+  };
+  commonFindings?: IInspectionFindingEntry[];
+  categoryFindings?: IInspectionFindingEntry[];
+  summaryCounts?: {
+    verified: number;
+    notVerified: number;
+    needsClarification: number;
+    notApplicable: number;
+    total: number;
+  };
+  issuesIdentified?: string[];
+  clarificationRequirements?: string[];
+  overallSummary?: string;
+  overallObservations?: string;
+  evidenceReferences?: Array<{
+    evidenceId: string;
+    category?: string;
+    description?: string;
+    originalName?: string;
+    uploadedAt?: Date;
+  }>;
+  overallOutcome?: string;
+  adminReviewStatus?: string;
+  startedAt?: Date;
+  submittedAt?: Date;
   officerName?: string;
   visitDate?: Date;
-  submittedAt: Date;
   verifiedCapacity?: number;
-  infrastructureStatus: InspectionRating;
-  hygieneStatus: InspectionRating;
-  residentCareStatus: InspectionRating;
-  documentsVerified: boolean;
-  findings: string;
+  infrastructureStatus?: InspectionRating;
+  hygieneStatus?: InspectionRating;
+  residentCareStatus?: InspectionRating;
+  documentsVerified?: boolean;
+  findings?: string;
   officerNotes?: string;
-  checklistItems?: IInspectionChecklistItem[];
+  checklistItems?: Array<{
+    label: string;
+    status: InspectionRating;
+    note?: string;
+  }>;
   reportDocumentId?: string;
   reportDocumentName?: string;
-  recommendation: InspectionRecommendation;
+  recommendation?: InspectionRecommendation;
   createdAt: Date;
   updatedAt: Date;
 }
 
 export type InspectionReportDocument = HydratedDocument<IInspectionReport>;
-
-const checklistItemSubSchema = new Schema<IInspectionChecklistItem>(
-  {
-    label: { type: String, required: true, trim: true },
-    status: { type: String, enum: INSPECTION_RATINGS, required: true },
-    note: { type: String, trim: true },
-  },
-  { _id: false }
-);
 
 const inspectionReportSchema = new Schema<IInspectionReport>(
   {
@@ -174,36 +222,13 @@ const inspectionReportSchema = new Schema<IInspectionReport>(
       ref: 'User',
       required: true,
     },
-    officerName: { type: String, trim: true },
-    visitDate: { type: Date },
+    visitNumber: { type: Number },
+    checklistVersion: { type: String, trim: true },
+    overallSummary: { type: String, trim: true },
+    overallOutcome: { type: String, trim: true },
+    adminReviewStatus: { type: String, trim: true },
+    startedAt: { type: Date },
     submittedAt: { type: Date, default: Date.now },
-    verifiedCapacity: { type: Number, min: 0 },
-    infrastructureStatus: {
-      type: String,
-      enum: INSPECTION_RATINGS,
-      default: 'SATISFACTORY',
-    },
-    hygieneStatus: {
-      type: String,
-      enum: INSPECTION_RATINGS,
-      default: 'SATISFACTORY',
-    },
-    residentCareStatus: {
-      type: String,
-      enum: INSPECTION_RATINGS,
-      default: 'SATISFACTORY',
-    },
-    documentsVerified: { type: Boolean, default: true },
-    findings: { type: String, required: true, trim: true },
-    officerNotes: { type: String, trim: true },
-    checklistItems: { type: [checklistItemSubSchema], default: [] },
-    reportDocumentId: { type: String, trim: true },
-    reportDocumentName: { type: String, trim: true },
-    recommendation: {
-      type: String,
-      enum: INSPECTION_RECOMMENDATIONS,
-      default: 'RECOMMEND_APPROVAL',
-    },
   },
   {
     collection: 'inspectionreports',
@@ -221,6 +246,48 @@ inspectionReportSchema.index({ officerId: 1 });
 export const InspectionReport = model<IInspectionReport>(
   'InspectionReport',
   inspectionReportSchema
+);
+
+export interface IInspectionEvidence {
+  visitId?: Types.ObjectId;
+  assignmentId?: Types.ObjectId;
+  institutionId?: Types.ObjectId;
+  officerId: Types.ObjectId;
+  category?: string;
+  description?: string;
+  originalName: string;
+  mimeType: string;
+  sizeBytes: number;
+  storageKey: string;
+  uploadedAt?: Date;
+}
+
+const inspectionEvidenceSchema = new Schema<IInspectionEvidence>(
+  {
+    visitId: { type: Schema.Types.ObjectId },
+    assignmentId: { type: Schema.Types.ObjectId },
+    institutionId: { type: Schema.Types.ObjectId },
+    officerId: { type: Schema.Types.ObjectId, required: true },
+    category: { type: String, trim: true },
+    description: { type: String, trim: true },
+    originalName: { type: String, required: true, trim: true },
+    mimeType: { type: String, required: true, trim: true },
+    sizeBytes: { type: Number, required: true, min: 0 },
+    storageKey: { type: String, required: true, trim: true },
+    uploadedAt: { type: Date },
+  },
+  {
+    collection: 'inspectionevidences',
+    strict: false,
+  }
+);
+
+inspectionEvidenceSchema.index({ visitId: 1 });
+inspectionEvidenceSchema.index({ officerId: 1 });
+
+export const InspectionEvidence = model<IInspectionEvidence>(
+  'InspectionEvidence',
+  inspectionEvidenceSchema
 );
 
 export interface IAdminAuditLog {

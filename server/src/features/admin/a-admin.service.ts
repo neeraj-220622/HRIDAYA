@@ -16,6 +16,7 @@ import {
   IInspectionAssignment,
   IInspectionReport,
   InspectionAssignment,
+  InspectionEvidence,
   InspectionReport,
 } from './a-inspection.models';
 import { FoodOffer, PlatformComplaint } from './a-operations.models';
@@ -150,30 +151,112 @@ function mapInspectionReportDto(
   officerNameMap: Map<string, string>
 ) {
   const officerIdStr = report.officerId?.toString();
+  const officerName =
+    report.officerSnapshot?.name ||
+    report.officerName ||
+    (officerIdStr ? officerNameMap.get(officerIdStr) : undefined) ||
+    'Field Officer';
+
+  const combinedFindings = [
+    ...(Array.isArray(report.commonFindings) ? report.commonFindings : []),
+    ...(Array.isArray(report.categoryFindings) ? report.categoryFindings : []),
+  ].map((item, idx) => ({
+    itemId: item.itemId ? String(item.itemId) : `item-${idx}`,
+    sectionKey: item.sectionKey || 'GENERAL',
+    scope: item.scope || 'COMMON',
+    label: item.label,
+    registeredValue: item.registeredValue,
+    observedValue: item.observedValue,
+    result: item.result,
+    remarks: item.remarks,
+    evidenceIds: Array.isArray(item.evidenceIds)
+      ? item.evidenceIds.map((e) => String(e))
+      : [],
+  }));
+
+  const summaryCounts =
+    report.summaryCounts ??
+    (combinedFindings.length > 0
+      ? {
+          verified: combinedFindings.filter((f) => f.result === 'VERIFIED').length,
+          notVerified: combinedFindings.filter((f) => f.result === 'NOT_VERIFIED')
+            .length,
+          needsClarification: combinedFindings.filter(
+            (f) => f.result === 'NEEDS_CLARIFICATION'
+          ).length,
+          notApplicable: combinedFindings.filter(
+            (f) => f.result === 'NOT_APPLICABLE'
+          ).length,
+          total: combinedFindings.length,
+        }
+      : undefined);
+
+  const evidenceReferences = Array.isArray(report.evidenceReferences)
+    ? report.evidenceReferences.map((ev) => {
+        const evidenceId = String(ev.evidenceId);
+        return {
+          evidenceId,
+          category: ev.category ?? 'EVIDENCE',
+          description: ev.description,
+          originalName: ev.originalName ?? 'evidence',
+          uploadedAt: ev.uploadedAt
+            ? formatDateTimeLabel(ev.uploadedAt)
+            : undefined,
+          secureEndpoint: `/api/admin/inspections/evidence/${evidenceId}`,
+        };
+      })
+    : [];
+
   return {
     id: report._id.toString(),
     reportCode: report.reportCode,
-    officerName:
-      report.officerName ||
-      (officerIdStr ? officerNameMap.get(officerIdStr) : undefined) ||
-      'Field Officer',
+    visitNumber: report.visitNumber,
+    checklistVersion: report.checklistVersion,
+    officerName,
+    officerEmail: report.officerSnapshot?.email,
+    officerPhone: report.officerSnapshot?.phone,
+    startedAt: report.startedAt ? formatDateTimeLabel(report.startedAt) : undefined,
     visitDate: report.visitDate
       ? formatDateTimeLabel(report.visitDate)
-      : undefined,
+      : report.startedAt
+        ? formatDateTimeLabel(report.startedAt)
+        : undefined,
     submittedAt: formatDateTimeLabel(report.submittedAt ?? report.createdAt),
-    verifiedCapacity: report.verifiedCapacity,
-    infrastructureStatus: report.infrastructureStatus ?? 'SATISFACTORY',
-    hygieneStatus: report.hygieneStatus ?? 'SATISFACTORY',
-    residentCareStatus: report.residentCareStatus ?? 'SATISFACTORY',
-    documentsVerified: Boolean(report.documentsVerified),
-    findings: report.findings,
+    overallOutcome: report.overallOutcome,
+    adminReviewStatus: report.adminReviewStatus,
+    overallSummary:
+      report.overallSummary ||
+      report.overallObservations ||
+      report.findings ||
+      '',
+    summaryCounts,
+    issuesIdentified: Array.isArray(report.issuesIdentified)
+      ? report.issuesIdentified
+      : [],
+    clarificationRequirements: Array.isArray(report.clarificationRequirements)
+      ? report.clarificationRequirements
+      : [],
+    institutionSnapshot: report.institutionSnapshot,
+    checklistFindings: combinedFindings,
+    evidenceReferences,
+    verifiedCapacity:
+      report.verifiedCapacity ?? report.institutionSnapshot?.residentCapacity,
+    infrastructureStatus: report.infrastructureStatus,
+    hygieneStatus: report.hygieneStatus,
+    residentCareStatus: report.residentCareStatus,
+    documentsVerified: report.documentsVerified,
+    findings:
+      report.findings ||
+      report.overallSummary ||
+      report.overallObservations ||
+      undefined,
     officerNotes: report.officerNotes,
     checklistItems: Array.isArray(report.checklistItems)
       ? report.checklistItems
       : undefined,
     reportDocumentId: report.reportDocumentId,
     reportDocumentName: report.reportDocumentName,
-    recommendation: report.recommendation ?? 'RECOMMEND_APPROVAL',
+    recommendation: report.recommendation,
   };
 }
 
@@ -538,7 +621,7 @@ async function hydrateInstitutionContext(instIds: Types.ObjectId[]) {
       .sort({ createdAt: -1 })
       .lean(),
     InspectionReport.find({ institutionId: { $in: instIds } })
-      .sort({ createdAt: -1 })
+      .sort({ submittedAt: -1, createdAt: -1 })
       .lean(),
     AdminAuditLog.find({
       targetType: { $in: ['INSTITUTION', 'INSPECTION'] },
@@ -630,7 +713,7 @@ export async function getAdminInstitutionInspectionReport(institutionId: string)
   }
 
   const report = await InspectionReport.findOne({ institutionId: instObjectId })
-    .sort({ createdAt: -1 })
+    .sort({ submittedAt: -1, createdAt: -1 })
     .lean();
   if (!report) {
     return null;
@@ -761,6 +844,11 @@ export async function decideInstitutionApplication(
     );
   }
 
+  await InspectionReport.updateMany(
+    { institutionId: instObjectId },
+    { $set: { adminReviewStatus: input.decision } }
+  );
+
   const actionLabelMap: Record<typeof input.decision, string> = {
     APPROVED: 'Approved Institution Application',
     REJECTED: 'Rejected Institution Application',
@@ -834,6 +922,31 @@ export async function getInstitutionPrivateDocumentFile(
     filePath,
     mimeType: docRecord.mimeType,
     fileName: docRecord.originalFileName,
+  };
+}
+
+export async function getInspectionEvidenceFile(
+  evidenceId: string
+): Promise<{ filePath: string; mimeType: string; fileName: string }> {
+  const evObjectId = validateObjectId(evidenceId, 'evidence ID');
+  const evidence = await InspectionEvidence.findById(evObjectId).lean();
+  if (!evidence) {
+    throw new AppError('Inspection evidence record not found', 404);
+  }
+
+  const filePath = findLocalPrivateFile(evidence.storageKey);
+  if (!filePath) {
+    throw new AppError(
+      `Inspection evidence "${evidence.originalName}" exists in MongoDB metadata, but its file (${evidence.storageKey}) is not present on this local server host.`,
+      404,
+      'DOCUMENT_FILE_MISSING'
+    );
+  }
+
+  return {
+    filePath,
+    mimeType: evidence.mimeType,
+    fileName: evidence.originalName,
   };
 }
 

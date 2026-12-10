@@ -126,8 +126,20 @@ export function InstitutionsPage() {
     filtered.find((i) => i.id === selectedId) ?? filtered[0] ?? null;
 
   const activeReport: InspectionReportSummary | null = selected
-    ? selected.inspectionReport ?? fetchedReports[selected.id] ?? null
+    ? fetchedReports[selected.id] ?? selected.inspectionReport ?? null
     : null;
+
+  const groupedChecklist = useMemo(() => {
+    const entries = activeReport?.checklistFindings ?? [];
+    const groups = new Map<string, typeof entries>();
+    for (const item of entries) {
+      const key = item.sectionKey || 'GENERAL';
+      const list = groups.get(key) ?? [];
+      list.push(item);
+      groups.set(key, list);
+    }
+    return Array.from(groups.entries());
+  }, [activeReport]);
 
   const loadInspectionReport = useCallback(
     async (institutionId: string) => {
@@ -159,26 +171,27 @@ export function InstitutionsPage() {
     if (
       panelTab === 'verification' &&
       selected &&
-      !selected.inspectionReport &&
       !(selected.id in fetchedReports)
     ) {
       void loadInspectionReport(selected.id);
     }
   }, [panelTab, selected, fetchedReports, loadInspectionReport]);
 
-  const handleViewDocument = async (instId: string, docId: string) => {
+  const handleViewSecureEndpoint = async (endpoint: string) => {
     setActionFeedback(null);
-    const res = await fetchPrivateDocumentBlob(
-      `/api/admin/institutions/${instId}/documents/${docId}`
-    );
+    const res = await fetchPrivateDocumentBlob(endpoint);
     if (res.status === 'LIVE' && res.data) {
       const popup = window.open(res.data.objectUrl, '_blank', 'noopener,noreferrer');
       if (!popup) {
-        setActionFeedback('Document loaded, but browser popup blocker prevented opening a new tab.');
+        setActionFeedback('File loaded, but browser popup blocker prevented opening a new tab.');
       }
     } else {
-      setActionFeedback(res.message || 'Unable to retrieve private document.');
+      setActionFeedback(res.message || 'Unable to retrieve private file.');
     }
+  };
+
+  const handleViewDocument = async (instId: string, docId: string) => {
+    await handleViewSecureEndpoint(`/api/admin/institutions/${instId}/documents/${docId}`);
   };
 
   const handleAssignOfficer = async () => {
@@ -514,16 +527,43 @@ export function InstitutionsPage() {
                                 {activeReport.reportCode}
                               </span>
                             )}
+                            {activeReport.visitNumber !== undefined && (
+                              <span className="rounded-md bg-[#E9B68F]/40 px-2 py-0.5 text-[10px] font-semibold text-[#3A2016]">
+                                Visit #{activeReport.visitNumber}
+                              </span>
+                            )}
                           </div>
                           <p className="mt-1 text-[11px] text-[#8A6A5C]">
-                            Inspector: <span className="font-semibold text-[#3A2016]">{activeReport.officerName}</span>
-                            {activeReport.visitDate ? ` • Visited ${activeReport.visitDate}` : ''}
-                            {` • Submitted ${activeReport.submittedAt}`}
+                            Inspector:{' '}
+                            <span className="font-semibold text-[#3A2016]">
+                              {activeReport.officerName}
+                            </span>
+                            {activeReport.startedAt ? ` · Started ${activeReport.startedAt}` : ''}
+                            {` · Submitted ${activeReport.submittedAt}`}
                           </p>
                         </div>
 
                         <div className="flex flex-wrap items-center gap-2">
-                          <StatusBadge status={activeReport.recommendation} />
+                          {activeReport.overallOutcome && (
+                            <StatusBadge status={activeReport.overallOutcome} />
+                          )}
+                          {activeReport.recommendation && !activeReport.overallOutcome && (
+                            <StatusBadge status={activeReport.recommendation} />
+                          )}
+                          {activeReport.adminReviewStatus && (
+                            <StatusBadge status={activeReport.adminReviewStatus} />
+                          )}
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            icon={RefreshCw}
+                            iconPosition="left"
+                            className="min-h-[34px] px-3 py-1.5 text-xs"
+                            disabled={reportLoadingId === selected.id}
+                            onClick={() => void loadInspectionReport(selected.id)}
+                          >
+                            Refresh
+                          </Button>
                           <Button
                             type="button"
                             variant="secondary"
@@ -554,55 +594,91 @@ export function InstitutionsPage() {
                         </div>
                       </div>
 
-                      <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
-                        <div className="rounded-lg border border-[#EBD4C6] bg-[#FCF4EE] p-2.5">
-                          <p className="text-[10px] font-semibold uppercase tracking-wide text-[#8A6A5C]">
-                            Infrastructure
-                          </p>
-                          <div className="mt-1">
-                            <StatusBadge status={activeReport.infrastructureStatus} />
+                      {activeReport.summaryCounts && (
+                        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                          <div className="rounded-lg border border-[#EBD4C6] bg-[#FCF4EE] p-2.5">
+                            <p className="text-[10px] font-semibold tracking-wide text-[#8A6A5C] uppercase">
+                              Verified Checks
+                            </p>
+                            <p className="mt-1 font-display text-lg text-[#2B1A12]">
+                              {activeReport.summaryCounts.verified} / {activeReport.summaryCounts.total}
+                            </p>
+                          </div>
+                          <div className="rounded-lg border border-[#EBD4C6] bg-[#FCF4EE] p-2.5">
+                            <p className="text-[10px] font-semibold tracking-wide text-[#8A6A5C] uppercase">
+                              Not Verified
+                            </p>
+                            <p className="mt-1 font-display text-lg text-[#A8382A]">
+                              {activeReport.summaryCounts.notVerified}
+                            </p>
+                          </div>
+                          <div className="rounded-lg border border-[#EBD4C6] bg-[#FCF4EE] p-2.5">
+                            <p className="text-[10px] font-semibold tracking-wide text-[#8A6A5C] uppercase">
+                              Clarifications
+                            </p>
+                            <p className="mt-1 font-display text-lg text-[#B85F38]">
+                              {activeReport.summaryCounts.needsClarification}
+                            </p>
+                          </div>
+                          <div className="rounded-lg border border-[#EBD4C6] bg-[#FCF4EE] p-2.5">
+                            <p className="text-[10px] font-semibold tracking-wide text-[#8A6A5C] uppercase">
+                              Declared Capacity
+                            </p>
+                            <p className="mt-1 font-display text-lg text-[#2B1A12]">
+                              {activeReport.verifiedCapacity ??
+                                activeReport.institutionSnapshot?.residentCapacity ??
+                                selected.residentCapacity ??
+                                '—'}
+                            </p>
                           </div>
                         </div>
-                        <div className="rounded-lg border border-[#EBD4C6] bg-[#FCF4EE] p-2.5">
-                          <p className="text-[10px] font-semibold uppercase tracking-wide text-[#8A6A5C]">
-                            Hygiene & Safety
-                          </p>
-                          <div className="mt-1">
-                            <StatusBadge status={activeReport.hygieneStatus} />
-                          </div>
+                      )}
+
+                      {(activeReport.infrastructureStatus ||
+                        activeReport.hygieneStatus ||
+                        activeReport.residentCareStatus) && (
+                        <div className="grid gap-2.5 sm:grid-cols-3">
+                          {activeReport.infrastructureStatus && (
+                            <div className="rounded-lg border border-[#EBD4C6] bg-[#FCF4EE] p-2.5">
+                              <p className="text-[10px] font-semibold tracking-wide text-[#8A6A5C] uppercase">
+                                Infrastructure
+                              </p>
+                              <div className="mt-1">
+                                <StatusBadge status={activeReport.infrastructureStatus} />
+                              </div>
+                            </div>
+                          )}
+                          {activeReport.hygieneStatus && (
+                            <div className="rounded-lg border border-[#EBD4C6] bg-[#FCF4EE] p-2.5">
+                              <p className="text-[10px] font-semibold tracking-wide text-[#8A6A5C] uppercase">
+                                Hygiene &amp; Safety
+                              </p>
+                              <div className="mt-1">
+                                <StatusBadge status={activeReport.hygieneStatus} />
+                              </div>
+                            </div>
+                          )}
+                          {activeReport.residentCareStatus && (
+                            <div className="rounded-lg border border-[#EBD4C6] bg-[#FCF4EE] p-2.5">
+                              <p className="text-[10px] font-semibold tracking-wide text-[#8A6A5C] uppercase">
+                                Resident Care
+                              </p>
+                              <div className="mt-1">
+                                <StatusBadge status={activeReport.residentCareStatus} />
+                              </div>
+                            </div>
+                          )}
                         </div>
-                        <div className="rounded-lg border border-[#EBD4C6] bg-[#FCF4EE] p-2.5">
-                          <p className="text-[10px] font-semibold uppercase tracking-wide text-[#8A6A5C]">
-                            Resident Care
-                          </p>
-                          <div className="mt-1">
-                            <StatusBadge status={activeReport.residentCareStatus} />
-                          </div>
-                        </div>
-                        <div className="rounded-lg border border-[#EBD4C6] bg-[#FCF4EE] p-2.5">
-                          <p className="text-[10px] font-semibold uppercase tracking-wide text-[#8A6A5C]">
-                            On-Site Documents
-                          </p>
-                          <div className="mt-1 flex items-center gap-1.5">
-                            <StatusBadge
-                              status={activeReport.documentsVerified ? 'VERIFIED' : 'REJECTED'}
-                              label={activeReport.documentsVerified ? 'VERIFIED' : 'UNVERIFIED'}
-                            />
-                            {activeReport.verifiedCapacity !== undefined && (
-                              <span className="text-[11px] font-semibold text-[#3A2016]">
-                                ({activeReport.verifiedCapacity} cap.)
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      </div>
+                      )}
 
                       <div className="rounded-lg border border-[#EBD4C6] bg-[#FCF4EE] p-3">
-                        <p className="text-[10px] font-semibold uppercase tracking-wide text-[#8A6A5C]">
-                          Inspector Findings Summary
+                        <p className="text-[10px] font-semibold tracking-wide text-[#8A6A5C] uppercase">
+                          Inspector Overall Summary
                         </p>
                         <p className="mt-1 leading-relaxed text-[#3A2016]">
-                          {activeReport.findings}
+                          {activeReport.overallSummary ||
+                            activeReport.findings ||
+                            'No summary observations recorded.'}
                         </p>
                         {activeReport.officerNotes && (
                           <p className="mt-2 border-t border-[#EBD4C6]/70 pt-2 text-[11px] text-[#5E4133]">
@@ -612,34 +688,96 @@ export function InstitutionsPage() {
                         )}
                       </div>
 
-                      {activeReport.checklistItems &&
-                        activeReport.checklistItems.length > 0 && (
-                          <div className="space-y-1.5">
-                            <p className="text-[10px] font-semibold uppercase tracking-wide text-[#8A6A5C]">
-                              Verification Checklist ({activeReport.checklistItems.length})
+                      {activeReport.issuesIdentified &&
+                        activeReport.issuesIdentified.length > 0 && (
+                          <div className="rounded-lg border border-[#A8382A]/30 bg-[#A8382A]/8 p-3">
+                            <p className="text-[10px] font-bold tracking-wide text-[#A8382A] uppercase">
+                              Issues Identified ({activeReport.issuesIdentified.length})
                             </p>
-                            <div className="divide-y divide-[#EBD4C6] rounded-lg border border-[#EBD4C6] bg-[#FCF4EE]">
-                              {activeReport.checklistItems.map((item, idx) => (
-                                <div
-                                  key={`${item.label}-${idx}`}
-                                  className="flex flex-col gap-1 px-3 py-2 sm:flex-row sm:items-center sm:justify-between"
-                                >
-                                  <div>
-                                    <p className="font-semibold text-[#2B1A12]">
-                                      {item.label}
-                                    </p>
-                                    {item.note && (
-                                      <p className="text-[11px] text-[#8A6A5C]">
-                                        {item.note}
-                                      </p>
-                                    )}
-                                  </div>
-                                  <StatusBadge status={item.status} />
-                                </div>
+                            <ul className="mt-1 list-disc space-y-0.5 pl-4 text-[11px] text-[#3A2016]">
+                              {activeReport.issuesIdentified.map((issue, idx) => (
+                                <li key={`issue-${idx}`}>{issue}</li>
                               ))}
-                            </div>
+                            </ul>
                           </div>
                         )}
+
+                      {activeReport.evidenceReferences &&
+                        activeReport.evidenceReferences.length > 0 && (
+                          <div className="space-y-1.5">
+                            <p className="text-[10px] font-semibold tracking-wide text-[#8A6A5C] uppercase">
+                              Uploaded Inspection Evidence ({activeReport.evidenceReferences.length})
+                            </p>
+                            <ul className="divide-y divide-[#EBD4C6] rounded-lg border border-[#EBD4C6] bg-[#FCF4EE]">
+                              {activeReport.evidenceReferences.map((ev) => (
+                                <li
+                                  key={ev.evidenceId}
+                                  className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs"
+                                >
+                                  <div>
+                                    <span className="font-semibold text-[#2B1A12]">
+                                      {ev.category.replace(/_/g, ' ')}
+                                    </span>
+                                    {ev.description ? ` — ${ev.description}` : ''}
+                                    <p className="text-[11px] text-[#8A6A5C]">
+                                      {ev.originalName}
+                                      {ev.uploadedAt ? ` · ${ev.uploadedAt}` : ''}
+                                    </p>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleViewSecureEndpoint(ev.secureEndpoint)}
+                                    className="cursor-pointer font-semibold text-[#B85F38] hover:underline"
+                                  >
+                                    Inspect
+                                  </button>
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+                        )}
+
+                      {groupedChecklist.length > 0 && (
+                        <div className="space-y-1.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="text-[10px] font-semibold tracking-wide text-[#8A6A5C] uppercase">
+                              Checklist Sections ({activeReport.checklistFindings?.length ?? 0} checks)
+                            </p>
+                            <button
+                              type="button"
+                              onClick={() => setShowFullReportModal(true)}
+                              className="cursor-pointer text-[11px] font-semibold text-[#B85F38] hover:underline"
+                            >
+                              View All {activeReport.checklistFindings?.length ?? 0} Items →
+                            </button>
+                          </div>
+                          <div className="grid gap-2 sm:grid-cols-2">
+                            {groupedChecklist.map(([sectionKey, items]) => {
+                              const verifiedCount = items.filter(
+                                (i) => i.result === 'VERIFIED'
+                              ).length;
+                              return (
+                                <div
+                                  key={sectionKey}
+                                  className="flex items-center justify-between gap-2 rounded-lg border border-[#EBD4C6] bg-[#FCF4EE] px-3 py-2"
+                                >
+                                  <span className="font-semibold text-[#2B1A12]">
+                                    {sectionKey.replace(/_/g, ' ')}
+                                  </span>
+                                  <StatusBadge
+                                    status={
+                                      verifiedCount === items.length
+                                        ? 'VERIFIED'
+                                        : 'NEEDS_CLARIFICATION'
+                                    }
+                                    label={`${verifiedCount}/${items.length} VERIFIED`}
+                                  />
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
                     </div>
                   ) : (
                     <div className="space-y-3">
@@ -819,6 +957,14 @@ export function InstitutionsPage() {
                   <p className="mt-0.5 font-mono font-bold text-[#2B1A12]">
                     {activeReport.reportCode ?? activeReport.id}
                   </p>
+                  {activeReport.checklistVersion && (
+                    <p className="text-[10px] text-[#8A6A5C]">
+                      Checklist v{activeReport.checklistVersion}
+                      {activeReport.visitNumber !== undefined
+                        ? ` · Visit #${activeReport.visitNumber}`
+                        : ''}
+                    </p>
+                  )}
                 </div>
                 <div>
                   <p className="text-[10px] font-semibold text-[#8A6A5C] uppercase">
@@ -827,26 +973,41 @@ export function InstitutionsPage() {
                   <p className="mt-0.5 font-bold text-[#2B1A12]">
                     {activeReport.officerName}
                   </p>
+                  {(activeReport.officerEmail || activeReport.officerPhone) && (
+                    <p className="text-[10px] text-[#8A6A5C]">
+                      {[activeReport.officerPhone, activeReport.officerEmail]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </p>
+                  )}
                 </div>
                 <div>
                   <p className="text-[10px] font-semibold text-[#8A6A5C] uppercase">
                     Visit / Submission
                   </p>
                   <p className="mt-0.5 font-semibold text-[#2B1A12]">
-                    {activeReport.visitDate ?? activeReport.submittedAt}
+                    Submitted {activeReport.submittedAt}
                   </p>
-                  {activeReport.visitDate && (
+                  {(activeReport.startedAt || activeReport.visitDate) && (
                     <p className="text-[10px] text-[#8A6A5C]">
-                      Submitted {activeReport.submittedAt}
+                      Started {activeReport.startedAt ?? activeReport.visitDate}
                     </p>
                   )}
                 </div>
                 <div>
                   <p className="text-[10px] font-semibold text-[#8A6A5C] uppercase">
-                    Officer Recommendation
+                    Inspection Outcome
                   </p>
-                  <div className="mt-1">
-                    <StatusBadge status={activeReport.recommendation} />
+                  <div className="mt-1 flex flex-wrap gap-1.5">
+                    {activeReport.overallOutcome && (
+                      <StatusBadge status={activeReport.overallOutcome} />
+                    )}
+                    {activeReport.recommendation && !activeReport.overallOutcome && (
+                      <StatusBadge status={activeReport.recommendation} />
+                    )}
+                    {activeReport.adminReviewStatus && (
+                      <StatusBadge status={activeReport.adminReviewStatus} />
+                    )}
                   </div>
                 </div>
               </div>
@@ -854,75 +1015,89 @@ export function InstitutionsPage() {
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="rounded-xl border border-[#EBD4C6] bg-[#FCF4EE] p-4">
                   <p className="text-[10px] font-bold tracking-wide text-[#8A6A5C] uppercase">
-                    Institution Profile
+                    Institution Snapshot (At Inspection)
                   </p>
                   <p className="mt-1 font-semibold text-[#2B1A12]">
-                    {selected.institutionType.replace(/_/g, ' ')} • Reg:{' '}
-                    {selected.registrationNumber ?? 'N/A'}
+                    {(activeReport.institutionSnapshot?.institutionType ?? selected.institutionType).replace(
+                      /_/g,
+                      ' '
+                    )}{' '}
+                    · Reg:{' '}
+                    {activeReport.institutionSnapshot?.registrationNumber ??
+                      selected.registrationNumber ??
+                      'N/A'}
                   </p>
                   <p className="mt-1 text-[#5E4133]">
-                    {selected.address.street}, {selected.address.city},{' '}
-                    {selected.address.state}
+                    {activeReport.institutionSnapshot?.addressText ??
+                      `${selected.address.street}, ${selected.address.city}, ${selected.address.state}`}
                   </p>
-                  {selected.residentCapacity !== undefined && (
+                  {(activeReport.institutionSnapshot?.representativeName ||
+                    selected.representativeName) && (
                     <p className="mt-1 text-[#5E4133]">
-                      Declared Capacity:{' '}
-                      <span className="font-semibold">{selected.residentCapacity}</span>
-                      {activeReport.verifiedCapacity !== undefined && (
-                        <>
-                          {' '}
-                          • Verified On-Site:{' '}
-                          <span className="font-semibold text-[#3A2016]">
-                            {activeReport.verifiedCapacity}
-                          </span>
-                        </>
-                      )}
+                      Representative:{' '}
+                      <span className="font-semibold text-[#2B1A12]">
+                        {activeReport.institutionSnapshot?.representativeName ??
+                          selected.representativeName}
+                      </span>
+                      {activeReport.institutionSnapshot?.representativeDesignation
+                        ? ` (${activeReport.institutionSnapshot.representativeDesignation})`
+                        : ''}
                     </p>
                   )}
+                  <p className="mt-1 text-[#5E4133]">
+                    Capacity:{' '}
+                    <span className="font-semibold text-[#2B1A12]">
+                      {activeReport.verifiedCapacity ??
+                        activeReport.institutionSnapshot?.residentCapacity ??
+                        selected.residentCapacity ??
+                        '—'}
+                    </span>
+                  </p>
                 </div>
 
-                <div className="rounded-xl border border-[#EBD4C6] bg-[#FCF4EE] p-4">
-                  <p className="text-[10px] font-bold tracking-wide text-[#8A6A5C] uppercase">
-                    Evaluation Matrix
-                  </p>
-                  <dl className="mt-2 space-y-1.5">
-                    <div className="flex items-center justify-between">
-                      <dt>Infrastructure</dt>
-                      <dd>
-                        <StatusBadge status={activeReport.infrastructureStatus} />
-                      </dd>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <dt>Hygiene & Safety</dt>
-                      <dd>
-                        <StatusBadge status={activeReport.hygieneStatus} />
-                      </dd>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <dt>Resident Care</dt>
-                      <dd>
-                        <StatusBadge status={activeReport.residentCareStatus} />
-                      </dd>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <dt>On-Site Documents</dt>
-                      <dd>
-                        <StatusBadge
-                          status={activeReport.documentsVerified ? 'VERIFIED' : 'REJECTED'}
-                          label={activeReport.documentsVerified ? 'VERIFIED' : 'UNVERIFIED'}
-                        />
-                      </dd>
-                    </div>
-                  </dl>
-                </div>
+                {activeReport.summaryCounts && (
+                  <div className="rounded-xl border border-[#EBD4C6] bg-[#FCF4EE] p-4">
+                    <p className="text-[10px] font-bold tracking-wide text-[#8A6A5C] uppercase">
+                      Verification Summary Counts
+                    </p>
+                    <dl className="mt-2 space-y-1.5">
+                      <div className="flex items-center justify-between">
+                        <dt>Verified</dt>
+                        <dd className="font-bold text-emerald-800">
+                          {activeReport.summaryCounts.verified} / {activeReport.summaryCounts.total}
+                        </dd>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <dt>Not Verified</dt>
+                        <dd className="font-bold text-[#A8382A]">
+                          {activeReport.summaryCounts.notVerified}
+                        </dd>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <dt>Needs Clarification</dt>
+                        <dd className="font-bold text-[#B85F38]">
+                          {activeReport.summaryCounts.needsClarification}
+                        </dd>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <dt>Not Applicable</dt>
+                        <dd className="font-semibold text-[#8A6A5C]">
+                          {activeReport.summaryCounts.notApplicable}
+                        </dd>
+                      </div>
+                    </dl>
+                  </div>
+                )}
               </div>
 
               <div className="rounded-xl border border-[#EBD4C6] bg-[#F6E8DF]/40 p-4">
                 <p className="text-[10px] font-bold tracking-wide text-[#8A6A5C] uppercase">
-                  Detailed Inspection Findings
+                  Overall Summary &amp; Observations
                 </p>
                 <p className="mt-1.5 leading-relaxed text-[#2B1A12]">
-                  {activeReport.findings}
+                  {activeReport.overallSummary ||
+                    activeReport.findings ||
+                    'No overall summary recorded.'}
                 </p>
                 {activeReport.officerNotes && (
                   <p className="mt-3 border-t border-[#EBD4C6] pt-2.5 text-[#5E4133]">
@@ -932,27 +1107,85 @@ export function InstitutionsPage() {
                 )}
               </div>
 
-              {activeReport.checklistItems && activeReport.checklistItems.length > 0 && (
-                <div>
-                  <p className="mb-2 text-[10px] font-bold tracking-wide text-[#8A6A5C] uppercase">
-                    On-Site Verification Checklist
-                  </p>
-                  <div className="divide-y divide-[#EBD4C6] rounded-xl border border-[#EBD4C6] bg-[#FCF4EE]">
-                    {activeReport.checklistItems.map((item, idx) => (
-                      <div
-                        key={`modal-${item.label}-${idx}`}
-                        className="flex flex-col gap-1 px-4 py-2.5 sm:flex-row sm:items-center sm:justify-between"
-                      >
-                        <div>
-                          <p className="font-semibold text-[#2B1A12]">{item.label}</p>
-                          {item.note && (
-                            <p className="text-[11px] text-[#5E4133]">{item.note}</p>
-                          )}
-                        </div>
-                        <StatusBadge status={item.status} />
-                      </div>
-                    ))}
+              {activeReport.evidenceReferences &&
+                activeReport.evidenceReferences.length > 0 && (
+                  <div>
+                    <p className="mb-2 text-[10px] font-bold tracking-wide text-[#8A6A5C] uppercase">
+                      Uploaded Inspection Evidence ({activeReport.evidenceReferences.length})
+                    </p>
+                    <ul className="divide-y divide-[#EBD4C6] rounded-xl border border-[#EBD4C6] bg-[#FCF4EE]">
+                      {activeReport.evidenceReferences.map((ev) => (
+                        <li
+                          key={`modal-ev-${ev.evidenceId}`}
+                          className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5"
+                        >
+                          <div>
+                            <p className="font-semibold text-[#2B1A12]">
+                              {ev.category.replace(/_/g, ' ')}
+                              {ev.description ? ` — ${ev.description}` : ''}
+                            </p>
+                            <p className="text-[11px] text-[#8A6A5C]">
+                              {ev.originalName}
+                              {ev.uploadedAt ? ` · ${ev.uploadedAt}` : ''}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => void handleViewSecureEndpoint(ev.secureEndpoint)}
+                            className="cursor-pointer font-semibold text-[#B85F38] hover:underline"
+                          >
+                            Inspect File
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
                   </div>
+                )}
+
+              {groupedChecklist.length > 0 && (
+                <div className="space-y-4">
+                  <p className="text-[10px] font-bold tracking-wide text-[#8A6A5C] uppercase">
+                    Detailed Section-by-Section Findings ({activeReport.checklistFindings?.length ?? 0})
+                  </p>
+                  {groupedChecklist.map(([sectionKey, items]) => (
+                    <div
+                      key={`modal-sec-${sectionKey}`}
+                      className="overflow-hidden rounded-xl border border-[#EBD4C6] bg-[#FCF4EE]"
+                    >
+                      <div className="border-b border-[#EBD4C6] bg-[#F6E8DF]/75 px-4 py-2 font-bold text-[#3A2016]">
+                        {sectionKey.replace(/_/g, ' ')} ({items.length})
+                      </div>
+                      <div className="divide-y divide-[#EBD4C6]">
+                        {items.map((item) => (
+                          <div
+                            key={`modal-item-${item.itemId}`}
+                            className="flex flex-col gap-1.5 px-4 py-2.5 sm:flex-row sm:items-start sm:justify-between"
+                          >
+                            <div className="space-y-0.5">
+                              <p className="font-semibold text-[#2B1A12]">
+                                {item.label}
+                              </p>
+                              <p className="text-[11px] text-[#5E4133]">
+                                {item.registeredValue !== undefined && (
+                                  <span>
+                                    Registered: <strong>{item.registeredValue}</strong> ·{' '}
+                                  </span>
+                                )}
+                                Observed:{' '}
+                                <strong>{item.observedValue ?? '—'}</strong>
+                              </p>
+                              {item.remarks && (
+                                <p className="text-[11px] text-[#8A6A5C]">
+                                  Remarks: {item.remarks}
+                                </p>
+                              )}
+                            </div>
+                            <StatusBadge status={item.result} />
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
                 </div>
               )}
             </div>

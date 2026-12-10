@@ -243,27 +243,47 @@ describe('Admin Portal Backend APIs & RBAC', () => {
       return mockQueryResult(null);
     });
 
-    // 1. Fetch generated inspection report
+    // 1. Fetch generated inspection report matching inspectionreports schema
     mock.method(Institution, 'exists', async () => ({ _id: instId }));
     mock.method(InspectionReport, 'findOne', () =>
       mockQueryResult({
         _id: new Types.ObjectId(),
-        reportCode: 'FO-REP-2026-0142',
+        reportCode: 'HRD-INSP-20261210-A9BD',
         institutionId: instId,
         officerId,
-        officerName: 'Ravi Teja',
-        visitDate: new Date('2026-12-08T10:00:00Z'),
-        submittedAt: new Date('2026-12-09T11:30:00Z'),
-        verifiedCapacity: 60,
-        infrastructureStatus: 'SATISFACTORY',
-        hygieneStatus: 'SATISFACTORY',
-        residentCareStatus: 'SATISFACTORY',
-        documentsVerified: true,
-        findings: 'All 60 beds and fire safety equipment verified on site.',
-        checklistItems: [
-          { label: 'Kitchen Hygiene', status: 'SATISFACTORY', note: 'Clean prep area' },
+        visitNumber: 1,
+        checklistVersion: '2.0.0',
+        officerSnapshot: {
+          name: 'Victor Von Doom',
+          email: 'victor@hridaya.org',
+          phone: '9876501234',
+        },
+        institutionSnapshot: {
+          name: 'Devika Ashramam',
+          institutionType: 'ORPHANAGE',
+          residentCapacity: 60,
+        },
+        categoryFindings: [
+          {
+            itemId: 'orph-1',
+            sectionKey: 'IDENTITY_REGISTRATION',
+            label: 'Does the institution exist at the registered address?',
+            observedValue: 'Yes',
+            result: 'VERIFIED',
+          },
         ],
-        recommendation: 'RECOMMEND_APPROVAL',
+        summaryCounts: {
+          verified: 25,
+          notVerified: 0,
+          needsClarification: 0,
+          notApplicable: 0,
+          total: 25,
+        },
+        overallSummary: 'All compliance checks verified on site.',
+        overallOutcome: 'COMPLIANT',
+        adminReviewStatus: 'PENDING_ADMIN_REVIEW',
+        startedAt: new Date('2026-12-10T08:46:33Z'),
+        submittedAt: new Date('2026-12-10T08:50:26Z'),
         createdAt: new Date(),
       })
     );
@@ -271,17 +291,20 @@ describe('Admin Portal Backend APIs & RBAC', () => {
     const reportRes = await requestJson<{
       report: {
         reportCode: string;
-        verifiedCapacity: number;
-        findings: string;
-        checklistItems: Array<{ label: string }>;
+        officerName: string;
+        overallOutcome: string;
+        summaryCounts: { verified: number; total: number };
+        checklistFindings: Array<{ itemId: string; sectionKey: string }>;
       };
     }>(`/api/admin/institutions/${instId.toString()}/inspection-report`, {
       headers: { Authorization: `Bearer ${makeToken(adminId, 'ADMIN')}` },
     });
     assert.equal(reportRes.status, 200);
-    assert.equal(reportRes.body.data?.report.reportCode, 'FO-REP-2026-0142');
-    assert.equal(reportRes.body.data?.report.verifiedCapacity, 60);
-    assert.equal(reportRes.body.data?.report.checklistItems.length, 1);
+    assert.equal(reportRes.body.data?.report.reportCode, 'HRD-INSP-20261210-A9BD');
+    assert.equal(reportRes.body.data?.report.officerName, 'Victor Von Doom');
+    assert.equal(reportRes.body.data?.report.overallOutcome, 'COMPLIANT');
+    assert.equal(reportRes.body.data?.report.summaryCounts.verified, 25);
+    assert.equal(reportRes.body.data?.report.checklistFindings.length, 1);
 
     // 2. Private document stream enforces ADMIN and serves file from local private storage
     mock.method(Institution, 'findById', () =>
@@ -374,6 +397,7 @@ describe('Admin Portal Backend APIs & RBAC', () => {
     mock.method(InstitutionDocRecord, 'find', () => mockQueryResult([]));
     mock.method(InspectionAssignment, 'find', () => mockQueryResult([]));
     mock.method(InspectionReport, 'find', () => mockQueryResult([]));
+    mock.method(InspectionReport, 'updateMany', async () => ({ modifiedCount: 1 }));
     mock.method(AdminAuditLog, 'find', () => mockQueryResult([]));
 
     const approveRes = await requestJson<{

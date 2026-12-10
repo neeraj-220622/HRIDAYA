@@ -8,10 +8,14 @@ const TONE_MAP: Record<string, string> = {
   RECEIVED: 'border-[#3A2016]/25 bg-[#E9B68F]/55 text-[#3A2016]',
   RESOLVED: 'border-[#3A2016]/25 bg-[#E9B68F]/55 text-[#3A2016]',
   SATISFACTORY: 'border-[#3A2016]/25 bg-[#E9B68F]/55 text-[#3A2016]',
+  COMPLIANT: 'border-emerald-700/25 bg-emerald-50 text-emerald-900',
   FULFILLED: 'border-[#3A2016]/25 bg-[#E9B68F]/55 text-[#3A2016]',
   RECOMMEND_APPROVAL: 'border-[#3A2016]/25 bg-[#E9B68F]/55 text-[#3A2016]',
 
   SUBMITTED: 'border-[#B85F38]/40 bg-[#F2D9C9] text-[#B85F38]',
+  PENDING_ADMIN_REVIEW: 'border-[#B85F38]/40 bg-[#F2D9C9] text-[#3A2016]',
+  NEEDS_CLARIFICATION: 'border-[#C26A3F]/50 bg-[#F2D9C9] text-[#B85F38]',
+  NOT_APPLICABLE: 'border-[#EBD4C6] bg-[#F6E8DF] text-[#8A6A5C]',
   PENDING: 'border-[#B85F38]/40 bg-[#F2D9C9] text-[#B85F38]',
   UNDER_REVIEW: 'border-[#B85F38]/40 bg-[#F2D9C9] text-[#3A2016]',
   INSPECTION_SCHEDULED: 'border-[#B85F38]/40 bg-[#F2D9C9] text-[#3A2016]',
@@ -33,6 +37,8 @@ const TONE_MAP: Record<string, string> = {
   CANCELLED: 'border-[#A8382A]/35 bg-[#A8382A]/12 text-[#A8382A]',
   INACTIVE: 'border-[#A8382A]/35 bg-[#A8382A]/12 text-[#A8382A]',
   UNSATISFACTORY: 'border-[#A8382A]/35 bg-[#A8382A]/12 text-[#A8382A]',
+  NON_COMPLIANT: 'border-[#A8382A]/35 bg-[#A8382A]/12 text-[#A8382A]',
+  NOT_VERIFIED: 'border-[#A8382A]/35 bg-[#A8382A]/12 text-[#A8382A]',
   RECOMMEND_REJECTION: 'border-[#A8382A]/35 bg-[#A8382A]/12 text-[#A8382A]',
 };
 

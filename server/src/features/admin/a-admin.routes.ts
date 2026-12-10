@@ -19,6 +19,7 @@ import {
   patchInspectionReassign,
   patchUserStatus,
   postFieldOfficer,
+  streamInspectionEvidence,
   streamInstitutionDocument,
   streamRestaurantDocument,
 } from './a-admin.controller';
@@ -43,6 +44,7 @@ router.patch('/restaurants/:id/decision', decideRestaurantHandler);
 router.get('/field-officers', getFieldOfficers);
 router.post('/field-officers', postFieldOfficer);
 router.get('/inspections', getInspections);
+router.get('/inspections/evidence/:evidenceId', streamInspectionEvidence);
 router.patch('/inspections/:id/reassign', patchInspectionReassign);
 
 router.get('/users', getUsers);
