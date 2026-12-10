@@ -12,12 +12,59 @@ export const VERIFICATION_STATUSES = [
 ] as const;
 export type VerificationStatus = (typeof VERIFICATION_STATUSES)[number];
 
+export const VISIT_STATUSES = [
+  'NOT_SCHEDULED',
+  'SCHEDULED',
+  'RESCHEDULED',
+  'COMPLETED',
+  'CANCELLED',
+] as const;
+export type VisitStatus = (typeof VISIT_STATUSES)[number];
+
+export const INSPECTION_RECOMMENDATIONS = [
+  'APPROVE',
+  'REJECT',
+  'REINSPECT',
+] as const;
+export type InspectionRecommendation = (typeof INSPECTION_RECOMMENDATIONS)[number];
+
+export interface IInstitutionVerificationTracking {
+  assignedOfficerId?: Types.ObjectId;
+  assignedByAdminId?: Types.ObjectId;
+  assignedAt?: Date;
+  visitStatus: VisitStatus;
+  appointmentDate?: Date;
+  appointmentTime?: string;
+  visitAcknowledgedAt?: Date;
+  visitRescheduleRequested?: boolean;
+  visitRescheduleRequestedAt?: Date;
+  visitReschedulePreferredDate?: Date;
+  visitReschedulePreferredTime?: string;
+  visitRescheduleReason?: string;
+  visitCompletedAt?: Date;
+  authorizedVisitNotes?: string;
+  internalReviewerNotes?: string;
+  inspectionRecommendation?: InspectionRecommendation;
+  inspectionFindings?: string;
+  inspectionReportSubmitted: boolean;
+  inspectionReportSubmittedAt?: Date;
+  decidedAt?: Date;
+  decidedByAdminId?: Types.ObjectId;
+}
+
 export interface IInstitutionAddress {
   street: string;
   city: string;
+  district?: string;
   state: string;
   postalCode: string;
   country: string;
+}
+
+export interface IInstitutionRepresentativeProfile {
+  userId: Types.ObjectId;
+  designation: string;
+  contactPhone: string;
 }
 
 export interface IInstitutionLocation {
@@ -26,16 +73,43 @@ export interface IInstitutionLocation {
   longitude?: number;
 }
 
+export const INSTITUTION_DOCUMENT_CATEGORIES = [
+  'REGISTRATION_CERTIFICATE',
+  'ADDRESS_PROOF',
+  'REPRESENTATIVE_AUTHORIZATION',
+  'SUPPORTING',
+] as const;
+export type InstitutionDocumentCategory =
+  (typeof INSTITUTION_DOCUMENT_CATEGORIES)[number];
+
+export interface IInstitutionAttachedDocument {
+  documentId: Types.ObjectId;
+  category: InstitutionDocumentCategory;
+  originalFileName: string;
+  mimeType: 'application/pdf' | 'image/jpeg' | 'image/png';
+  sizeBytes: number;
+  uploadedAt: Date;
+}
+
 export interface IInstitution {
   name: string;
   institutionType: InstitutionType;
+  registrationNumber?: string;
   description: string;
   contactEmail: string;
   contactPhone: string;
+  residentCapacity?: number;
   address: IInstitutionAddress;
   location: IInstitutionLocation;
   representatives: Types.ObjectId[];
+  representativeProfile?: IInstitutionRepresentativeProfile;
+  documents?: IInstitutionAttachedDocument[];
+  declarationAccepted?: boolean;
+  declarationAcceptedAt?: Date;
   verificationStatus: VerificationStatus;
+  verificationTracking?: IInstitutionVerificationTracking;
+  rejectionReason?: string;
+  submittedAt?: Date;
   isActive: boolean;
   createdAt: Date;
   updatedAt: Date;
@@ -56,6 +130,11 @@ const institutionAddressSchema = new Schema<IInstitutionAddress>(
       required: [true, 'City is required'],
       trim: true,
       minlength: [1, 'City cannot be empty'],
+    },
+    district: {
+      type: String,
+      trim: true,
+      minlength: [1, 'District cannot be empty'],
     },
     state: {
       type: String,
@@ -99,6 +178,157 @@ const institutionLocationSchema = new Schema<IInstitutionLocation>(
   { _id: false }
 );
 
+const institutionVerificationTrackingSchema =
+  new Schema<IInstitutionVerificationTracking>(
+    {
+      assignedOfficerId: {
+        type: Schema.Types.ObjectId,
+        ref: 'User',
+      },
+      assignedByAdminId: {
+        type: Schema.Types.ObjectId,
+        ref: 'User',
+      },
+      assignedAt: {
+        type: Date,
+      },
+      visitStatus: {
+        type: String,
+        enum: {
+          values: VISIT_STATUSES,
+          message: '{VALUE} is not a valid physical visit status',
+        },
+        default: 'NOT_SCHEDULED',
+      },
+      appointmentDate: {
+        type: Date,
+      },
+      appointmentTime: {
+        type: String,
+        trim: true,
+      },
+      visitAcknowledgedAt: {
+        type: Date,
+      },
+      visitRescheduleRequested: {
+        type: Boolean,
+        default: false,
+      },
+      visitRescheduleRequestedAt: {
+        type: Date,
+      },
+      visitReschedulePreferredDate: {
+        type: Date,
+      },
+      visitReschedulePreferredTime: {
+        type: String,
+        trim: true,
+      },
+      visitRescheduleReason: {
+        type: String,
+        trim: true,
+      },
+      visitCompletedAt: {
+        type: Date,
+      },
+      authorizedVisitNotes: {
+        type: String,
+        trim: true,
+      },
+      internalReviewerNotes: {
+        type: String,
+        trim: true,
+        select: false,
+      },
+      inspectionRecommendation: {
+        type: String,
+        enum: {
+          values: INSPECTION_RECOMMENDATIONS,
+          message: '{VALUE} is not a valid inspection recommendation',
+        },
+      },
+      inspectionFindings: {
+        type: String,
+        trim: true,
+      },
+      inspectionReportSubmitted: {
+        type: Boolean,
+        default: false,
+      },
+      inspectionReportSubmittedAt: {
+        type: Date,
+      },
+      decidedAt: {
+        type: Date,
+      },
+      decidedByAdminId: {
+        type: Schema.Types.ObjectId,
+        ref: 'User',
+      },
+    },
+    { _id: false }
+  );
+
+const institutionAttachedDocumentSchema =
+  new Schema<IInstitutionAttachedDocument>(
+    {
+      documentId: {
+        type: Schema.Types.ObjectId,
+        ref: 'InstitutionDocument',
+        required: true,
+      },
+      category: {
+        type: String,
+        enum: INSTITUTION_DOCUMENT_CATEGORIES,
+        required: true,
+      },
+      originalFileName: {
+        type: String,
+        required: true,
+        trim: true,
+      },
+      mimeType: {
+        type: String,
+        enum: ['application/pdf', 'image/jpeg', 'image/png'],
+        required: true,
+      },
+      sizeBytes: {
+        type: Number,
+        required: true,
+        min: 1,
+      },
+      uploadedAt: {
+        type: Date,
+        required: true,
+      },
+    },
+    { _id: false }
+  );
+
+const institutionRepresentativeProfileSchema =
+  new Schema<IInstitutionRepresentativeProfile>(
+    {
+      userId: {
+        type: Schema.Types.ObjectId,
+        ref: 'User',
+        required: [true, 'Representative user ID is required'],
+      },
+      designation: {
+        type: String,
+        required: [true, 'Representative designation is required'],
+        trim: true,
+        minlength: [1, 'Representative designation cannot be empty'],
+      },
+      contactPhone: {
+        type: String,
+        required: [true, 'Representative contact phone is required'],
+        trim: true,
+        minlength: [1, 'Representative contact phone cannot be empty'],
+      },
+    },
+    { _id: false }
+  );
+
 const institutionSchema = new Schema<IInstitution>(
   {
     name: {
@@ -114,6 +344,12 @@ const institutionSchema = new Schema<IInstitution>(
         values: INSTITUTION_TYPES,
         message: '{VALUE} is not a valid institution type',
       },
+    },
+    registrationNumber: {
+      type: String,
+      trim: true,
+      uppercase: true,
+      minlength: [3, 'Government registration number must be at least 3 characters'],
     },
     description: {
       type: String,
@@ -134,6 +370,16 @@ const institutionSchema = new Schema<IInstitution>(
       trim: true,
       minlength: [1, 'Contact phone cannot be empty'],
     },
+    residentCapacity: {
+      type: Number,
+      min: [1, 'Resident capacity must be at least 1'],
+      max: [10000, 'Resident capacity cannot exceed 10000'],
+      validate: {
+        validator: (value: number | undefined): boolean =>
+          value === undefined || Number.isInteger(value),
+        message: 'Resident capacity must be a whole number',
+      },
+    },
     address: {
       type: institutionAddressSchema,
       required: [true, 'Address is required'],
@@ -151,6 +397,19 @@ const institutionSchema = new Schema<IInstitution>(
       ],
       default: [],
     },
+    representativeProfile: {
+      type: institutionRepresentativeProfileSchema,
+    },
+    documents: {
+      type: [institutionAttachedDocumentSchema],
+      default: undefined,
+    },
+    declarationAccepted: {
+      type: Boolean,
+    },
+    declarationAcceptedAt: {
+      type: Date,
+    },
     verificationStatus: {
       type: String,
       enum: {
@@ -159,6 +418,16 @@ const institutionSchema = new Schema<IInstitution>(
       },
       default: 'NOT_SUBMITTED',
     },
+    verificationTracking: {
+      type: institutionVerificationTrackingSchema,
+    },
+    rejectionReason: {
+      type: String,
+      trim: true,
+    },
+    submittedAt: {
+      type: Date,
+    },
     isActive: {
       type: Boolean,
       default: true,
@@ -166,6 +435,14 @@ const institutionSchema = new Schema<IInstitution>(
   },
   {
     timestamps: true,
+  }
+);
+
+institutionSchema.index(
+  { registrationNumber: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { registrationNumber: { $type: 'string' } },
   }
 );
 

@@ -41,3 +41,8 @@ coverage/
 **/coverage/
 .nyc_output/
 *.lcov
+
+# Private uploaded documents (institution dev storage & restaurant uploads)
+server/storage/
+uploads/
+server/uploads/

@@ -1,0 +1,214 @@
+import { HydratedDocument, Schema, Types, model } from 'mongoose';
+
+export const NEED_CATEGORIES = [
+  'FOOD',
+  'CLOTHING',
+  'GROCERIES',
+  'MEDICINE',
+  'EDUCATION',
+  'HYGIENE',
+  'ESSENTIALS',
+  'CELEBRATE_WITH_PURPOSE',
+] as const;
+export type NeedCategory = (typeof NEED_CATEGORIES)[number];
+
+export const NEED_UNITS = [
+  'kg',
+  'litres',
+  'packets',
+  'meals',
+  'sets',
+  'pieces',
+  'boxes',
+  'kits',
+  'units',
+] as const;
+export type NeedUnit = (typeof NEED_UNITS)[number];
+
+export const NEED_URGENCIES = ['HIGH', 'MEDIUM', 'LOW'] as const;
+export type NeedUrgency = (typeof NEED_URGENCIES)[number];
+
+export const NEED_STATUSES = [
+  'ACTIVE',
+  'PARTIALLY_FULFILLED',
+  'FULFILLED',
+  'CLOSED',
+] as const;
+export type NeedStatus = (typeof NEED_STATUSES)[number];
+
+export interface INeed {
+  institutionId: Types.ObjectId;
+  createdByUserId: Types.ObjectId;
+  title: string;
+  category: NeedCategory;
+  itemName: string;
+  description: string;
+  additionalDetails?: string;
+  quantityRequired: number;
+  fulfilledQuantity: number;
+  reservedQuantity: number;
+  remainingQuantity: number;
+  unit: NeedUnit;
+  urgency: NeedUrgency;
+  status: NeedStatus;
+  requiredByDate: Date;
+  closedAt?: Date | null;
+  closedByUserId?: Types.ObjectId | null;
+  closeReason?: string | null;
+  createdAt?: Date;
+  updatedAt?: Date;
+}
+
+export type NeedDocument = HydratedDocument<INeed>;
+
+const needSchema = new Schema<INeed>(
+  {
+    institutionId: {
+      type: Schema.Types.ObjectId,
+      ref: 'Institution',
+      required: [true, 'Institution reference is required'],
+      index: true,
+    },
+    createdByUserId: {
+      type: Schema.Types.ObjectId,
+      ref: 'User',
+      required: [true, 'Creator representative is required'],
+    },
+    title: {
+      type: String,
+      required: [true, 'Request title is required'],
+      trim: true,
+      minlength: [3, 'Request title must be at least 3 characters'],
+      maxlength: [140, 'Request title cannot exceed 140 characters'],
+    },
+    category: {
+      type: String,
+      enum: {
+        values: NEED_CATEGORIES,
+        message: 'Invalid need category',
+      },
+      required: [true, 'Category is required'],
+      index: true,
+    },
+    itemName: {
+      type: String,
+      required: [true, 'Item or resource name is required'],
+      trim: true,
+      minlength: [2, 'Item or resource name must be at least 2 characters'],
+      maxlength: [120, 'Item or resource name cannot exceed 120 characters'],
+    },
+    description: {
+      type: String,
+      required: [true, 'Description is required'],
+      trim: true,
+      minlength: [10, 'Description must be at least 10 characters'],
+      maxlength: [1500, 'Description cannot exceed 1500 characters'],
+    },
+    additionalDetails: {
+      type: String,
+      trim: true,
+      maxlength: [1000, 'Additional details cannot exceed 1000 characters'],
+      default: '',
+    },
+    quantityRequired: {
+      type: Number,
+      required: [true, 'Required quantity is required'],
+      min: [1, 'Required quantity must be at least 1'],
+      max: [100000, 'Required quantity cannot exceed 100,000'],
+    },
+    fulfilledQuantity: {
+      type: Number,
+      required: true,
+      default: 0,
+      min: [0, 'Fulfilled quantity cannot be negative'],
+    },
+    reservedQuantity: {
+      type: Number,
+      required: true,
+      default: 0,
+      min: [0, 'Reserved quantity cannot be negative'],
+    },
+    remainingQuantity: {
+      type: Number,
+      required: true,
+      min: [0, 'Remaining quantity cannot be negative'],
+    },
+    unit: {
+      type: String,
+      enum: {
+        values: NEED_UNITS,
+        message: 'Invalid unit',
+      },
+      required: [true, 'Unit is required'],
+    },
+    urgency: {
+      type: String,
+      enum: {
+        values: NEED_URGENCIES,
+        message: 'Urgency must be HIGH, MEDIUM, or LOW',
+      },
+      required: [true, 'Urgency is required'],
+      default: 'MEDIUM',
+    },
+    status: {
+      type: String,
+      enum: {
+        values: NEED_STATUSES,
+        message: 'Invalid need status',
+      },
+      required: true,
+      default: 'ACTIVE',
+      index: true,
+    },
+    requiredByDate: {
+      type: Date,
+      required: [true, 'Required-by date is required'],
+    },
+    closedAt: {
+      type: Date,
+      default: null,
+    },
+    closedByUserId: {
+      type: Schema.Types.ObjectId,
+      ref: 'User',
+      default: null,
+    },
+    closeReason: {
+      type: String,
+      trim: true,
+      maxlength: [300, 'Close reason cannot exceed 300 characters'],
+      default: null,
+    },
+  },
+  {
+    collection: 'needs',
+    timestamps: true,
+  }
+);
+
+needSchema.index({ institutionId: 1, status: 1, createdAt: -1 });
+
+needSchema.pre('validate', function enforceQuantityInvariant() {
+  const fulfilled =
+    typeof this.fulfilledQuantity === 'number' ? this.fulfilledQuantity : 0;
+  const reserved =
+    typeof this.reservedQuantity === 'number' ? this.reservedQuantity : 0;
+
+  if (typeof this.quantityRequired === 'number') {
+    if (fulfilled + reserved > this.quantityRequired) {
+      this.invalidate(
+        'quantityRequired',
+        reserved > 0
+          ? 'Required quantity cannot be less than fulfilled and reserved quantity'
+          : 'Required quantity cannot be less than fulfilled quantity'
+      );
+    } else {
+      this.remainingQuantity = Math.max(
+        0,
+        Number((this.quantityRequired - fulfilled).toFixed(2))
+      );
+    }
+  }
+});
+
+export const NeedModel = model<INeed>('Need', needSchema);

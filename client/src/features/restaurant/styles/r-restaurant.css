@@ -1,0 +1,40 @@
+/* Restaurant Dashboard scoped styles reusing HRIDAYA design tokens */
+
+.r-shell-main {
+  padding-bottom: calc(5.5rem + env(safe-area-inset-bottom));
+}
+
+@media (min-width: 1024px) {
+  .r-shell-main {
+    padding-bottom: 2.5rem;
+  }
+}
+
+.r-bottom-nav {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+
+.r-progress-track {
+  background-color: #ebd4c6;
+  border-radius: 9999px;
+  overflow: hidden;
+}
+
+.r-progress-fill {
+  background-color: #3a2016;
+  border-radius: 9999px;
+  transition: width 260ms ease;
+}
+
+.r-progress-fill-urgent {
+  background-color: #b85f38;
+}
+
+.r-no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.r-no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}

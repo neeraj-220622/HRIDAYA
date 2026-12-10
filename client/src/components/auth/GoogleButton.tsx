@@ -3,6 +3,7 @@ import { Loader2 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import {
   SIGNUP_ROLE_OPTIONS,
+  type AuthUser,
   type SignupRole,
 } from '../../types/auth';
 import { loadGoogleIdentityScript } from '../../utils/googleIdentity';
@@ -12,10 +13,11 @@ import { Input } from '../common/Input';
 const INDIAN_PHONE_PATTERN = /^(?:\+91[\s-]?)?[6-9]\d{9}$/;
 
 export interface GoogleButtonProps {
-  onSuccess?: () => void;
+  selectedRole?: SignupRole;
+  onSuccess?: (user?: AuthUser) => void;
 }
 
-export function GoogleButton({ onSuccess }: GoogleButtonProps) {
+export function GoogleButton({ selectedRole, onSuccess }: GoogleButtonProps) {
   const googleClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID?.trim();
   const { loginWithGoogle, isLoading, clearAuthError } = useAuth();
   const buttonContainerRef = useRef<HTMLDivElement>(null);
@@ -25,8 +27,17 @@ export function GoogleButton({ onSuccess }: GoogleButtonProps) {
   const [scriptError, setScriptError] = useState<string | null>(null);
   const [pendingCredential, setPendingCredential] = useState<string | null>(null);
   const [phone, setPhone] = useState('');
-  const [role, setRole] = useState<SignupRole>('DONOR');
+  const [role, setRole] = useState<SignupRole>(selectedRole ?? 'DONOR');
   const [phoneError, setPhoneError] = useState<string | undefined>();
+  const credentialHandlerRef = useRef<(credential: string) => Promise<void>>(
+    async () => undefined
+  );
+
+  useEffect(() => {
+    if (selectedRole) {
+      setRole(selectedRole);
+    }
+  }, [selectedRole]);
 
   const handleGoogleCredential = useCallback(
     async (credential: string) => {
@@ -35,19 +46,24 @@ export function GoogleButton({ onSuccess }: GoogleButtonProps) {
 
       if (outcome.ok) {
         setPendingCredential(null);
-        onSuccess?.();
+        onSuccess?.(outcome.user);
         return;
       }
 
       if (outcome.requiresRegistrationDetails) {
+        if (selectedRole) {
+          setRole(selectedRole);
+        }
         setPendingCredential(credential);
         return;
       }
 
       setPendingCredential(null);
     },
-    [clearAuthError, loginWithGoogle, onSuccess]
+    [clearAuthError, loginWithGoogle, onSuccess, selectedRole]
   );
+
+  credentialHandlerRef.current = handleGoogleCredential;
 
   useEffect(() => {
     if (!googleClientId || pendingCredential) {
@@ -73,7 +89,7 @@ export function GoogleButton({ onSuccess }: GoogleButtonProps) {
           client_id: googleClientId,
           callback: (response) => {
             if (response.credential) {
-              void handleGoogleCredential(response.credential);
+              void credentialHandlerRef.current(response.credential);
             }
           },
         });
@@ -99,7 +115,7 @@ export function GoogleButton({ onSuccess }: GoogleButtonProps) {
     return () => {
       cancelled = true;
     };
-  }, [googleClientId, handleGoogleCredential, pendingCredential]);
+  }, [googleClientId, pendingCredential]);
 
   const handleCompleteRegistration = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -129,7 +145,7 @@ export function GoogleButton({ onSuccess }: GoogleButtonProps) {
     if (outcome.ok) {
       setPendingCredential(null);
       setPhone('');
-      onSuccess?.();
+      onSuccess?.(outcome.user);
     } else if (!outcome.requiresRegistrationDetails) {
       setPendingCredential(null);
     }

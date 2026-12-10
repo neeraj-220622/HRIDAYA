@@ -1,0 +1,183 @@
+import { Router } from 'express';
+import { authenticate, authorizeRoles } from '../../middleware/auth.middleware';
+import {
+  acceptContributionHandler,
+  confirmReceiptHandler,
+  getContributionDetailHandler,
+  getContributionPhotoHandler,
+  getInstitutionHistoryHandler,
+  listContributionsHandler,
+  recordDeliveryHandler,
+  rejectContributionHandler,
+} from './i-contribution.controller';
+import {
+  acknowledgeMyInstitutionVisit,
+  downloadDocumentContent,
+  getInstitutionDashboard,
+  getMyInstitution,
+  registerInstitution,
+  removeDocument,
+  requestMyInstitutionVisitReschedule,
+  updateMyInstitutionProfile,
+  uploadDocument,
+} from './i-institution.controller';
+import {
+  acceptFoodOfferInstitutionController,
+  confirmFoodOfferReceiptInstitutionController,
+  coordinateFoodOfferPickupInstitutionController,
+  listInstitutionFoodOffersController,
+  rejectFoodOfferInstitutionController,
+} from '../restaurant/r-food-offer.controller';
+import {
+  closeNeedHandler,
+  createNeedHandler,
+  getNeedDetailHandler,
+  listNeedsHandler,
+  updateNeedHandler,
+} from './i-need.controller';
+
+const router = Router();
+
+router.use(authenticate);
+
+router.post(
+  '/documents/upload',
+  authorizeRoles('INSTITUTION_REPRESENTATIVE'),
+  uploadDocument
+);
+router.get(
+  '/documents/:documentId/content',
+  authorizeRoles('INSTITUTION_REPRESENTATIVE', 'ADMIN', 'VERIFICATION_OFFICER'),
+  downloadDocumentContent
+);
+router.delete(
+  '/documents/:documentId',
+  authorizeRoles('INSTITUTION_REPRESENTATIVE'),
+  removeDocument
+);
+
+router.post(
+  '/register',
+  authorizeRoles('INSTITUTION_REPRESENTATIVE'),
+  registerInstitution
+);
+router.get(
+  '/me',
+  authorizeRoles('INSTITUTION_REPRESENTATIVE'),
+  getMyInstitution
+);
+router.patch(
+  '/me/visit/acknowledge',
+  authorizeRoles('INSTITUTION_REPRESENTATIVE'),
+  acknowledgeMyInstitutionVisit
+);
+router.patch(
+  '/me/visit/reschedule',
+  authorizeRoles('INSTITUTION_REPRESENTATIVE'),
+  requestMyInstitutionVisitReschedule
+);
+router.get(
+  '/dashboard',
+  authorizeRoles('INSTITUTION_REPRESENTATIVE'),
+  getInstitutionDashboard
+);
+router.patch(
+  '/profile',
+  authorizeRoles('INSTITUTION_REPRESENTATIVE'),
+  updateMyInstitutionProfile
+);
+router.get(
+  '/history',
+  authorizeRoles('INSTITUTION_REPRESENTATIVE'),
+  getInstitutionHistoryHandler
+);
+
+router.post(
+  '/needs',
+  authorizeRoles('INSTITUTION_REPRESENTATIVE'),
+  createNeedHandler
+);
+router.get(
+  '/needs',
+  authorizeRoles('INSTITUTION_REPRESENTATIVE'),
+  listNeedsHandler
+);
+router.get(
+  '/needs/:needId',
+  authorizeRoles('INSTITUTION_REPRESENTATIVE'),
+  getNeedDetailHandler
+);
+router.patch(
+  '/needs/:needId',
+  authorizeRoles('INSTITUTION_REPRESENTATIVE'),
+  updateNeedHandler
+);
+router.patch(
+  '/needs/:needId/close',
+  authorizeRoles('INSTITUTION_REPRESENTATIVE'),
+  closeNeedHandler
+);
+
+router.get(
+  '/contributions',
+  authorizeRoles('INSTITUTION_REPRESENTATIVE'),
+  listContributionsHandler
+);
+router.get(
+  '/contributions/:contributionId',
+  authorizeRoles('INSTITUTION_REPRESENTATIVE'),
+  getContributionDetailHandler
+);
+router.get(
+  '/contributions/:contributionId/photo',
+  authorizeRoles('INSTITUTION_REPRESENTATIVE'),
+  getContributionPhotoHandler
+);
+router.patch(
+  '/contributions/:contributionId/accept',
+  authorizeRoles('INSTITUTION_REPRESENTATIVE'),
+  acceptContributionHandler
+);
+router.patch(
+  '/contributions/:contributionId/reject',
+  authorizeRoles('INSTITUTION_REPRESENTATIVE'),
+  rejectContributionHandler
+);
+router.patch(
+  '/contributions/:contributionId/delivery',
+  authorizeRoles('INSTITUTION_REPRESENTATIVE'),
+  recordDeliveryHandler
+);
+router.patch(
+  '/contributions/:contributionId/confirm-receipt',
+  authorizeRoles('INSTITUTION_REPRESENTATIVE'),
+  confirmReceiptHandler
+);
+
+router.get(
+  '/food-offers',
+  authorizeRoles('INSTITUTION_REPRESENTATIVE'),
+  listInstitutionFoodOffersController
+);
+router.patch(
+  '/food-offers/:offerId/accept',
+  authorizeRoles('INSTITUTION_REPRESENTATIVE'),
+  acceptFoodOfferInstitutionController
+);
+router.patch(
+  '/food-offers/:offerId/reject',
+  authorizeRoles('INSTITUTION_REPRESENTATIVE'),
+  rejectFoodOfferInstitutionController
+);
+router.patch(
+  '/food-offers/:offerId/pickup',
+  authorizeRoles('INSTITUTION_REPRESENTATIVE'),
+  coordinateFoodOfferPickupInstitutionController
+);
+router.patch(
+  '/food-offers/:offerId/confirm-receipt',
+  authorizeRoles('INSTITUTION_REPRESENTATIVE'),
+  confirmFoodOfferReceiptInstitutionController
+);
+
+export default router;

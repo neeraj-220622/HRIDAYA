@@ -8,8 +8,10 @@ import {
 } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
+import { resolvePostAuthPath } from '../../routes/roleRedirect';
 import {
   SIGNUP_ROLE_OPTIONS,
+  type AuthUser,
   type SignupRole,
 } from '../../types/auth';
 import { Button } from '../common/Button';
@@ -25,6 +27,7 @@ interface FieldErrors {
   phone?: string;
   role?: string;
   password?: string;
+  confirmPassword?: string;
 }
 
 export interface RegisterFormProps {
@@ -36,13 +39,20 @@ export function RegisterForm({ onGoToLogin }: RegisterFormProps) {
   const roleErrorId = `${roleSelectId}-error`;
   const navigate = useNavigate();
   const location = useLocation();
-  const { register, isLoading, authError, clearAuthError } = useAuth();
+  const {
+    register,
+    setPendingRestaurantSignup,
+    isLoading,
+    authError,
+    clearAuthError,
+  } = useAuth();
 
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
   const [role, setRole] = useState<SignupRole>('DONOR');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [errors, setErrors] = useState<FieldErrors>({});
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
@@ -88,6 +98,12 @@ export function RegisterForm({ onGoToLogin }: RegisterFormProps) {
         'Use at least 8 characters with uppercase, lowercase, and a number.';
     }
 
+    if (!confirmPassword) {
+      nextErrors.confirmPassword = 'Please confirm your password.';
+    } else if (confirmPassword !== password) {
+      nextErrors.confirmPassword = 'Passwords do not match.';
+    }
+
     setErrors(nextErrors);
     return Object.keys(nextErrors).length === 0;
   };
@@ -110,6 +126,17 @@ export function RegisterForm({ onGoToLogin }: RegisterFormProps) {
       return;
     }
 
+    if (role === 'RESTAURANT_REPRESENTATIVE') {
+      setPendingRestaurantSignup({
+        name: name.trim(),
+        email: email.trim().toLowerCase(),
+        phone: phone.trim(),
+        password,
+      });
+      navigate('/restaurant/onboarding');
+      return;
+    }
+
     const result = await register({
       name: name.trim(),
       email: email.trim().toLowerCase(),
@@ -120,15 +147,23 @@ export function RegisterForm({ onGoToLogin }: RegisterFormProps) {
 
     if (result) {
       setPassword('');
+      setConfirmPassword('');
       setSuccessMessage(
         `${result.message}. Please log in with ${result.user.email} to continue.`
       );
     }
   };
 
-  const handleGoogleSuccess = () => {
+  const handleGoogleSuccess = (authenticatedUser?: AuthUser) => {
     const fromPath = (location.state as { from?: { pathname?: string } } | null)?.from
       ?.pathname;
+    if (authenticatedUser) {
+      navigate(resolvePostAuthPath(authenticatedUser, fromPath), {
+        replace: true,
+      });
+      return;
+    }
+
     if (fromPath && fromPath !== '/login' && fromPath !== '/register') {
       navigate(fromPath, { replace: true });
     }
@@ -136,7 +171,7 @@ export function RegisterForm({ onGoToLogin }: RegisterFormProps) {
 
   return (
     <div className="space-y-4">
-      <GoogleButton onSuccess={handleGoogleSuccess} />
+      <GoogleButton selectedRole={role} onSuccess={handleGoogleSuccess} />
 
       <div className="relative flex items-center py-0.5">
         <div className="grow border-t border-[#EBD4C6]" />
@@ -295,6 +330,21 @@ export function RegisterForm({ onGoToLogin }: RegisterFormProps) {
                 )}
               </button>
             }
+          />
+
+          <Input
+            label="Confirm password"
+            type={showPassword ? 'text' : 'password'}
+            name="confirmPassword"
+            autoComplete="new-password"
+            placeholder="Re-enter your password"
+            value={confirmPassword}
+            disabled={isLoading}
+            error={errors.confirmPassword}
+            onChange={(e) => {
+              setConfirmPassword(e.target.value);
+              clearFieldError('confirmPassword');
+            }}
           />
 
           {authError && (

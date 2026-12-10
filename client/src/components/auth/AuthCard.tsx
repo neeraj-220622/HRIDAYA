@@ -1,5 +1,7 @@
 import { ArrowLeft, HeartHandshake } from 'lucide-react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useNavigate } from 'react-router-dom';
+import { useAuth } from '../../context/AuthContext';
+import { getRoleHomePath } from '../../routes/roleRedirect';
 import { AUTH_LEFT_COPY, AuthPanel, type AuthMode } from './AuthPanel';
 
 interface AuthCardProps {
@@ -7,8 +9,16 @@ interface AuthCardProps {
 }
 
 export function AuthCard({ mode }: AuthCardProps) {
+  const { isAuthenticated, user } = useAuth();
   const navigate = useNavigate();
   const copy = AUTH_LEFT_COPY[mode];
+
+  if (isAuthenticated && user) {
+    const targetPath = getRoleHomePath(user);
+    if (targetPath !== '/') {
+      return <Navigate to={targetPath} replace />;
+    }
+  }
 
   const handleModeChange = (nextMode: AuthMode) => {
     navigate(nextMode === 'register' ? '/register' : '/login');

@@ -74,7 +74,16 @@ export function errorHandler(
     return;
   }
 
-  console.error('[Server Error] Unhandled request error');
+  if (err instanceof Error && err.name === 'ValidationError') {
+    res.status(400).json({
+      success: false,
+      message: err.message || 'Validation failed',
+    });
+    return;
+  }
+
+  const detail = err instanceof Error ? err.message : 'Unknown error';
+  console.error('[Server Error] Unhandled request error:', detail);
   res.status(500).json({
     success: false,
     message: 'Internal server error',

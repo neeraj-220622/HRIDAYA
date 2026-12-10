@@ -1,7 +1,9 @@
 import { useState, type FormEvent } from 'react';
-import { AlertCircle, Eye, EyeOff } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Eye, EyeOff } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
+import { resolvePostAuthPath } from '../../routes/roleRedirect';
+import type { AuthUser } from '../../types/auth';
 import { Button } from '../common/Button';
 import { Input } from '../common/Input';
 import { GoogleButton } from './GoogleButton';
@@ -10,12 +12,16 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 interface RedirectState {
   from?: { pathname?: string };
+  successMessage?: string;
 }
 
 export function LoginForm() {
   const { login, isLoading, authError, clearAuthError } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
+  const initialSuccessNotice =
+    (location.state as RedirectState | null)?.successMessage ?? null;
+  const [statusNotice, setStatusNotice] = useState<string | null>(initialSuccessNotice);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -46,8 +52,15 @@ export function LoginForm() {
     return valid;
   };
 
-  const handleRedirectAfterAuth = () => {
+  const handleRedirectAfterAuth = (authenticatedUser?: AuthUser) => {
     const fromPath = (location.state as RedirectState | null)?.from?.pathname;
+    if (authenticatedUser) {
+      navigate(resolvePostAuthPath(authenticatedUser, fromPath), {
+        replace: true,
+      });
+      return;
+    }
+
     if (fromPath && fromPath !== '/login' && fromPath !== '/register') {
       navigate(fromPath, { replace: true });
     }
@@ -56,23 +69,37 @@ export function LoginForm() {
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     clearAuthError();
+    setStatusNotice(null);
 
     if (!validate()) {
       return;
     }
 
-    const ok = await login({
+    const authenticatedUser = await login({
       email: email.trim(),
       password,
     });
 
-    if (ok) {
-      handleRedirectAfterAuth();
+    if (authenticatedUser) {
+      handleRedirectAfterAuth(authenticatedUser);
     }
   };
 
   return (
     <div className="space-y-5">
+      {statusNotice && (
+        <div
+          role="status"
+          className="flex items-start gap-2.5 rounded-2xl border border-[#B85F38]/35 bg-[#F2D9C9]/65 px-4 py-3 text-xs leading-relaxed text-[#3A2016]"
+        >
+          <CheckCircle2
+            className="mt-0.5 h-4 w-4 shrink-0 text-[#B85F38]"
+            aria-hidden="true"
+          />
+          <span>{statusNotice}</span>
+        </div>
+      )}
+
       <GoogleButton onSuccess={handleRedirectAfterAuth} />
 
       <div className="relative flex items-center py-1">

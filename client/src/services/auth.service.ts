@@ -10,6 +10,7 @@ import type {
   LoginRequest,
   RegisterApiResponse,
   RegisterRequest,
+  RestaurantApplicationSummary,
 } from '../types/auth';
 
 export interface AuthServiceError {
@@ -192,6 +193,81 @@ export async function registerUser(
     user: body.data.user,
     message: body.message || 'Registration successful',
   };
+}
+
+export async function registerTraditionalRestaurant(formData: FormData): Promise<{
+  user: AuthUser;
+  restaurant: RestaurantApplicationSummary;
+  message: string;
+}> {
+  const response = await api.post<{
+    success: boolean;
+    message: string;
+    data?: {
+      user: AuthUser;
+      restaurant: RestaurantApplicationSummary;
+    };
+  }>('/auth/register/restaurant', formData, {
+    headers: {
+      'Content-Type': undefined,
+    },
+  });
+
+  const body = response.data;
+  if (
+    !body?.success ||
+    !body.data ||
+    !isAuthUser(body.data.user) ||
+    !body.data.restaurant
+  ) {
+    throw new Error(
+      body?.message || 'Unexpected restaurant registration response from HRIDAYA API.'
+    );
+  }
+
+  return {
+    user: body.data.user,
+    restaurant: body.data.restaurant,
+    message: body.message || 'Restaurant registration submitted successfully',
+  };
+}
+
+export async function submitGoogleRestaurantOnboarding(
+  formData: FormData
+): Promise<RestaurantApplicationSummary> {
+  const response = await api.post<{
+    success: boolean;
+    message: string;
+    data?: { restaurant: RestaurantApplicationSummary };
+  }>('/restaurants/onboarding', formData, {
+    headers: {
+      'Content-Type': undefined,
+    },
+  });
+
+  const body = response.data;
+  if (!body?.success || !body.data?.restaurant) {
+    throw new Error(
+      body?.message || 'Unexpected restaurant onboarding response from HRIDAYA API.'
+    );
+  }
+
+  return body.data.restaurant;
+}
+
+export async function getMyRestaurantApplication(): Promise<RestaurantApplicationSummary | null> {
+  const response = await api.get<{
+    success: boolean;
+    message: string;
+    data?: { restaurant: RestaurantApplicationSummary | null };
+  }>('/restaurants/me');
+
+  const body = response.data;
+  if (!body?.success || !body.data) {
+    throw new Error(body?.message || 'Unable to fetch restaurant application.');
+  }
+
+  return body.data.restaurant ?? null;
 }
 
 export async function getCurrentUser(token: string): Promise<AuthUser> {

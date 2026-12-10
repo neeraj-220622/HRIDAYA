@@ -1,7 +1,12 @@
+import dns from 'node:dns';
 import mongoose from 'mongoose';
 import { env } from './env';
 
 export const DATABASE_NAME = 'hridaya_db';
+export function getTargetDatabaseName(): string {
+  return DATABASE_NAME;
+}
+const FALLBACK_DNS_SERVERS = ['8.8.8.8', '1.1.1.1'];
 
 export type DatabaseStatus = 'Connected' | 'Disconnected' | 'Connecting' | 'Disconnecting';
 
@@ -25,13 +30,51 @@ export function getDatabaseStatus(): DatabaseStatus {
   }
 }
 
-export async function connectDatabase(): Promise<void> {
+function extractSrvHostname(uri: string): string | null {
+  if (!uri.startsWith('mongodb+srv://')) {
+    return null;
+  }
+
+  try {
+    return new URL(uri).hostname || null;
+  } catch {
+    return null;
+  }
+}
+
+async function ensureSrvDnsServers(uri: string): Promise<void> {
+  const hostname = extractSrvHostname(uri);
+  if (!hostname) {
+    return;
+  }
+
+  try {
+    await dns.promises.resolveSrv(`_mongodb._tcp.${hostname}`);
+  } catch (error) {
+    const code = error instanceof Error && 'code' in error ? error.code : undefined;
+    if (code === 'ECONNREFUSED') {
+      dns.setServers(FALLBACK_DNS_SERVERS);
+      console.warn(
+        `[Database] Node.js DNS server refused SRV lookup; using fallback DNS servers (${FALLBACK_DNS_SERVERS.join(', ')}).`
+      );
+    }
+  }
+}
+
+export async function connectDatabase(dbNameOverride?: string): Promise<void> {
   mongoose.set('strictQuery', true);
   let hasConnected = false;
 
   mongoose.connection.on('disconnected', () => {
     if (hasConnected) {
       console.warn('[Database] MongoDB connection lost.');
+    }
+  });
+
+  mongoose.connection.on('reconnected', () => {
+    if (hasConnected) {
+      const dbName = mongoose.connection.name || DATABASE_NAME;
+      console.log(`[Database] Reconnected to MongoDB Atlas (database: ${dbName}).`);
     }
   });
 
@@ -42,13 +85,15 @@ export async function connectDatabase(): Promise<void> {
   });
 
   try {
+    const targetDbName = dbNameOverride?.trim() || getTargetDatabaseName();
+    await ensureSrvDnsServers(env.MONGODB_URI);
     await mongoose.connect(env.MONGODB_URI, {
-      dbName: DATABASE_NAME,
+      dbName: targetDbName,
       serverSelectionTimeoutMS: 5000,
     });
     hasConnected = true;
 
-    const dbName = mongoose.connection.name || DATABASE_NAME;
+    const dbName = mongoose.connection.name || targetDbName;
     console.log(`[Database] Connected to MongoDB Atlas (database: ${dbName}).`);
   } catch (error) {
     const safeMessage = sanitizeErrorMessage(error);

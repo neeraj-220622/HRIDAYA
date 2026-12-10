@@ -80,6 +80,57 @@ h3.font-display {
   animation: hridayaFadeCopy 240ms ease-out both;
 }
 
+@keyframes hridayaDonorBubbleFloatA {
+  0%,
+  100% {
+    transform: translate3d(0px, 0px, 0px) scale(1);
+  }
+  33% {
+    transform: translate3d(14px, -22px, 0px) scale(1.04);
+  }
+  66% {
+    transform: translate3d(-10px, -10px, 0px) scale(0.97);
+  }
+}
+
+@keyframes hridayaDonorBubbleFloatB {
+  0%,
+  100% {
+    transform: translate3d(0px, 0px, 0px) scale(1);
+  }
+  40% {
+    transform: translate3d(-18px, -18px, 0px) scale(1.05);
+  }
+  75% {
+    transform: translate3d(12px, 12px, 0px) scale(0.96);
+  }
+}
+
+@keyframes hridayaDonorBubbleFloatC {
+  0%,
+  100% {
+    transform: translate3d(0px, 0px, 0px) rotate(0deg);
+  }
+  50% {
+    transform: translate3d(16px, 20px, 0px) rotate(6deg);
+  }
+}
+
+.donor-bubble-float-a {
+  animation: hridayaDonorBubbleFloatA 13s ease-in-out infinite;
+  will-change: transform;
+}
+
+.donor-bubble-float-b {
+  animation: hridayaDonorBubbleFloatB 16s ease-in-out infinite;
+  will-change: transform;
+}
+
+.donor-bubble-float-c {
+  animation: hridayaDonorBubbleFloatC 19s ease-in-out infinite;
+  will-change: transform;
+}
+
 /* Navbar Upward Shutter Transition */
 .navbar-shutter {
   transform: translateY(0);
@@ -324,6 +375,9 @@ h3.font-display {
   .landing-lower-content,
   .auth-card-transition,
   .auth-copy-transition,
+  .donor-bubble-float-a,
+  .donor-bubble-float-b,
+  .donor-bubble-float-c,
   .hero-tilt-wrapper,
   .hero-bg-parallax,
   .hero-copy-layer .hero-stagger-1,
