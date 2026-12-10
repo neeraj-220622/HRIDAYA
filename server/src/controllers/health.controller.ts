@@ -1,5 +1,6 @@
 import { Request, Response } from 'express';
-import { getDatabaseStatus } from '../config/database';
+import mongoose from 'mongoose';
+import { DATABASE_NAME, getDatabaseStatus } from '../config/database';
 
 export function getHealth(_req: Request, res: Response): void {
   const database = getDatabaseStatus();
@@ -20,6 +21,7 @@ export function getHealth(_req: Request, res: Response): void {
     success: true,
     message: 'HRIDAYA API is running',
     database,
+    databaseName: mongoose.connection.name || DATABASE_NAME,
     timestamp,
   });
 }

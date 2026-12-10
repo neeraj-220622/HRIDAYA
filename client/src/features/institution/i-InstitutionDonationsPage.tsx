@@ -14,6 +14,7 @@ import { Button } from '../../components/common/Button';
 import { Card } from '../../components/common/Card';
 import { useAuth } from '../../context/AuthContext';
 import {
+  ContributionKindBadge,
   ContributionSourceBadge,
   ContributionStatusBadge,
 } from './i-ContributionStatusBadge';
@@ -25,6 +26,7 @@ import {
   formatContributionDate,
   type ContributionCounts,
   type ContributionFilterGroup,
+  type DonationKind,
   type InstitutionContribution,
 } from './i-contribution.types';
 import { parseInstitutionServiceError } from './i-institution.service';
@@ -46,6 +48,7 @@ const FILTER_TABS: ReadonlyArray<{
 function ContributionsListContent() {
   const { logout } = useAuth();
   const [activeFilter, setActiveFilter] = useState<ContributionFilterGroup>('ALL');
+  const [kindFilter, setKindFilter] = useState<'ALL' | DonationKind>('ALL');
   const [contributions, setContributions] = useState<InstitutionContribution[]>([]);
   const [counts, setCounts] = useState<ContributionCounts>({
     all: 0,
@@ -59,12 +62,13 @@ function ContributionsListContent() {
   const [error, setError] = useState<string | null>(null);
 
   const loadContributions = useCallback(
-    async (filterGroup: ContributionFilterGroup) => {
+    async (filterGroup: ContributionFilterGroup, donationKind: 'ALL' | DonationKind) => {
       setIsLoading(true);
       setError(null);
       try {
         const result = await fetchInstitutionContributions({
           statusGroup: filterGroup,
+          donationKind: donationKind === 'ALL' ? undefined : donationKind,
         });
         setContributions(result.contributions);
         setCounts(result.counts);
@@ -86,8 +90,8 @@ function ContributionsListContent() {
   );
 
   useEffect(() => {
-    void loadContributions(activeFilter);
-  }, [activeFilter, loadContributions]);
+    void loadContributions(activeFilter, kindFilter);
+  }, [activeFilter, kindFilter, loadContributions]);
 
   return (
     <div className="space-y-6">
@@ -113,11 +117,18 @@ function ContributionsListContent() {
               icon={RefreshCw}
               iconPosition="left"
               disabled={isLoading}
-              onClick={() => void loadContributions(activeFilter)}
+              onClick={() => void loadContributions(activeFilter, kindFilter)}
               className="min-h-[42px] px-4 py-2 text-xs"
             >
               Refresh
             </Button>
+            <Link
+              to={INSTITUTION_ROUTES.OFFERS}
+              className="inline-flex min-h-[42px] items-center gap-1.5 rounded-full border border-[#B85F38]/40 bg-[#F2D9C9] px-4 py-2 text-xs font-semibold text-[#3A2016] transition-colors hover:bg-[#E9B68F]"
+            >
+              Restaurant Food Offers
+              <ArrowRight className="h-3.5 w-3.5 text-[#B85F38]" aria-hidden="true" />
+            </Link>
             <Link
               to={INSTITUTION_ROUTES.REQUESTS}
               className="inline-flex min-h-[42px] items-center gap-1.5 rounded-full border border-[#EBD4C6] bg-[#F6E8DF] px-4 py-2 text-xs font-semibold text-[#3A2016] transition-colors hover:bg-[#F2D9C9]"
@@ -163,6 +174,37 @@ function ContributionsListContent() {
             );
           })}
         </div>
+
+        {/* Contribution Kind Filter */}
+        <div
+          role="group"
+          aria-label="Filter incoming contributions by workflow type"
+          className="mt-3 flex flex-wrap items-center gap-2"
+        >
+          <span className="text-[11px] font-semibold uppercase tracking-wider text-[#8A6A5C]">
+            Type:
+          </span>
+          {(
+            [
+              { id: 'ALL', label: 'All Types' },
+              { id: 'NEED_FULFILMENT', label: 'Need Fulfilments' },
+              { id: 'DIRECT_OFFER', label: 'Direct Offers' },
+            ] as const
+          ).map((opt) => (
+            <button
+              key={opt.id}
+              type="button"
+              onClick={() => setKindFilter(opt.id)}
+              className={`cursor-pointer rounded-full border px-3 py-1 text-[11px] font-semibold transition-colors ${
+                kindFilter === opt.id
+                  ? 'border-[#B85F38] bg-[#E9B68F]/45 text-[#3A2016]'
+                  : 'border-[#EBD4C6] bg-[#FCF4EE] text-[#8A6A5C] hover:text-[#3A2016]'
+              }`}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
       </Card>
 
       {isLoading ? (
@@ -182,7 +224,7 @@ function ContributionsListContent() {
             type="button"
             icon={RefreshCw}
             iconPosition="left"
-            onClick={() => void loadContributions(activeFilter)}
+            onClick={() => void loadContributions(activeFilter, kindFilter)}
           >
             Retry
           </Button>
@@ -229,7 +271,10 @@ function ContributionsListContent() {
             <Card key={item.id} className="flex flex-col justify-between p-5 sm:p-6">
               <div className="space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <ContributionSourceBadge sourceType={item.sourceType} />
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <ContributionKindBadge kind={item.donationKind} />
+                    <ContributionSourceBadge sourceType={item.sourceType} />
+                  </div>
                   <ContributionStatusBadge status={item.status} />
                 </div>
 
@@ -248,12 +293,18 @@ function ContributionsListContent() {
                   <div className="flex items-start justify-between gap-2">
                     <span className="inline-flex items-center gap-1.5 text-[#8A6A5C]">
                       <Package className="h-3.5 w-3.5 shrink-0 text-[#B85F38]" aria-hidden="true" />
-                      Requirement
+                      {item.donationKind === 'DIRECT_OFFER' ? 'Offered Item' : 'Requirement'}
                     </span>
                     <span className="text-right font-semibold text-[#2B1A12]">
-                      {item.needTitle}
+                      {item.donationKind === 'DIRECT_OFFER' ? item.itemName : item.needTitle}
                     </span>
                   </div>
+                  {item.donationKind === 'DIRECT_OFFER' && item.category && (
+                    <div className="flex items-center justify-between gap-2 border-t border-[#EBD4C6]/70 pt-2">
+                      <span className="text-[#8A6A5C]">Category</span>
+                      <span className="font-semibold text-[#3A2016]">{item.category}</span>
+                    </div>
+                  )}
                   <div className="flex items-center justify-between gap-2 border-t border-[#EBD4C6]/70 pt-2">
                     <span className="inline-flex items-center gap-1.5 text-[#8A6A5C]">
                       <Gift className="h-3.5 w-3.5 shrink-0 text-[#B85F38]" aria-hidden="true" />
@@ -263,6 +314,11 @@ function ContributionsListContent() {
                       {item.quantity} {item.unit}
                     </span>
                   </div>
+                  {item.donationKind === 'DIRECT_OFFER' && item.description && (
+                    <p className="line-clamp-2 border-t border-[#EBD4C6]/70 pt-2 text-[#6E5043]">
+                      {item.description}
+                    </p>
+                  )}
                 </div>
               </div>
 

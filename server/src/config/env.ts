@@ -1,7 +1,14 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import dotenv from 'dotenv';
 import { z } from 'zod';
 
-dotenv.config();
+const serverEnvPath = path.resolve(__dirname, '../../.env');
+if (fs.existsSync(serverEnvPath)) {
+  dotenv.config({ path: serverEnvPath });
+} else {
+  dotenv.config();
+}
 
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
@@ -19,6 +26,16 @@ const envSchema = z.object({
     .trim()
     .url('FRONTEND_URL must be a valid URL')
     .default('http://localhost:5173'),
+  ADMIN_PORTAL_URL: z
+    .string()
+    .trim()
+    .url('ADMIN_PORTAL_URL must be a valid URL')
+    .default('http://localhost:5174'),
+  PRIVATE_STORAGE_DIR: z
+    .string()
+    .trim()
+    .optional()
+    .transform((val) => (val && val.length > 0 ? path.resolve(val) : undefined)),
   JWT_SECRET: z
     .string({ required_error: 'JWT_SECRET is required' })
     .trim()
@@ -33,6 +50,68 @@ const envSchema = z.object({
     .trim()
     .optional()
     .transform((val) => (val && val.length > 0 ? val : undefined)),
+  UPLOAD_DIR: z
+    .string()
+    .trim()
+    .optional()
+    .transform((val) =>
+      val && val.length > 0
+        ? path.resolve(val)
+        : path.resolve(process.cwd(), 'uploads', 'private')
+    ),
+  FOOD_MIN_PICKUP_LEAD_MINUTES: z.coerce
+    .number()
+    .int()
+    .min(5)
+    .max(720)
+    .default(30),
+  DEV_TEST_MODE: z
+    .string()
+    .trim()
+    .optional()
+    .transform((val) => val?.toLowerCase() === 'true'),
+  DEV_TEST_DB_NAME: z
+    .string()
+    .trim()
+    .default('hridaya_test')
+    .refine(
+      (name) => name !== 'hridaya_db' && name.length > 0,
+      'DEV_TEST_DB_NAME must be isolated from production hridaya_db'
+    ),
+  DEV_TEST_PASSWORD: z
+    .string()
+    .optional()
+    .transform((val) => (val && val.length > 0 ? val : undefined)),
+  DEV_TEST_DONOR_EMAIL: z
+    .string()
+    .trim()
+    .email()
+    .optional()
+    .default('qa.donor@hridaya.test'),
+  DEV_TEST_INSTITUTION_EMAIL: z
+    .string()
+    .trim()
+    .email()
+    .optional()
+    .default('qa.institution@hridaya.test'),
+  DEV_TEST_RESTAURANT_EMAIL: z
+    .string()
+    .trim()
+    .email()
+    .optional()
+    .default('qa.restaurant@hridaya.test'),
+  DEV_TEST_PENDING_INSTITUTION_EMAIL: z
+    .string()
+    .trim()
+    .email()
+    .optional()
+    .default('qa.institution.pending@hridaya.test'),
+  DEV_TEST_PENDING_RESTAURANT_EMAIL: z
+    .string()
+    .trim()
+    .email()
+    .optional()
+    .default('qa.restaurant.pending@hridaya.test'),
 });
 
 const parsed = envSchema.safeParse(process.env);
@@ -45,4 +124,15 @@ if (!parsed.success) {
   process.exit(1);
 }
 
+if (parsed.data.NODE_ENV === 'production' && parsed.data.DEV_TEST_MODE) {
+  console.error(
+    '[Config Error] DEV_TEST_MODE cannot be enabled when NODE_ENV=production.'
+  );
+  process.exit(1);
+}
+
 export const env = parsed.data;
+
+export function isDevTestModeEnabled(): boolean {
+  return process.env.NODE_ENV === 'development' && env.DEV_TEST_MODE === true;
+}

@@ -4,6 +4,7 @@ import {
   acceptContributionHandler,
   confirmReceiptHandler,
   getContributionDetailHandler,
+  getContributionPhotoHandler,
   getInstitutionHistoryHandler,
   listContributionsHandler,
   recordDeliveryHandler,
@@ -20,6 +21,13 @@ import {
   updateMyInstitutionProfile,
   uploadDocument,
 } from './i-institution.controller';
+import {
+  acceptFoodOfferInstitutionController,
+  confirmFoodOfferReceiptInstitutionController,
+  coordinateFoodOfferPickupInstitutionController,
+  listInstitutionFoodOffersController,
+  rejectFoodOfferInstitutionController,
+} from '../restaurant/r-food-offer.controller';
 import {
   closeNeedHandler,
   createNeedHandler,
@@ -120,6 +128,11 @@ router.get(
   authorizeRoles('INSTITUTION_REPRESENTATIVE'),
   getContributionDetailHandler
 );
+router.get(
+  '/contributions/:contributionId/photo',
+  authorizeRoles('INSTITUTION_REPRESENTATIVE'),
+  getContributionPhotoHandler
+);
 router.patch(
   '/contributions/:contributionId/accept',
   authorizeRoles('INSTITUTION_REPRESENTATIVE'),
@@ -139,6 +152,32 @@ router.patch(
   '/contributions/:contributionId/confirm-receipt',
   authorizeRoles('INSTITUTION_REPRESENTATIVE'),
   confirmReceiptHandler
+);
+
+router.get(
+  '/food-offers',
+  authorizeRoles('INSTITUTION_REPRESENTATIVE'),
+  listInstitutionFoodOffersController
+);
+router.patch(
+  '/food-offers/:offerId/accept',
+  authorizeRoles('INSTITUTION_REPRESENTATIVE'),
+  acceptFoodOfferInstitutionController
+);
+router.patch(
+  '/food-offers/:offerId/reject',
+  authorizeRoles('INSTITUTION_REPRESENTATIVE'),
+  rejectFoodOfferInstitutionController
+);
+router.patch(
+  '/food-offers/:offerId/pickup',
+  authorizeRoles('INSTITUTION_REPRESENTATIVE'),
+  coordinateFoodOfferPickupInstitutionController
+);
+router.patch(
+  '/food-offers/:offerId/confirm-receipt',
+  authorizeRoles('INSTITUTION_REPRESENTATIVE'),
+  confirmFoodOfferReceiptInstitutionController
 );
 
 export default router;

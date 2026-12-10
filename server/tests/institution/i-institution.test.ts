@@ -2769,4 +2769,98 @@ describe('Delivery, Receipt Confirmation, Profile Update & History APIs', () => 
     assert.equal(approveRes.status, 200);
     assert.equal(approveRes.body.data?.application.verificationStatus, 'APPROVED');
   });
+
+  test('accept and confirm-receipt handle DIRECT_OFFER without modifying any Need reservation or fulfilment', async () => {
+    const repId = new Types.ObjectId();
+    const institutionId = new Types.ObjectId();
+    const contribId = new Types.ObjectId();
+    const token = signTestJwt(repId.toString(), 'INSTITUTION_REPRESENTATIVE');
+    mockApprovedAccount(repId, institutionId, 'APPROVED');
+
+    const directDoc: StoredContributionDoc = {
+      _id: contribId,
+      donationKind: 'DIRECT_OFFER',
+      institutionId,
+      needId: null,
+      needTitle: 'Winter Sweaters',
+      itemName: 'Winter Sweaters',
+      category: 'CLOTHING',
+      description: 'Clean children sweaters for winter.',
+      preferredDeliveryMethod: 'DELIVER_BY_DONOR',
+      donorName: 'Priya Nair',
+      sourceType: 'INDIVIDUAL',
+      quantity: 12,
+      unit: 'pieces',
+      status: 'SUBMITTED',
+      acceptedAt: null,
+      rejectedAt: null,
+      rejectionReason: null,
+      receivedQuantity: null,
+      receiptConfirmedAt: null,
+      createdAt: new Date('2026-12-10T05:00:00.000Z'),
+      updatedAt: new Date('2026-12-10T05:00:00.000Z'),
+    };
+
+    const reserveMock = mock.method(contributionStore, 'reserveNeedCapacityAtomic', async () => {
+      throw new Error('reserveNeedCapacityAtomic must not run for DIRECT_OFFER');
+    });
+    const settleMock = mock.method(contributionStore, 'settleNeedOnReceipt', async () => {
+      throw new Error('settleNeedOnReceipt must not run for DIRECT_OFFER');
+    });
+
+    mock.method(contributionStore, 'findById', async () => ({ ...directDoc }));
+    mock.method(
+      contributionStore,
+      'transitionSubmittedStatus',
+      async (params: { nextStatus: string }) => {
+        directDoc.status = params.nextStatus;
+        directDoc.acceptedAt = new Date();
+        return { ...directDoc };
+      }
+    );
+
+    const accRes = await requestJson<{
+      contribution: { donationKind: string; itemName: string; status: string };
+      linkedNeed: unknown;
+    }>(`/api/institutions/contributions/${contribId.toString()}/accept`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+
+    assert.equal(accRes.status, 200);
+    assert.equal(accRes.body.data?.contribution.donationKind, 'DIRECT_OFFER');
+    assert.equal(accRes.body.data?.contribution.status, 'ACCEPTED');
+    assert.equal(accRes.body.data?.linkedNeed, null);
+    assert.equal(reserveMock.mock.callCount(), 0);
+
+    mock.method(contributionStore, 'findById', async () => ({ ...directDoc }));
+    mock.method(
+      contributionStore,
+      'claimContributionForReceipt',
+      async (params: { receivedQuantity: number }) => {
+        directDoc.status = 'RECEIPT_CONFIRMED';
+        directDoc.receivedQuantity = params.receivedQuantity;
+        directDoc.receiptConfirmedAt = new Date();
+        return { ...directDoc };
+      }
+    );
+
+    const recRes = await requestJson<{
+      contribution: { status: string; receivedQuantity: number };
+      linkedNeed: unknown;
+    }>(`/api/institutions/contributions/${contribId.toString()}/confirm-receipt`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${token}` },
+      body: JSON.stringify({
+        receivedQuantity: 12,
+        receiptNotes: 'All 12 sweaters received in clean condition.',
+      }),
+    });
+
+    assert.equal(recRes.status, 200);
+    assert.equal(recRes.body.data?.contribution.status, 'RECEIPT_CONFIRMED');
+    assert.equal(recRes.body.data?.contribution.receivedQuantity, 12);
+    assert.equal(recRes.body.data?.linkedNeed, null);
+    assert.equal(settleMock.mock.callCount(), 0);
+  });
 });

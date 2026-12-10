@@ -1,5 +1,6 @@
 import mongoose, { ClientSession, Types } from 'mongoose';
 import { AppError } from '../../middleware/error.middleware';
+import { readDonationPhotoBuffer } from '../donor/d-donation-upload';
 import { InstitutionDocumentModel } from './i-institution-document.model';
 import { requireApprovedInstitutionContext } from './i-institution.service';
 import { NeedModel } from './i-need.model';
@@ -11,6 +12,7 @@ import {
   type ContributionFilterGroup,
   type ContributionSourceType,
   type ContributionStatus,
+  type DonationKind,
   type InstitutionContributionDetailResponseDto,
   type InstitutionContributionListResponseDto,
   type InstitutionHistoryEventDto,
@@ -26,12 +28,17 @@ import {
 export interface StoredContributionDoc {
   _id?: { toString(): string } | string;
   id?: string;
+  donationKind?: string;
   donorId?: Types.ObjectId | string;
   donorName?: string;
   organizationName?: string;
   institutionId: Types.ObjectId | string;
   needId?: Types.ObjectId | string | null;
   needTitle?: string;
+  itemName?: string | null;
+  category?: string | null;
+  description?: string | null;
+  preferredDeliveryMethod?: string | null;
   communityId?: Types.ObjectId | string | null;
   communityName?: string | null;
   sourceType?: string;
@@ -48,6 +55,11 @@ export interface StoredContributionDoc {
     scheduledDate?: Date | string | null;
     timeWindow?: string | null;
     notes?: string | null;
+  } | null;
+  photoDocument?: {
+    storageKey?: string | null;
+    originalName?: string | null;
+    mimeType?: string | null;
   } | null;
   deliveredAt?: Date | string | null;
   receivedQuantity?: number | null;
@@ -138,10 +150,18 @@ function mapPickupDetails(
   };
 }
 
+function resolveDonationKind(doc: StoredContributionDoc): DonationKind {
+  if ((doc.donationKind || '').toUpperCase() === 'DIRECT_OFFER') {
+    return 'DIRECT_OFFER';
+  }
+  return 'NEED_FULFILMENT';
+}
+
 function toSafeContributionDto(
   doc: StoredContributionDoc,
   needTitleFallback?: string
 ): SafeContributionDto {
+  const donationKind = resolveDonationKind(doc);
   const sourceType = normalizeSourceType(doc);
   const donorAttribution =
     doc.communityName?.trim() && sourceType === 'COMMUNITY'
@@ -150,11 +170,27 @@ function toSafeContributionDto(
         doc.donorName?.trim() ||
         (sourceType === 'RESTAURANT' ? 'Hospitality Partner' : 'HRIDAYA Donor');
 
+  const id = doc.id?.trim() || resolveIdString(doc._id);
+  const resolvedItemName =
+    doc.itemName?.trim() ||
+    doc.needTitle?.trim() ||
+    needTitleFallback ||
+    (donationKind === 'DIRECT_OFFER' ? 'Direct Donation Item' : 'Institutional Requirement');
+  const hasPhoto = Boolean(doc.photoDocument?.storageKey);
+
   return {
-    id: doc.id?.trim() || resolveIdString(doc._id),
+    id,
+    donationKind,
     institutionId: resolveIdString(doc.institutionId),
     needId: doc.needId ? resolveIdString(doc.needId) : null,
-    needTitle: doc.needTitle?.trim() || needTitleFallback || 'Institutional Requirement',
+    needTitle:
+      doc.needTitle?.trim() ||
+      needTitleFallback ||
+      (donationKind === 'DIRECT_OFFER' ? resolvedItemName : 'Institutional Requirement'),
+    itemName: resolvedItemName,
+    category: doc.category?.trim() || null,
+    description: doc.description?.trim() || null,
+    preferredDeliveryMethod: doc.preferredDeliveryMethod?.trim() || null,
     donorName: donorAttribution,
     communityId: doc.communityId ? resolveIdString(doc.communityId) : null,
     communityName: doc.communityName?.trim() || null,
@@ -171,6 +207,8 @@ function toSafeContributionDto(
       typeof doc.receivedQuantity === 'number' ? doc.receivedQuantity : null,
     receiptConfirmedAt: toNullableIsoString(doc.receiptConfirmedAt),
     receiptNotes: typeof doc.receiptNotes === 'string' && doc.receiptNotes.trim() ? doc.receiptNotes.trim() : null,
+    hasPhoto,
+    photoUrl: hasPhoto ? `/api/institutions/contributions/${id}/photo` : null,
     createdAt: toIsoString(doc.createdAt),
     updatedAt: toIsoString(doc.updatedAt),
   };
@@ -646,6 +684,9 @@ export async function listInstitutionContributions(
     if (filter.source && item.sourceType !== filter.source) {
       return false;
     }
+    if (filter.donationKind && item.donationKind !== filter.donationKind) {
+      return false;
+    }
     return matchesStatusGroup(item.status, statusGroup);
   });
 
@@ -740,7 +781,31 @@ export async function acceptInstitutionContribution(
     );
   }
 
+  const donationKind = resolveDonationKind(existing);
   const needIdStr = existing.needId ? resolveIdString(existing.needId) : '';
+
+  if (donationKind === 'DIRECT_OFFER') {
+    const updatedContribution = await contributionStore.transitionSubmittedStatus({
+      contributionId,
+      institutionObjectId: ctx.institutionObjectId,
+      nextStatus: 'ACCEPTED',
+      reviewerUserId: ctx.representativeObjectId,
+    });
+
+    if (!updatedContribution) {
+      throw new AppError(
+        'This contribution was already reviewed concurrently',
+        409,
+        'INVALID_CONTRIBUTION_TRANSITION'
+      );
+    }
+
+    return {
+      contribution: toSafeContributionDto(updatedContribution),
+      linkedNeed: null,
+    };
+  }
+
   if (!needIdStr || !Types.ObjectId.isValid(needIdStr)) {
     throw new AppError(
       'Linked institutional requirement reference is invalid or missing',
@@ -996,7 +1061,33 @@ export async function confirmContributionReceipt(
     );
   }
 
+  const donationKind = resolveDonationKind(existing);
   const needIdStr = existing.needId ? resolveIdString(existing.needId) : '';
+
+  if (donationKind === 'DIRECT_OFFER') {
+    const claimed = await contributionStore.claimContributionForReceipt({
+      contributionId,
+      institutionObjectId: ctx.institutionObjectId,
+      confirmerUserId: ctx.representativeObjectId,
+      receivedQuantity: input.receivedQuantity,
+      receiptNotes: input.receiptNotes,
+      existingDeliveredAt: existing.deliveredAt,
+    });
+
+    if (!claimed) {
+      throw new AppError(
+        'This contribution was already confirmed or modified concurrently',
+        409,
+        'INVALID_CONTRIBUTION_TRANSITION'
+      );
+    }
+
+    return {
+      contribution: toSafeContributionDto(claimed),
+      linkedNeed: null,
+    };
+  }
+
   if (!needIdStr || !Types.ObjectId.isValid(needIdStr)) {
     throw new AppError(
       'Linked requirement identifier is invalid or missing',
@@ -1200,5 +1291,41 @@ export async function getInstitutionHistory(
     completedNeeds,
     finalizedContributions,
     timeline,
+  };
+}
+
+export async function getInstitutionContributionPhoto(
+  authenticatedUserId: string,
+  contributionId: string
+): Promise<{ buffer: Buffer; mimeType: string; originalName: string }> {
+  const ctx = await requireApprovedInstitutionContext(authenticatedUserId);
+
+  if (!Types.ObjectId.isValid(contributionId)) {
+    throw new AppError('Invalid contribution identifier', 400, 'INVALID_CONTRIBUTION_ID');
+  }
+
+  const rawDoc = await contributionStore.findById(contributionId);
+  if (!rawDoc) {
+    throw new AppError('Incoming contribution not found', 404, 'CONTRIBUTION_NOT_FOUND');
+  }
+
+  if (resolveIdString(rawDoc.institutionId) !== ctx.institutionId) {
+    throw new AppError(
+      'You do not have permission to access this contribution photo',
+      403,
+      'CONTRIBUTION_ACCESS_DENIED'
+    );
+  }
+
+  const photo = rawDoc.photoDocument;
+  if (!photo?.storageKey) {
+    throw new AppError('Contribution photo not found', 404, 'CONTRIBUTION_PHOTO_NOT_FOUND');
+  }
+
+  const buffer = await readDonationPhotoBuffer(photo.storageKey);
+  return {
+    buffer,
+    mimeType: photo.mimeType || 'image/jpeg',
+    originalName: photo.originalName || 'donation-photo.jpg',
   };
 }

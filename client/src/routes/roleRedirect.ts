@@ -1,14 +1,40 @@
-import type { UserRole } from '../types/auth';
+import type {
+  AuthUser,
+  RestaurantApplicationStatus,
+  UserRole,
+} from '../types/auth';
 
-export function getRoleHomePath(role: UserRole): string {
+type RoleTargetInput =
+  | UserRole
+  | Pick<AuthUser, 'role' | 'restaurantApplicationStatus'>;
+
+export function getRestaurantHomePath(
+  status?: RestaurantApplicationStatus | null
+): string {
+  if (!status) {
+    return '/restaurant/onboarding';
+  }
+  if (status === 'APPROVED') {
+    return '/restaurant';
+  }
+  return '/restaurant/status';
+}
+
+export function getRoleHomePath(userOrRole: RoleTargetInput): string {
+  const role = typeof userOrRole === 'string' ? userOrRole : userOrRole.role;
+  const restaurantStatus =
+    typeof userOrRole === 'string'
+      ? undefined
+      : userOrRole.restaurantApplicationStatus;
+
   switch (role) {
     case 'INSTITUTION_REPRESENTATIVE':
       return '/institution';
     case 'DONOR':
     case 'COMMUNITY_REPRESENTATIVE':
-      return '/donor/dashboard';
+      return '/donor';
     case 'RESTAURANT_REPRESENTATIVE':
-      return '/restaurant/dashboard';
+      return getRestaurantHomePath(restaurantStatus);
     case 'ADMIN':
       return '/admin/verification';
     case 'VERIFICATION_OFFICER':
@@ -19,33 +45,41 @@ export function getRoleHomePath(role: UserRole): string {
 }
 
 export function resolvePostAuthPath(
-  role: UserRole,
+  userOrRole: RoleTargetInput,
   fromPath?: string
 ): string {
+  const role = typeof userOrRole === 'string' ? userOrRole : userOrRole.role;
+
   if (!fromPath || fromPath === '/login' || fromPath === '/register' || fromPath === '/') {
-    return getRoleHomePath(role);
+    return getRoleHomePath(userOrRole);
   }
 
   if (fromPath.startsWith('/institution')) {
-    return role === 'INSTITUTION_REPRESENTATIVE' ? fromPath : getRoleHomePath(role);
+    return role === 'INSTITUTION_REPRESENTATIVE'
+      ? fromPath
+      : getRoleHomePath(userOrRole);
   }
 
   if (fromPath.startsWith('/donor')) {
     return role === 'DONOR' || role === 'COMMUNITY_REPRESENTATIVE'
       ? fromPath
-      : getRoleHomePath(role);
+      : getRoleHomePath(userOrRole);
   }
 
   if (fromPath.startsWith('/restaurant')) {
-    return role === 'RESTAURANT_REPRESENTATIVE' ? fromPath : getRoleHomePath(role);
+    return role === 'RESTAURANT_REPRESENTATIVE'
+      ? fromPath
+      : getRoleHomePath(userOrRole);
   }
 
   if (fromPath.startsWith('/admin')) {
-    return role === 'ADMIN' ? fromPath : getRoleHomePath(role);
+    return role === 'ADMIN' ? fromPath : getRoleHomePath(userOrRole);
   }
 
   if (fromPath.startsWith('/officer')) {
-    return role === 'VERIFICATION_OFFICER' ? fromPath : getRoleHomePath(role);
+    return role === 'VERIFICATION_OFFICER'
+      ? fromPath
+      : getRoleHomePath(userOrRole);
   }
 
   return fromPath;

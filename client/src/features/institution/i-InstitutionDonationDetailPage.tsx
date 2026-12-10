@@ -16,7 +16,9 @@ import { Link, useParams } from 'react-router-dom';
 import { Button } from '../../components/common/Button';
 import { Card } from '../../components/common/Card';
 import { useAuth } from '../../context/AuthContext';
+import api from '../../services/api';
 import {
+  ContributionKindBadge,
   ContributionSourceBadge,
   ContributionStatusBadge,
 } from './i-ContributionStatusBadge';
@@ -68,6 +70,34 @@ function ContributionDetailContent({
   const [receiptNotes, setReceiptNotes] = useState('');
   const [receiptValidationError, setReceiptValidationError] = useState<string | null>(null);
   const [isConfirmingReceipt, setIsConfirmingReceipt] = useState(false);
+  const [photoPreviewUrl, setPhotoPreviewUrl] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    let objectUrl: string | null = null;
+    const hasPhoto = detail?.contribution.hasPhoto;
+    const contribId = detail?.contribution.id;
+    if (!hasPhoto || !contribId) {
+      setPhotoPreviewUrl(null);
+      return;
+    }
+    void api
+      .get<Blob>(`/institutions/contributions/${contribId}/photo`, {
+        responseType: 'blob',
+      })
+      .then((res) => {
+        if (!active) return;
+        objectUrl = URL.createObjectURL(res.data);
+        setPhotoPreviewUrl(objectUrl);
+      })
+      .catch(() => {
+        if (active) setPhotoPreviewUrl(null);
+      });
+    return () => {
+      active = false;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [detail?.contribution.hasPhoto, detail?.contribution.id]);
 
   const loadContribution = useCallback(async () => {
     if (!donationId) {
@@ -114,7 +144,9 @@ function ContributionDetailContent({
       setDetail(updated);
       setIsRejectFormOpen(false);
       setActionSuccess(
-        'Contribution accepted. Capacity is now reserved on the linked requirement; pickup coordination and receipt confirmation remain separate next steps.'
+        updated.contribution.donationKind === 'DIRECT_OFFER'
+          ? 'Direct donation offer accepted. Delivery coordination and receipt confirmation remain separate next steps.'
+          : 'Contribution accepted. Capacity is now reserved on the linked requirement; pickup coordination and receipt confirmation remain separate next steps.'
       );
       void onDashboardMutated();
     } catch (err) {
@@ -238,7 +270,9 @@ function ContributionDetailContent({
       setIsReceiptFormOpen(false);
       setIsDeliveryFormOpen(false);
       setActionSuccess(
-        `Physical receipt confirmed (${qty} ${detail.contribution.unit}). Linked requirement fulfilment totals have been updated.`
+        updated.contribution.donationKind === 'DIRECT_OFFER'
+          ? `Physical receipt confirmed (${qty} ${detail.contribution.unit}) for this direct donation offer.`
+          : `Physical receipt confirmed (${qty} ${detail.contribution.unit}). Linked requirement fulfilment totals have been updated.`
       );
       void onDashboardMutated();
     } catch (err) {
@@ -349,6 +383,7 @@ function ContributionDetailContent({
         <div className="flex flex-col gap-4 border-b border-[#EBD4C6] pb-5 md:flex-row md:items-start md:justify-between">
           <div className="space-y-2.5">
             <div className="flex flex-wrap items-center gap-2">
+              <ContributionKindBadge kind={contribution.donationKind} />
               <ContributionSourceBadge sourceType={contribution.sourceType} />
               <ContributionStatusBadge status={contribution.status} />
             </div>
@@ -356,11 +391,16 @@ function ContributionDetailContent({
               {contribution.donorName}
             </h1>
             <p className="text-xs text-[#8A6A5C]">
-              Committed{' '}
+              {contribution.donationKind === 'DIRECT_OFFER' ? 'Offered ' : 'Committed '}
               <strong className="text-[#2B1A12]">
                 {contribution.quantity} {contribution.unit}
               </strong>{' '}
-              for <strong className="text-[#3A2016]">{contribution.needTitle}</strong>
+              {contribution.donationKind === 'DIRECT_OFFER' ? 'directly — ' : 'for '}
+              <strong className="text-[#3A2016]">
+                {contribution.donationKind === 'DIRECT_OFFER'
+                  ? contribution.itemName
+                  : contribution.needTitle}
+              </strong>
             </p>
           </div>
 
@@ -646,9 +686,11 @@ function ContributionDetailContent({
             <div className="space-y-3.5 rounded-2xl border border-[#EBD4C6] bg-[#F6E8DF]/65 p-5 text-xs">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="font-display text-lg text-[#2B1A12]">
-                  Linked Requirement
+                  {contribution.donationKind === 'DIRECT_OFFER'
+                    ? 'Direct Donation Offer Details'
+                    : 'Linked Requirement'}
                 </h2>
-                {contribution.needId && (
+                {contribution.donationKind === 'NEED_FULFILMENT' && contribution.needId && (
                   <Link
                     to={`/institution/requests/${contribution.needId}`}
                     className="font-semibold text-[#B85F38] hover:text-[#3A2016]"
@@ -659,10 +701,69 @@ function ContributionDetailContent({
               </div>
 
               <p className="text-sm font-semibold text-[#2B1A12]">
-                {linkedNeed ? linkedNeed.title : contribution.needTitle}
+                {contribution.donationKind === 'DIRECT_OFFER'
+                  ? contribution.itemName
+                  : linkedNeed
+                    ? linkedNeed.title
+                    : contribution.needTitle}
               </p>
 
-              {linkedNeed && (
+              {contribution.donationKind === 'DIRECT_OFFER' && (
+                <div className="space-y-2.5 pt-1 text-xs">
+                  <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+                    <div className="rounded-xl border border-[#EBD4C6] bg-[#FCF4EE] p-3">
+                      <p className="text-[10px] font-semibold uppercase text-[#8A6A5C]">
+                        Category
+                      </p>
+                      <p className="mt-0.5 font-bold text-[#2B1A12]">
+                        {contribution.category ?? 'OTHER'}
+                      </p>
+                    </div>
+                    <div className="rounded-xl border border-[#EBD4C6] bg-[#FCF4EE] p-3">
+                      <p className="text-[10px] font-semibold uppercase text-[#8A6A5C]">
+                        Offered Quantity
+                      </p>
+                      <p className="mt-0.5 font-bold text-[#B85F38]">
+                        {contribution.quantity} {contribution.unit}
+                      </p>
+                    </div>
+                    <div className="rounded-xl border border-[#EBD4C6] bg-[#FCF4EE] p-3">
+                      <p className="text-[10px] font-semibold uppercase text-[#8A6A5C]">
+                        Preferred Method
+                      </p>
+                      <p className="mt-0.5 font-bold text-[#3A2016]">
+                        {contribution.preferredDeliveryMethod === 'PICKUP_BY_INSTITUTION'
+                          ? 'Institution Pickup'
+                          : 'Donor Delivery'}
+                      </p>
+                    </div>
+                  </div>
+                  {contribution.description && (
+                    <div className="rounded-xl border border-[#EBD4C6] bg-[#FCF4EE] p-3 text-[#6E5043]">
+                      <p className="text-[10px] font-semibold uppercase text-[#8A6A5C]">
+                        Item Description
+                      </p>
+                      <p className="mt-1 leading-relaxed text-[#2B1A12]">
+                        {contribution.description}
+                      </p>
+                    </div>
+                  )}
+                  {photoPreviewUrl && (
+                    <div className="rounded-xl border border-[#EBD4C6] bg-[#FCF4EE] p-3">
+                      <p className="mb-2 text-[10px] font-semibold uppercase text-[#8A6A5C]">
+                        Attached Item Photo
+                      </p>
+                      <img
+                        src={photoPreviewUrl}
+                        alt={contribution.itemName}
+                        className="max-h-56 w-auto rounded-xl border border-[#EBD4C6] object-cover"
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {contribution.donationKind === 'NEED_FULFILMENT' && linkedNeed && (
                 <div className="grid grid-cols-2 gap-2.5 pt-1 sm:grid-cols-4">
                   <div className="rounded-xl border border-[#EBD4C6] bg-[#FCF4EE] p-3">
                     <p className="text-[10px] font-semibold uppercase text-[#8A6A5C]">
@@ -702,8 +803,9 @@ function ContributionDetailContent({
               <div className="flex items-start gap-2 rounded-xl border border-[#EBD4C6] bg-[#FCF4EE] p-3 text-[#6E5043]">
                 <Info className="mt-0.5 h-4 w-4 shrink-0 text-[#B85F38]" aria-hidden="true" />
                 <span>
-                  Accepting a contribution reserves quantity cleanly while physical
-                  delivery and actual received quantity remain pending confirmation.
+                  {contribution.donationKind === 'DIRECT_OFFER'
+                    ? 'Direct donation offers follow accept, pickup coordination, and physical receipt confirmation without altering any published Need quantities.'
+                    : 'Accepting a contribution reserves quantity cleanly while physical delivery and actual received quantity remain pending confirmation.'}
                 </span>
               </div>
             </div>

@@ -1,3 +1,4 @@
+import { RestaurantApplicationStatus } from '../models/restaurant.model';
 import { UserRole } from '../models/user.model';
 
 export interface AuthenticatedUser {
@@ -17,6 +18,7 @@ export interface SafeUserDto {
   name: string;
   email: string;
   role: UserRole;
+  restaurantApplicationStatus?: RestaurantApplicationStatus | null;
 }
 
 declare global {

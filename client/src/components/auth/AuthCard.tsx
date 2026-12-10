@@ -14,7 +14,7 @@ export function AuthCard({ mode }: AuthCardProps) {
   const copy = AUTH_LEFT_COPY[mode];
 
   if (isAuthenticated && user) {
-    const targetPath = getRoleHomePath(user.role);
+    const targetPath = getRoleHomePath(user);
     if (targetPath !== '/') {
       return <Navigate to={targetPath} replace />;
     }

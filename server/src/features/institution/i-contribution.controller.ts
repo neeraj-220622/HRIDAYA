@@ -6,6 +6,7 @@ import {
   acceptInstitutionContribution,
   confirmContributionReceipt,
   getInstitutionContributionById,
+  getInstitutionContributionPhoto,
   getInstitutionHistory,
   listInstitutionContributions,
   recordContributionDelivery,
@@ -64,7 +65,10 @@ export const acceptContributionHandler = asyncHandler(
 
     res.status(200).json({
       success: true,
-      message: 'Contribution accepted and capacity reserved successfully',
+      message:
+        detail.contribution.donationKind === 'DIRECT_OFFER'
+          ? 'Direct donation offer accepted successfully'
+          : 'Contribution accepted and capacity reserved successfully',
       data: detail,
     });
   }
@@ -149,5 +153,21 @@ export const getInstitutionHistoryHandler = asyncHandler(
       message: 'Institution history fetched successfully',
       data: history,
     });
+  }
+);
+
+export const getContributionPhotoHandler = asyncHandler(
+  async (req: Request, res: Response): Promise<void> => {
+    if (!req.user) {
+      throw new AppError('Authentication required', 401);
+    }
+
+    const contributionId = contributionIdParamSchema.parse(req.params.contributionId);
+    const { buffer, mimeType, originalName } =
+      await getInstitutionContributionPhoto(req.user.id, contributionId);
+
+    res.setHeader('Content-Type', mimeType);
+    res.setHeader('Content-Disposition', `inline; filename="${originalName}"`);
+    res.status(200).send(buffer);
   }
 );

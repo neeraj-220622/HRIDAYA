@@ -116,12 +116,12 @@ export function AuthPanel({
           )}
 
           <div className="space-y-3">
-            {getRoleHomePath(user.role) !== '/' && (
+            {getRoleHomePath(user) !== '/' && (
               <Button
                 variant="primary"
                 icon={ArrowRight}
                 disabled={isLoading || isTransitioning}
-                onClick={() => navigate(getRoleHomePath(user.role))}
+                onClick={() => navigate(getRoleHomePath(user))}
                 className="w-full"
               >
                 Continue to Workspace
@@ -140,7 +140,7 @@ export function AuthPanel({
                 Verify Session
               </Button>
               <Button
-                variant={getRoleHomePath(user.role) !== '/' ? 'secondary' : 'primary'}
+                variant={getRoleHomePath(user) !== '/' ? 'secondary' : 'primary'}
                 icon={LogOut}
                 iconPosition="left"
                 disabled={isLoading || isTransitioning}
