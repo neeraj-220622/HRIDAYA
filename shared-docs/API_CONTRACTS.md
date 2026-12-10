@@ -376,10 +376,38 @@ Protected by `authenticate, authorizeRoles('DONOR')` for the integrated Donor Da
 
 | Method | Path (under `/api`) | High-Level Purpose | Status |
 | :--- | :--- | :--- | :--- |
-| `GET` | `/verification/applications` | List institution verification applications for admin review | PROPOSED — NOT IMPLEMENTED |
-| `POST` | `/verification/assign` | Assign a field verification officer to an institution application | PROPOSED — NOT IMPLEMENTED |
-| `POST` | `/verification/inspection` | Submit physical inspection findings / report | PROPOSED — NOT IMPLEMENTED |
-| `PATCH` | `/verification/:id/decision` | Record final admin approval or rejection decision | PROPOSED — NOT IMPLEMENTED |
+| `GET` | `/verification/applications` | List institution verification applications for admin review | IMPLEMENTED under `/api/admin/institutions` |
+| `POST` | `/verification/assign` | Assign a field verification officer to an institution application | IMPLEMENTED (`POST /api/admin/institutions/:id/assign-officer`) |
+| `POST` | `/verification/inspection` | Submit physical inspection findings / report | Field-officer portal endpoint pending |
+| `PATCH` | `/verification/:id/decision` | Record final admin approval or rejection decision | IMPLEMENTED (`PATCH /api/admin/institutions/:id/decision`) |
+
+### 3.8 Admin Operations Portal (`/api/admin/*` — `IMPLEMENTED & VERIFIED`)
+
+- **Authentication & Authorization:** Every endpoint under `/api/admin/*` enforces `authenticate` + `authorizeRoles('ADMIN')`.
+- **Admin Portal Origin:** `ADMIN_PORTAL_URL` (default `http://localhost:5174`).
+
+| Method | Path (under `/api/admin`) | Purpose |
+| :--- | :--- | :--- |
+| `GET` | `/overview` | Aggregated counts (`registeredUsers`, `verifiedInstitutions`, pending reviews, officers, needs, donations, food offers) and `recentActivities` |
+| `GET` | `/institutions` | Institution applications hydrated with representative, private document endpoints, active officer assignment, generated inspection report, and verification history |
+| `GET` | `/institutions/:id/documents/:docId` | Authenticated private binary stream for institution verification documents (`Cache-Control: private, no-store`) |
+| `GET` | `/institutions/:id/inspection-report` | Fetch latest Field Officer inspection report (`reportCode`, ratings matrix, `findings`, `checklistItems`, `recommendation`) |
+| `POST` | `/institutions/:id/assign-officer` | Assign active `VERIFICATION_OFFICER` (`{ officerId, scheduledVisitAt }`) |
+| `PATCH` | `/institutions/:id/decision` | Record final Admin decision (`{ decision: APPROVED\|REJECTED\|CORRECTIONS_REQUIRED\|REINSPECTION_REQUESTED, remarks }`) |
+| `GET` | `/restaurants` | Restaurant partner applications (`SUBMITTED`, `PENDING`, `UNDER_REVIEW`, `CORRECTIONS_REQUIRED`, `APPROVED`, `REJECTED`) with private KYC endpoints |
+| `GET` | `/restaurants/:id/documents/:docId` | Authenticated private binary stream for FSSAI & owner identity documents |
+| `PATCH` | `/restaurants/:id/decision` | Document-only Admin decision (`{ decision: APPROVED\|REJECTED\|CORRECTIONS_REQUIRED, remarks }`) |
+| `GET` | `/field-officers` | List `VERIFICATION_OFFICER` users with assigned regions and active/completed inspection counts |
+| `POST` | `/field-officers` | Provision a `VERIFICATION_OFFICER` account (`{ name, email, phone, password, assignedRegion }`) |
+| `GET` | `/inspections` | List `InspectionAssignment` records with institution, officer, and linked report |
+| `PATCH` | `/inspections/:id/reassign` | Reassign non-completed inspection (`{ officerId, scheduledAt }`) |
+| `GET` | `/users` | Search/filter users by `role` and `search` (`passwordHash` never returned) |
+| `PATCH` | `/users/:id/status` | Activate/deactivate non-admin users (`{ isActive }`; self-deactivation blocked with `400`) |
+| `GET` | `/needs` | All institutional needs (`OPEN`, `FULFILLED`) |
+| `GET` | `/donations` | All donor contributions (`INDIVIDUAL` / `COMMUNITY` with actual donor attribution) |
+| `GET` | `/food-offers` | Restaurant surplus food offers |
+| `GET` | `/complaints` | Operational complaints & disputes |
+| `GET` | `/reports` | Verification statistics, 6-week donation trend, and Field Officer performance |
 
 ### 3.3 Needs (Institution Creation Only — Donor Discovery Implemented in Section 2.4)
 

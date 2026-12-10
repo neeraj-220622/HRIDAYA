@@ -26,6 +26,16 @@ const envSchema = z.object({
     .trim()
     .url('FRONTEND_URL must be a valid URL')
     .default('http://localhost:5173'),
+  ADMIN_PORTAL_URL: z
+    .string()
+    .trim()
+    .url('ADMIN_PORTAL_URL must be a valid URL')
+    .default('http://localhost:5174'),
+  PRIVATE_STORAGE_DIR: z
+    .string()
+    .trim()
+    .optional()
+    .transform((val) => (val && val.length > 0 ? val : undefined)),
   JWT_SECRET: z
     .string({ required_error: 'JWT_SECRET is required' })
     .trim()

@@ -8,14 +8,16 @@ import communityRoutes from './features/donor/d-community.routes';
 import donationRoutes from './features/donor/d-donation.routes';
 import donorRoutes from './features/donor/d-donor.routes';
 import needRoutes from './features/donor/d-need.routes';
+import adminRoutes from './features/admin/a-admin.routes';
 
 export function createApp(): Application {
   const app = express();
+  const allowedOrigins = new Set([env.FRONTEND_URL, env.ADMIN_PORTAL_URL]);
 
   app.use(
     cors({
       origin: (origin, callback) => {
-        if (!origin || origin === env.FRONTEND_URL) {
+        if (!origin || allowedOrigins.has(origin)) {
           callback(null, true);
           return;
         }
@@ -35,6 +37,7 @@ export function createApp(): Application {
   app.use('/api/donations', donationRoutes);
   app.use('/api/communities', communityRoutes);
   app.use('/api/donor', donorRoutes);
+  app.use('/api/admin', adminRoutes);
 
   app.use(notFoundHandler);
   app.use(errorHandler);

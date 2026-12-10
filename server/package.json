@@ -7,7 +7,8 @@
     "dev": "tsx watch src/server.ts",
     "build": "tsc",
     "start": "node dist/server.js",
-    "test": "tsx --test tests/models.test.ts tests/auth.test.ts tests/donor/d-donor.test.ts"
+    "create-admin": "tsx src/scripts/create-admin.ts",
+    "test": "tsx --test tests/models.test.ts tests/auth.test.ts tests/donor/d-donor.test.ts tests/admin/a-admin.test.ts"
   },
   "private": true,
   "dependencies": {

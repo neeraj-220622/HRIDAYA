@@ -88,3 +88,15 @@ erDiagram
   - Fields: `donorId` (ref `User`, always derived from JWT), `actualDonorName`, `needId` (ref `DonorNeed`), `needTitle`, `category`, `institutionId` (ref `Institution`), `institutionName`, `institutionAddress`, `quantity`, `unit`, `contributionType` (`INDIVIDUAL | COMMUNITY`), `communityId` (optional ref `DonorCommunity`), `communityName`, `status` (`SUBMITTED | ACCEPTED | IN_TRANSIT | RECEIVED | CANCELLED`), `method`, `scheduledDateLabel`, `scheduledTimeSlot`, `submittedAtLabel`, `receivedAtLabel`, `receiptRemarks`, `note`, `timestamps`.
   - Indexes: `{ donorId: 1, createdAt: -1 }`, `{ communityId: 1, contributionType: 1, createdAt: -1 }`, `{ needId: 1, createdAt: -1 }`, `{ institutionId: 1 }`.
 - **`DonorProfile`** (`donorprofiles`), **`CommunityDrive`** (`communitydrives`), **`SpecialOccasionRequest`** (`specialoccasionrequests`): supporting donor onboarding, community drives, and occasion visit requests.
+
+---
+
+## 5. Admin & Verification Collections (`hridaya_db`, `server/src/features/admin/`)
+
+- **`Restaurant`** (`restaurants` collection, `a-restaurant.model.ts`):
+  - Reuses existing `restaurants` collection (`userId`, `restaurantName`, `businessType`, `ownerName`, `mobileNumber`, `city`, `state`, `fssaiNumber`, `fssaiCategory`, `privateDocuments`, `applicationStatus`: `SUBMITTED | PENDING | UNDER_REVIEW | CORRECTIONS_REQUIRED | APPROVED | REJECTED`, `submittedAt`, `timestamps`).
+- **`InstitutionDocRecord`** (`institutiondocuments` collection, `a-institution-doc.model.ts`):
+  - Private document metadata (`ownerUserId`, `institutionId`, `category`, `originalFileName`, `storageKey`, `storageDriver`, `mimeType`, `sizeBytes`, `sha256`).
+- **`InspectionAssignment`** (`inspectionassignments` collection), **`InspectionReport`** (`inspectionreports` collection), **`FieldOfficerMeta`** (`fieldofficermetas` collection), **`AdminAuditLog`** (`adminauditlogs` collection) in `a-inspection.models.ts`:
+  - Manage Field Officer assignments, generated inspection reports (`reportCode`, `verifiedCapacity`, ratings, `checklistItems`, `recommendation`), and immutable Admin decision audit logs.
+- **`FoodOffer`** (`foodoffers` collection) and **`PlatformComplaint`** (`complaints` collection) in `a-operations.models.ts`.
