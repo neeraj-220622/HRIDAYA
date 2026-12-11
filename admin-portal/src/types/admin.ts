@@ -53,6 +53,7 @@ export interface PrivateDocumentRef {
   mimeType: string;
   sizeBytes: number;
   uploadedAt?: string;
+  fileAvailable?: boolean;
 }
 
 export interface VerificationHistoryEntry {
@@ -143,6 +144,18 @@ export interface InspectionReportSummary {
   recommendation?: 'RECOMMEND_APPROVAL' | 'RECOMMEND_REINSPECTION' | 'RECOMMEND_REJECTION';
 }
 
+export interface RescheduleRequestSummary {
+  requestedByRole?: 'INSTITUTION_REPRESENTATIVE' | 'VERIFICATION_OFFICER';
+  requestedDate?: string;
+  requestedDateIso?: string;
+  requestedTime?: string;
+  reason: string;
+  requestedAt: string;
+  status: 'PENDING' | 'RESOLVED';
+  resolvedAt?: string;
+  resolvedNote?: string;
+}
+
 export interface InstitutionApplication {
   id: string;
   name: string;
@@ -165,9 +178,22 @@ export interface InstitutionApplication {
   isActive: boolean;
   submittedAt: string;
   documents: PrivateDocumentRef[];
+  assignmentId?: string;
+  assignmentStatus?:
+    | 'PENDING'
+    | 'ASSIGNED'
+    | 'SCHEDULED'
+    | 'IN_PROGRESS'
+    | 'RESCHEDULE_REQUESTED'
+    | 'REINSPECTION_REQUESTED'
+    | 'COMPLETED'
+    | 'CANCELLED';
+  assignedAt?: string;
   assignedOfficerId?: string;
   assignedOfficerName?: string;
   scheduledVisitAt?: string;
+  scheduledVisitIso?: string;
+  rescheduleRequest?: RescheduleRequestSummary;
   inspectionReport?: InspectionReportSummary;
   verificationHistory: VerificationHistoryEntry[];
 }

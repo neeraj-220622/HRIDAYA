@@ -31,8 +31,16 @@ import {
 import { Institution, InstitutionType } from '../models/institution.model';
 import { User } from '../models/user.model';
 import { toSafeUser } from './auth.service';
-import { syncInstitutionVerificationTrackingFromCanonical } from './canonicalVerification.service';
+import {
+  canExecuteModelMethod,
+  syncInstitutionVerificationTrackingFromCanonical,
+} from './canonicalVerification.service';
 import type { FieldOfficerRegisterInput } from '../validators/fieldOfficerAuth.validator';
+import {
+  checkPrivateBinaryExists,
+  openPrivateBinaryForDelivery,
+  type ResolvedPrivateBinary,
+} from './privateDocumentStorage.service';
 
 interface RawInstitutionDoc {
   _id: Types.ObjectId;
@@ -101,14 +109,61 @@ async function loadInstitutionSnapshotData(institutionId: Types.ObjectId) {
     }
   }
 
-  const submittedDocuments = (inst.documents ?? []).map((doc, idx) => ({
-    documentId: (doc.documentId ?? `doc-${idx + 1}`).toString(),
-    category: doc.category ?? 'DOCUMENT',
-    originalFileName: doc.originalFileName ?? `document-${idx + 1}`,
-    mimeType: doc.mimeType ?? 'application/octet-stream',
-    sizeBytes: doc.sizeBytes ?? 0,
-    uploadedAt: doc.uploadedAt,
-  }));
+  const docMetaMap = new Map<string, { storageKey?: string; gridFsFileId?: string }>();
+  const docIdsForLookup = (inst.documents ?? [])
+    .map((d) => d.documentId?.toString())
+    .filter((id): id is string => Boolean(id && Types.ObjectId.isValid(id)));
+
+  if (
+    docIdsForLookup.length > 0 &&
+    canExecuteModelMethod(InstitutionDocumentModel, 'find')
+  ) {
+    try {
+      const records = await InstitutionDocumentModel.find({
+        _id: { $in: docIdsForLookup.map((id) => new Types.ObjectId(id)) },
+      })
+        .select('+storageKey +gridFsFileId')
+        .lean();
+      for (const rec of records) {
+        docMetaMap.set(rec._id.toString(), {
+          storageKey: rec.storageKey,
+          gridFsFileId: (rec as { gridFsFileId?: string }).gridFsFileId,
+        });
+      }
+    } catch {
+      // Fallback safely to embedded storageKey when mocked without find()
+    }
+  }
+
+  const submittedDocuments = await Promise.all(
+    (inst.documents ?? []).map(async (doc, idx) => {
+      const docId = (doc.documentId ?? `doc-${idx + 1}`).toString();
+      const recMeta = docMetaMap.get(docId);
+      const storageKey = doc.storageKey ?? recMeta?.storageKey;
+      const gridFsFileId = recMeta?.gridFsFileId;
+      let fileAvailable = false;
+      if (storageKey || gridFsFileId) {
+        try {
+          fileAvailable = await checkPrivateBinaryExists({
+            gridFsFileId,
+            storageKey,
+            extraLocalRoots: [resolvePrivateStorageDirectory()],
+          });
+        } catch {
+          fileAvailable = false;
+        }
+      }
+      return {
+        documentId: docId,
+        category: doc.category ?? 'DOCUMENT',
+        originalFileName: doc.originalFileName ?? `document-${idx + 1}`,
+        mimeType: doc.mimeType ?? 'application/octet-stream',
+        sizeBytes: doc.sizeBytes ?? 0,
+        uploadedAt: doc.uploadedAt,
+        fileAvailable,
+      };
+    })
+  );
 
   return {
     raw: inst,
@@ -239,6 +294,22 @@ export async function getOfficerDashboard(officerId: string) {
   const enrichedAssignments = assignments.map((a) => {
     const inst = instMap.get(a.institutionId.toString());
     const scheduledDate = a.scheduledDate ?? a.scheduledAt;
+    const req = a.rescheduleRequest
+      ? {
+          requestedByRole:
+            a.rescheduleRequest.requestedByRole ??
+            ('VERIFICATION_OFFICER' as const),
+          requestedDate: a.rescheduleRequest.requestedDate,
+          requestedTime: a.rescheduleRequest.requestedTime,
+          reason: a.rescheduleRequest.reason,
+          requestedAt: a.rescheduleRequest.requestedAt,
+          status:
+            a.rescheduleRequest.status ??
+            (a.status === 'RESCHEDULE_REQUESTED' ? 'PENDING' : 'RESOLVED'),
+          resolvedAt: a.rescheduleRequest.resolvedAt,
+          resolvedNote: a.rescheduleRequest.resolvedNote,
+        }
+      : undefined;
     return {
       id: a._id.toString(),
       institutionId: a.institutionId.toString(),
@@ -252,6 +323,7 @@ export async function getOfficerDashboard(officerId: string) {
       scheduledDate,
       scheduledTimeSlot: a.scheduledTimeSlot,
       status: a.status,
+      rescheduleRequest: req,
     };
   });
 
@@ -261,6 +333,14 @@ export async function getOfficerDashboard(officerId: string) {
     if (Number.isNaN(d.getTime())) return false;
     return d >= todayStart && d <= todayEnd && a.status !== 'COMPLETED' && a.status !== 'CANCELLED';
   });
+
+  const pendingRescheduleRequests = enrichedAssignments.filter(
+    (a) =>
+      a.status !== 'COMPLETED' &&
+      a.status !== 'CANCELLED' &&
+      (a.status === 'RESCHEDULE_REQUESTED' ||
+        a.rescheduleRequest?.status === 'PENDING')
+  );
 
   return {
     officer: {
@@ -279,6 +359,7 @@ export async function getOfficerDashboard(officerId: string) {
       completedReports: totalCompletedReports,
     },
     todaysSchedule,
+    pendingRescheduleRequests,
     recentAssignments: enrichedAssignments.slice(0, 5),
     recentReports: reports.map((r) => ({
       id: r._id.toString(),
@@ -348,6 +429,21 @@ export async function listOfficerAssignments(
         scheduledDate: a.scheduledDate ?? a.scheduledAt,
         scheduledTimeSlot: a.scheduledTimeSlot,
         status: a.status,
+        rescheduleRequest: a.rescheduleRequest
+          ? {
+              requestedByRole:
+                a.rescheduleRequest.requestedByRole ?? 'VERIFICATION_OFFICER',
+              requestedDate: a.rescheduleRequest.requestedDate,
+              requestedTime: a.rescheduleRequest.requestedTime,
+              reason: a.rescheduleRequest.reason,
+              requestedAt: a.rescheduleRequest.requestedAt,
+              status:
+                a.rescheduleRequest.status ??
+                (a.status === 'RESCHEDULE_REQUESTED' ? 'PENDING' : 'RESOLVED'),
+              resolvedAt: a.rescheduleRequest.resolvedAt,
+              resolvedNote: a.rescheduleRequest.resolvedNote,
+            }
+          : undefined,
         activeVisitId: visitMap.get(a._id.toString()) ?? null,
       };
     })
@@ -425,7 +521,11 @@ export async function getInstitutionDocumentForOfficer(
   assignmentId: string,
   documentId: string,
   officerId: string
-): Promise<{ absolutePath: string; mimeType: string; originalName: string }> {
+): Promise<{
+  binary: ResolvedPrivateBinary;
+  mimeType: string;
+  originalName: string;
+}> {
   const assignment = await assertOfficerOwnsAssignment(assignmentId, officerId);
   const inst = (await Institution.findById(assignment.institutionId)
     .select('+documents')
@@ -444,7 +544,7 @@ export async function getInstitutionDocumentForOfficer(
         _id: new Types.ObjectId(documentId),
         institutionId: assignment.institutionId,
       })
-        .select('+storageKey')
+        .select('+storageKey +gridFsFileId')
         .lean()
     : null;
 
@@ -456,30 +556,35 @@ export async function getInstitutionDocumentForOfficer(
     docRecord = await InstitutionDocumentModel.findById(
       String(embeddedMatch.documentId)
     )
-      .select('+storageKey')
+      .select('+storageKey +gridFsFileId')
       .lean();
   }
 
   const storageKey = docRecord?.storageKey ?? embeddedMatch?.storageKey;
-  if (!storageKey) {
-    throw new AppError('Document file is not stored locally for preview', 404);
+  const gridFsFileId = (docRecord as { gridFsFileId?: string } | null)?.gridFsFileId;
+  const originalName =
+    docRecord?.originalFileName ??
+    embeddedMatch?.originalFileName ??
+    'institution-document';
+
+  if (!storageKey && !gridFsFileId) {
+    throw new AppError('Document file reference is missing', 404, 'DOCUMENT_FILE_MISSING');
   }
 
-  const absolutePath = resolveInstitutionDocumentFilePath(storageKey);
-  if (!absolutePath) {
-    throw new AppError('Document file is not stored locally for preview', 404);
-  }
+  const binary = await openPrivateBinaryForDelivery({
+    gridFsFileId,
+    storageKey,
+    originalFileName: originalName,
+    extraLocalRoots: [resolvePrivateStorageDirectory()],
+  });
 
   return {
-    absolutePath,
+    binary,
     mimeType:
       docRecord?.mimeType ??
       embeddedMatch?.mimeType ??
       'application/octet-stream',
-    originalName:
-      docRecord?.originalFileName ??
-      embeddedMatch?.originalFileName ??
-      'institution-document',
+    originalName,
   };
 }
 
@@ -590,8 +695,10 @@ export async function requestAssignmentReschedule(
   assignment.status = 'RESCHEDULE_REQUESTED';
   assignment.rescheduleRequest = {
     requestedDate: input.requestedDate,
+    requestedByRole: 'VERIFICATION_OFFICER',
     reason: input.reason,
     requestedAt: now,
+    status: 'PENDING',
   };
   assignment.auditTrail.push({
     action: 'RESCHEDULE_REQUESTED',
@@ -775,7 +882,11 @@ export async function getEvidenceFileForOfficer(
   visitId: string,
   evidenceId: string,
   officerId: string
-): Promise<{ absolutePath: string; mimeType: string; originalName: string }> {
+): Promise<{
+  binary: ResolvedPrivateBinary;
+  mimeType: string;
+  originalName: string;
+}> {
   await assertOfficerOwnsVisit(visitId, officerId);
   if (!Types.ObjectId.isValid(evidenceId)) {
     throw new AppError('Invalid evidence identifier', 400);
@@ -790,8 +901,14 @@ export async function getEvidenceFileForOfficer(
     throw new AppError('Evidence item not found', 404);
   }
 
+  const binary = await openPrivateBinaryForDelivery({
+    storageKey: evidence.storageKey,
+    originalFileName: evidence.originalName,
+    extraLocalRoots: [path.resolve(env.UPLOAD_DIR, 'inspection-evidence')],
+  });
+
   return {
-    absolutePath: resolvePrivateEvidencePath(evidence.storageKey),
+    binary,
     mimeType: evidence.mimeType,
     originalName: evidence.originalName,
   };

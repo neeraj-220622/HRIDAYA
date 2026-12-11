@@ -190,6 +190,34 @@ export async function deleteInstitutionDocument(documentId: string): Promise<voi
   await api.delete(`/institutions/documents/${documentId}`);
 }
 
+export async function reuploadInstitutionDocument(
+  documentId: string,
+  file: File
+): Promise<UploadedDocumentRecord> {
+  const formData = new FormData();
+  formData.append('file', file);
+
+  const response = await api.post<InstitutionDocumentUploadResponse>(
+    `/institutions/documents/${documentId}/reupload`,
+    formData,
+    {
+      timeout: 30000,
+      headers: {
+        'Content-Type': undefined,
+      },
+    }
+  );
+
+  const body = response.data;
+  if (!body?.success || !body.data?.document) {
+    throw new Error(
+      body?.message || 'Unexpected response while re-uploading verification document.'
+    );
+  }
+
+  return body.data.document;
+}
+
 export async function fetchPrivateDocumentObjectUrl(
   contentPath: string
 ): Promise<{ objectUrl: string; mimeType: string }> {

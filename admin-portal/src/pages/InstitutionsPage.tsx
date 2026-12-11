@@ -19,13 +19,14 @@ import {
 import { Button } from '../components/common/Button';
 import { EmptyState } from '../components/common/EmptyState';
 import { EndpointBanner } from '../components/common/EndpointBanner';
-import { StatusBadge } from '../components/common/StatusBadge';
+import { DecisionWatermark, StatusBadge } from '../components/common/StatusBadge';
 import {
   assignInstitutionOfficer,
   fetchFieldOfficers,
   fetchInstitutionInspectionReport,
   fetchInstitutions,
   fetchPrivateDocumentBlob,
+  reassignInspectionAssignment,
   submitInstitutionDecision,
 } from '../services/admin.service';
 import type {
@@ -75,6 +76,7 @@ export function InstitutionsPage() {
   const [decisionRemarks, setDecisionRemarks] = useState('');
   const [actionFeedback, setActionFeedback] = useState<string | null>(null);
   const [isMutating, setIsMutating] = useState(false);
+  const [isReassignOpen, setIsReassignOpen] = useState(false);
 
   const [fetchedReports, setFetchedReports] = useState<
     Record<string, InspectionReportSummary | null>
@@ -168,6 +170,15 @@ export function InstitutionsPage() {
   useEffect(() => {
     setReportNotice(null);
     setShowFullReportModal(false);
+    setIsReassignOpen(false);
+    if (selected?.assignedOfficerId) {
+      setAssignOfficerId(selected.assignedOfficerId);
+    }
+    if (selected?.rescheduleRequest?.status === 'PENDING' && selected.rescheduleRequest.requestedDateIso) {
+      setVisitDate(selected.rescheduleRequest.requestedDateIso.split('T')[0]);
+    } else if (selected?.scheduledVisitIso) {
+      setVisitDate(selected.scheduledVisitIso.split('T')[0]);
+    }
     if (
       panelTab === 'verification' &&
       selected &&
@@ -218,6 +229,27 @@ export function InstitutionsPage() {
     if (!selected || !assignOfficerId) return;
     setIsMutating(true);
     setActionFeedback(null);
+    if (
+      isReassignOpen &&
+      selected.assignmentId &&
+      selected.assignmentStatus !== 'COMPLETED' &&
+      selected.assignmentStatus !== 'CANCELLED'
+    ) {
+      const res = await reassignInspectionAssignment(selected.assignmentId, {
+        officerId: assignOfficerId,
+        scheduledAt: visitDate,
+      });
+      if (res.status === 'LIVE') {
+        setIsReassignOpen(false);
+        await load();
+        setActionFeedback('Inspection rescheduled / reassigned from backend.');
+      } else {
+        setActionFeedback(res.message || 'Unable to reassign inspection.');
+      }
+      setIsMutating(false);
+      return;
+    }
+
     const res = await assignInstitutionOfficer(selected.id, {
       officerId: assignOfficerId,
       scheduledVisitAt: visitDate,
@@ -226,6 +258,8 @@ export function InstitutionsPage() {
       setInstitutions((prev) =>
         prev.map((i) => (i.id === res.data!.id ? res.data! : i))
       );
+      setIsReassignOpen(false);
+      await load();
       setActionFeedback('Field Officer assigned and physical visit scheduled.');
     } else {
       setActionFeedback(res.message || 'Unable to assign Field Officer.');
@@ -335,11 +369,12 @@ export function InstitutionsPage() {
               {filtered.map((inst) => {
                 const isSelected = selected?.id === inst.id;
                 return (
-                  <li key={inst.id}>
+                  <li key={inst.id} className="relative overflow-hidden">
+                    <DecisionWatermark status={inst.verificationStatus} compact />
                     <button
                       type="button"
                       onClick={() => handleSelectInstitution(inst.id)}
-                      className={`w-full cursor-pointer px-4 py-3.5 text-left transition-colors ${
+                      className={`relative z-10 w-full cursor-pointer px-4 py-3.5 text-left transition-colors ${
                         isSelected
                           ? 'border-l-4 border-l-[#B85F38] bg-[#F2D9C9]/45'
                           : 'hover:bg-[#F6E8DF]/60'
@@ -359,6 +394,12 @@ export function InstitutionsPage() {
                               ? ` · Officer: ${inst.assignedOfficerName}`
                               : ''}
                           </p>
+                          {inst.rescheduleRequest?.status === 'PENDING' && (
+                            <p className="mt-1 inline-flex items-center gap-1 rounded-full border border-[#C26A3F]/45 bg-[#F2D9C9] px-2 py-0.5 text-[10px] font-bold text-[#8E2A1E]">
+                              <CalendarClock className="h-3 w-3" />
+                              Reschedule Requested ({inst.rescheduleRequest.requestedDate ?? 'Date requested'})
+                            </p>
+                          )}
                         </div>
                         <StatusBadge status={inst.verificationStatus} />
                       </div>
@@ -373,9 +414,10 @@ export function InstitutionsPage() {
           {selected && (
             <div
               ref={inspectorRef}
-              className="scroll-mt-24 space-y-5 rounded-2xl border border-[#EBD4C6] bg-[#FCF4EE] p-4 sm:p-6 xl:sticky xl:top-20 xl:col-span-7"
+              className="relative scroll-mt-24 space-y-5 overflow-hidden rounded-2xl border border-[#EBD4C6] bg-[#FCF4EE] p-4 sm:p-6 xl:sticky xl:top-20 xl:col-span-7"
             >
-              <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#EBD4C6] pb-4">
+              <DecisionWatermark status={selected.verificationStatus} />
+              <div className="relative z-10 flex flex-wrap items-start justify-between gap-3 border-b border-[#EBD4C6] pb-4">
                 <div>
                   <h2 className="font-display text-2xl text-[#2B1A12]">
                     {selected.name}
@@ -412,7 +454,7 @@ export function InstitutionsPage() {
               </div>
 
               {panelTab === 'overview' ? (
-                <div className="space-y-5">
+                <div className="relative z-10 space-y-5">
                   <dl className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-2">
                     <div>
                       <dt className="text-[#8A6A5C]">Representative</dt>
@@ -455,11 +497,16 @@ export function InstitutionsPage() {
                         {(selected.documents ?? []).map((doc) => (
                           <li
                             key={doc.id}
-                            className="flex items-center justify-between gap-3 px-3.5 py-2.5 text-xs"
+                            className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5 text-xs"
                           >
-                            <span className="inline-flex items-center gap-2 font-medium text-[#2B1A12]">
-                              <FileText className="h-3.5 w-3.5 text-[#B85F38]" />
-                              {doc.originalFileName}
+                            <span className="inline-flex min-w-0 items-center gap-2 font-medium text-[#2B1A12]">
+                              <FileText className="h-3.5 w-3.5 shrink-0 text-[#B85F38]" />
+                              <span className="truncate">{doc.originalFileName}</span>
+                              {doc.fileAvailable === false && (
+                                <span className="rounded-full border border-[#A8382A]/35 bg-[#A8382A]/10 px-2 py-0.5 text-[10px] font-bold text-[#A8382A]">
+                                  Missing on server host
+                                </span>
+                              )}
                             </span>
                             <button
                               type="button"
@@ -517,19 +564,134 @@ export function InstitutionsPage() {
                   )}
                 </div>
               ) : (
-                <div className="space-y-5">
-                  {selected.assignedOfficerName && (
-                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#EBD4C6] bg-[#FCF4EE] px-4 py-2.5 text-xs">
-                      <span className="inline-flex items-center gap-1.5 font-semibold text-[#3A2016]">
-                        <UserCheck className="h-3.5 w-3.5 text-[#B85F38]" />
-                        Assigned Officer: {selected.assignedOfficerName}
-                      </span>
-                      {selected.scheduledVisitAt && (
-                        <span className="inline-flex items-center gap-1 text-[#8A6A5C]">
-                          <CalendarClock className="h-3.5 w-3.5" />
-                          Visit: {selected.scheduledVisitAt}
+                <div className="relative z-10 space-y-5">
+                  {selected.assignedOfficerId && (
+                    <div className="rounded-xl border border-[#EBD4C6] bg-[#FCF4EE] p-4 text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1.5 font-bold text-[#3A2016]">
+                          <UserCheck className="h-4 w-4 text-[#B85F38]" />
+                          Assigned Field Officer: {selected.assignedOfficerName ?? 'Assigned Officer'}
                         </span>
+                        {selected.assignmentStatus && (
+                          <StatusBadge status={selected.assignmentStatus} />
+                        )}
+                      </div>
+                      <div className="mt-2 flex flex-wrap items-center gap-4 text-[11px] text-[#8A6A5C]">
+                        {selected.assignedAt && (
+                          <span>Assigned: <strong className="text-[#2B1A12]">{selected.assignedAt}</strong></span>
+                        )}
+                        {selected.scheduledVisitAt && (
+                          <span className="inline-flex items-center gap-1">
+                            <CalendarClock className="h-3.5 w-3.5 text-[#B85F38]" />
+                            Scheduled Visit: <strong className="text-[#2B1A12]">{selected.scheduledVisitAt}</strong>
+                          </span>
+                        )}
+                      </div>
+                      {!isReassignOpen &&
+                        selected.assignmentStatus !== 'COMPLETED' &&
+                        selected.assignmentStatus !== 'CANCELLED' &&
+                        selected.assignmentStatus !== 'REINSPECTION_REQUESTED' &&
+                        selected.verificationStatus !== 'APPROVED' &&
+                        selected.verificationStatus !== 'REJECTED' && (
+                          <div className="mt-3 flex items-center justify-between border-t border-[#EBD4C6]/75 pt-2.5">
+                            <span className="font-semibold text-[#3A2016]">
+                              Officer already assigned
+                            </span>
+                            <Button
+                              type="button"
+                              variant="secondary"
+                              className="min-h-[32px] px-3 py-1 text-xs"
+                              onClick={() => setIsReassignOpen(true)}
+                            >
+                              Reassign / Reschedule
+                            </Button>
+                          </div>
+                        )}
+                    </div>
+                  )}
+
+                  {selected.rescheduleRequest && (
+                    <div
+                      className={`rounded-xl border p-4 text-xs ${
+                        selected.rescheduleRequest.status === 'PENDING'
+                          ? 'border-[#C26A3F]/50 bg-[#F2D9C9]/65'
+                          : 'border-[#EBD4C6] bg-[#F6E8DF]/55'
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="inline-flex items-center gap-1.5 font-bold text-[#3A2016]">
+                          <CalendarClock className="h-4 w-4 text-[#B85F38]" />
+                          Visit Reschedule Request ({selected.name})
+                        </p>
+                        <StatusBadge
+                          status={selected.rescheduleRequest.status}
+                          label={
+                            selected.rescheduleRequest.status === 'PENDING'
+                              ? 'Pending Reschedule'
+                              : 'Resolved'
+                          }
+                        />
+                      </div>
+                      <dl className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                        <div>
+                          <dt className="text-[11px] text-[#8A6A5C]">Requested By</dt>
+                          <dd className="font-semibold text-[#2B1A12]">
+                            {selected.rescheduleRequest.requestedByRole === 'VERIFICATION_OFFICER'
+                              ? `Field Officer (${selected.assignedOfficerName ?? 'Officer'})`
+                              : 'Institution Representative'}
+                          </dd>
+                        </div>
+                        <div>
+                          <dt className="text-[11px] text-[#8A6A5C]">Original Visit Schedule</dt>
+                          <dd className="font-semibold text-[#2B1A12]">
+                            {selected.scheduledVisitAt ?? 'Not recorded'}
+                          </dd>
+                        </div>
+                        <div>
+                          <dt className="text-[11px] text-[#8A6A5C]">Requested New Date &amp; Time</dt>
+                          <dd className="font-semibold text-[#2B1A12]">
+                            {selected.rescheduleRequest.requestedDate ?? 'Unspecified'}
+                            {selected.rescheduleRequest.requestedTime
+                              ? ` · ${selected.rescheduleRequest.requestedTime}`
+                              : ''}
+                          </dd>
+                        </div>
+                        <div>
+                          <dt className="text-[11px] text-[#8A6A5C]">Assigned Field Officer</dt>
+                          <dd className="font-semibold text-[#2B1A12]">
+                            {selected.assignedOfficerName ?? 'Unassigned'}
+                          </dd>
+                        </div>
+                      </dl>
+                      <p className="mt-2 text-[11px] text-[#3A2016]">
+                        <strong>Reason:</strong> {selected.rescheduleRequest.reason}
+                      </p>
+                      {selected.rescheduleRequest.resolvedNote && (
+                        <p className="mt-1 text-[11px] text-[#8A6A5C]">
+                          {selected.rescheduleRequest.resolvedNote}
+                        </p>
                       )}
+                      {selected.rescheduleRequest.status === 'PENDING' &&
+                        selected.verificationStatus !== 'APPROVED' &&
+                        selected.verificationStatus !== 'REJECTED' && (
+                          <div className="mt-3 flex flex-wrap gap-2">
+                            <Button
+                              type="button"
+                              variant="secondary"
+                              className="min-h-[32px] px-3 py-1 text-xs"
+                              onClick={() => {
+                                if (selected.rescheduleRequest?.requestedDateIso) {
+                                  setVisitDate(
+                                    selected.rescheduleRequest.requestedDateIso.split('T')[0]
+                                  );
+                                }
+                                setIsReassignOpen(true);
+                              }}
+                            >
+                              Update Schedule / Reassign Officer
+                            </Button>
+                          </div>
+                        )}
                     </div>
                   )}
 
@@ -838,15 +1000,33 @@ export function InstitutionsPage() {
                     </div>
                   )}
 
-                  {(!activeReport ||
-                    selected.verificationStatus === 'REINSPECTION_REQUESTED') && (
+                  {(!selected.assignedOfficerId ||
+                    selected.assignmentStatus === 'CANCELLED' ||
+                    selected.assignmentStatus === 'REINSPECTION_REQUESTED' ||
+                    selected.verificationStatus === 'REINSPECTION_REQUESTED' ||
+                    isReassignOpen) &&
+                    selected.verificationStatus !== 'APPROVED' &&
+                    selected.verificationStatus !== 'REJECTED' && (
                     <div className="space-y-2.5 rounded-xl border border-[#EBD4C6] bg-[#F6E8DF]/55 p-4">
-                      <p className="inline-flex items-center gap-1.5 text-xs font-bold text-[#3A2016]">
-                        <UserCheck className="h-3.5 w-3.5 text-[#B85F38]" />
-                        {selected.verificationStatus === 'REINSPECTION_REQUESTED'
-                          ? 'Reassign Field Officer for Re-inspection'
-                          : 'Assign Field Officer'}
-                      </p>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="inline-flex items-center gap-1.5 text-xs font-bold text-[#3A2016]">
+                          <UserCheck className="h-3.5 w-3.5 text-[#B85F38]" />
+                          {selected.verificationStatus === 'REINSPECTION_REQUESTED'
+                            ? 'Reassign Field Officer for Re-inspection'
+                            : isReassignOpen
+                              ? 'Reassign or Reschedule Field Officer'
+                              : 'Assign Field Officer'}
+                        </p>
+                        {isReassignOpen && (
+                          <button
+                            type="button"
+                            onClick={() => setIsReassignOpen(false)}
+                            className="cursor-pointer text-[11px] font-semibold text-[#8A6A5C] hover:underline"
+                          >
+                            Cancel
+                          </button>
+                        )}
+                      </div>
                       <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                         <select
                           aria-label="Select Field Officer"
@@ -877,7 +1057,7 @@ export function InstitutionsPage() {
                           disabled={isMutating || !assignOfficerId}
                           onClick={() => void handleAssignOfficer()}
                         >
-                          Assign
+                          {isReassignOpen ? 'Save Schedule' : 'Assign'}
                         </Button>
                       </div>
                     </div>

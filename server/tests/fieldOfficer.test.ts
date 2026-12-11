@@ -21,6 +21,7 @@ import { env } from '../src/config/env';
 import { signAuthToken } from '../src/services/auth.service';
 import { User } from '../src/models/user.model';
 import { Institution } from '../src/models/institution.model';
+import { InstitutionDocumentModel } from '../src/features/institution/i-institution-document.model';
 import {
   InspectionAssignment,
   InspectionVisit,
@@ -316,6 +317,10 @@ test('Start visit loads dynamic ORPHANAGE vs OLD_AGE_HOME checklist and generate
     assert.ok(extractedText.includes('HRIDAYA'));
     assert.ok(extractedText.includes('FIELD OFFICER DECLARATION'));
     assert.ok(extractedText.includes('Page 1 of'));
+    assert.equal(extractedText.includes('PENDING ADMIN REVIEW'), false);
+    assert.equal(extractedText.includes('Status:'), false);
+    const actualPageCount = (rawLatin1.match(/\/Type\s*\/Page[^s]/g) || []).length;
+    assert.ok(actualPageCount >= 1 && actualPageCount <= 3, `Expected compact PDF page count, got ${actualPageCount}`);
   } finally {
     (User as unknown as { findById: unknown }).findById = origUserFind;
     (InspectionAssignment as unknown as { findById: unknown }).findById = origAssignFind;
@@ -827,5 +832,242 @@ test('GET /api/field-officer/history and /reports/:reportId enforce ownership an
     (User as unknown as { findById: unknown }).findById = origUserFind;
     (InspectionReport as unknown as { find: unknown }).find = origReportFind;
     (InspectionReport as unknown as { findById: unknown }).findById = origReportFindById;
+  }
+});
+
+test('Field Officer PDF pagination produces exact page counts without trailing blank pages across report sizes', async () => {
+  const { generateInspectionReportPdf } = await import(
+    '../src/services/inspectionPdf.service'
+  );
+  const buildSampleReport = (count: number, longObs = false, evCount = 0) => ({
+    reportCode: 'HRD-INSP-20261211-9001',
+    visitId: new Types.ObjectId(),
+    assignmentId: new Types.ObjectId(),
+    institutionId: new Types.ObjectId(),
+    officerId: new Types.ObjectId(),
+    visitNumber: 1,
+    institutionSnapshot: {
+      name: 'Hope Care Home',
+      institutionType: 'ORPHANAGE' as const,
+      registrationNumber: 'REG-2026-09',
+      description: 'Residential care institution',
+      residentCapacity: 40,
+      contactEmail: 'care@hope.org',
+      contactPhone: '9876543210',
+      addressText: '12 Anna Salai, Chennai, Tamil Nadu',
+      representativeName: 'Lakshmi Menon',
+      representativeDesignation: 'Director',
+      submittedDocuments: [],
+    },
+    officerSnapshot: {
+      name: 'Ravi Officer',
+      email: 'ravi@hridaya.org',
+      phone: '9888888888',
+    },
+    checklistVersion: '2.0',
+    commonFindings: [],
+    categoryFindings: Array.from({ length: count }, (_, idx) => ({
+      itemId: `item-${idx + 1}`,
+      sectionKey: 'IDENTITY_REGISTRATION',
+      scope: 'INSTITUTION_SPECIFIC' as const,
+      label: `Inspection verification check #${idx + 1} with realistic multiline text.`,
+      result: 'VERIFIED' as const,
+      observedValue: 'Yes',
+      remarks: 'Verified physically on premise.',
+      evidenceIds: [],
+    })),
+    summaryCounts: {
+      verified: count,
+      notVerified: 0,
+      needsClarification: 0,
+      notApplicable: 0,
+      total: count,
+    },
+    issuesIdentified: [],
+    clarificationRequirements: [],
+    overallSummary: longObs
+      ? 'Detailed physical findings across dormitories, kitchen, fire exits, and records. '.repeat(20)
+      : 'Concise physical verification summary.',
+    evidenceReferences: Array.from({ length: evCount }, (_, idx) => ({
+      evidenceId: `ev-${idx + 1}`,
+      category: 'EXTERIOR' as const,
+      description: `Exterior photo ${idx + 1}`,
+      originalName: `photo-${idx + 1}.jpg`,
+      uploadedAt: new Date(),
+    })),
+    overallOutcome: 'COMPLIANT' as const,
+    adminReviewStatus: 'PENDING_ADMIN_REVIEW' as const,
+    startedAt: new Date('2026-12-11T09:00:00.000Z'),
+    submittedAt: new Date('2026-12-11T10:30:00.000Z'),
+  });
+
+  const countPdfPages = (buf: Buffer) =>
+    (buf.toString('latin1').match(/\/Type\s*\/Page[^s]/g) || []).length;
+
+  const shortPdf = await generateInspectionReportPdf(buildSampleReport(1) as never);
+  assert.equal(countPdfPages(shortPdf), 1);
+
+  const twoPagePdf = await generateInspectionReportPdf(buildSampleReport(8) as never);
+  assert.equal(countPdfPages(twoPagePdf), 2);
+
+  const longPdf = await generateInspectionReportPdf(
+    buildSampleReport(24, true, 4) as never
+  );
+  const longPages = countPdfPages(longPdf);
+  assert.ok(longPages >= 2 && longPages <= 3, `Expected 2-3 pages without blanks, got ${longPages}`);
+});
+
+test('Field Officer dashboard & assignments expose institution reschedule requests and document missing status', async () => {
+  const officerId = new Types.ObjectId().toString();
+  const assignmentId = new Types.ObjectId().toString();
+  const institutionId = new Types.ObjectId().toString();
+  const missingDocId = new Types.ObjectId().toString();
+
+  const origUserFind = User.findById;
+  const origAssignFind = InspectionAssignment.find;
+  const origAssignFindById = InspectionAssignment.findById;
+  const origReportFind = InspectionReport.find;
+  const origReportCount = InspectionReport.countDocuments;
+  const origInstFind = Institution.find;
+  const origInstFindById = Institution.findById;
+  const origVisitFind = InspectionVisit.find;
+  const origDocFindOne = InstitutionDocumentModel.findOne;
+  const origDocFindById = InstitutionDocumentModel.findById;
+
+  const rescheduleAssignment = {
+    _id: new Types.ObjectId(assignmentId),
+    institutionId: new Types.ObjectId(institutionId),
+    officerId: new Types.ObjectId(officerId),
+    visitNumber: 1,
+    visitPurpose: 'INITIAL_VERIFICATION',
+    scheduledDate: new Date('2026-12-15T10:00:00.000Z'),
+    scheduledTimeSlot: '10:00 AM - 12:00 PM',
+    status: 'RESCHEDULE_REQUESTED',
+    rescheduleRequest: {
+      requestedByRole: 'INSTITUTION_REPRESENTATIVE',
+      requestedDate: '2026-12-20T00:00:00.000Z',
+      requestedTime: '2:00 PM - 4:00 PM',
+      reason: 'Trust board inspection conflict on original date.',
+      requestedAt: new Date('2026-12-11T08:00:00.000Z'),
+      status: 'PENDING',
+    },
+  };
+
+  (User as unknown as { findById: unknown }).findById = (id: string) => {
+    const officerRecord = {
+      _id: new Types.ObjectId(id),
+      id,
+      name: 'Officer One',
+      email: 'o1@hridaya.org',
+      phone: '9876543210',
+      role: 'VERIFICATION_OFFICER',
+      isActive: true,
+    };
+    return {
+      select: () => ({
+        lean: async () => officerRecord,
+        then: (cb: (v: unknown) => unknown, errCb?: (e: unknown) => unknown) =>
+          Promise.resolve(officerRecord).then(cb, errCb),
+      }),
+      then: (cb: (v: unknown) => unknown, errCb?: (e: unknown) => unknown) =>
+        Promise.resolve(officerRecord).then(cb, errCb),
+    };
+  };
+  (InspectionAssignment as unknown as { find: unknown }).find = () => ({
+    sort: () => ({ lean: async () => [rescheduleAssignment] }),
+  });
+  (InspectionAssignment as unknown as { findById: unknown }).findById = async () =>
+    rescheduleAssignment;
+  (InspectionReport as unknown as { find: unknown }).find = () => ({
+    sort: () => ({ limit: () => ({ lean: async () => [] }) }),
+  });
+  (InspectionReport as unknown as { countDocuments: unknown }).countDocuments = async () => 0;
+  (InspectionVisit as unknown as { find: unknown }).find = () => ({
+    select: () => ({ lean: async () => [] }),
+  });
+  (InstitutionDocumentModel as unknown as { findOne: unknown }).findOne = () => ({
+    select: () => ({ lean: async () => null }),
+  });
+  (InstitutionDocumentModel as unknown as { findById: unknown }).findById = () => ({
+    select: () => ({ lean: async () => null }),
+  });
+  (Institution as unknown as { find: unknown }).find = () => ({
+    select: () => ({
+      lean: async () => [
+        {
+          _id: new Types.ObjectId(institutionId),
+          name: 'Reschedule Care Home',
+          institutionType: 'ORPHANAGE',
+          address: { city: 'Chennai', state: 'Tamil Nadu' },
+          verificationStatus: 'UNDER_REVIEW',
+        },
+      ],
+    }),
+  });
+  (Institution as unknown as { findById: unknown }).findById = () => ({
+    select: () => ({
+      lean: async () => ({
+        _id: new Types.ObjectId(institutionId),
+        name: 'Reschedule Care Home',
+        institutionType: 'ORPHANAGE',
+        documents: [
+          {
+            documentId: new Types.ObjectId(missingDocId),
+            category: 'REGISTRATION_CERTIFICATE',
+            originalFileName: 'missing.pdf',
+            mimeType: 'application/pdf',
+            sizeBytes: 1024,
+            storageKey: 'nonexistent-binary-file.pdf',
+          },
+        ],
+      }),
+    }),
+    lean: async () => ({
+      _id: new Types.ObjectId(institutionId),
+      name: 'Reschedule Care Home',
+      institutionType: 'ORPHANAGE',
+      documents: [],
+      address: { city: 'Chennai', state: 'Tamil Nadu' },
+      verificationStatus: 'UNDER_REVIEW',
+    }),
+  });
+
+  try {
+    const token = signAuthToken(officerId, 'VERIFICATION_OFFICER');
+    const dashRes = await request('GET', '/api/field-officer/dashboard', { token });
+    assert.equal(dashRes.status, 200);
+    assert.equal(dashRes.data.data.pendingRescheduleRequests.length, 1);
+    assert.equal(
+      dashRes.data.data.pendingRescheduleRequests[0].rescheduleRequest.requestedTime,
+      '2:00 PM - 4:00 PM'
+    );
+
+    const listRes = await request('GET', '/api/field-officer/assignments', { token });
+    assert.equal(listRes.status, 200);
+    assert.equal(listRes.data.data.assignments[0].rescheduleRequest.status, 'PENDING');
+    assert.equal(
+      listRes.data.data.assignments[0].rescheduleRequest.requestedByRole,
+      'INSTITUTION_REPRESENTATIVE'
+    );
+
+    // Missing document binary returns 404 DOCUMENT_FILE_MISSING
+    const docRes = await request(
+      'GET',
+      `/api/field-officer/assignments/${assignmentId}/documents/${missingDocId}`,
+      { token }
+    );
+    assert.equal(docRes.status, 404);
+    assert.equal(docRes.data.code, 'DOCUMENT_FILE_MISSING');
+  } finally {
+    (User as unknown as { findById: unknown }).findById = origUserFind;
+    (InspectionAssignment as unknown as { find: unknown }).find = origAssignFind;
+    (InspectionAssignment as unknown as { findById: unknown }).findById = origAssignFindById;
+    (InspectionReport as unknown as { find: unknown }).find = origReportFind;
+    (InspectionReport as unknown as { countDocuments: unknown }).countDocuments = origReportCount;
+    (Institution as unknown as { find: unknown }).find = origInstFind;
+    (Institution as unknown as { findById: unknown }).findById = origInstFindById;
+    (InspectionVisit as unknown as { find: unknown }).find = origVisitFind;
+    (InstitutionDocumentModel as unknown as { findOne: unknown }).findOne = origDocFindOne;
+    (InstitutionDocumentModel as unknown as { findById: unknown }).findById = origDocFindById;
   }
 });

@@ -34,7 +34,6 @@ export function RestaurantReviewDonationPage() {
   const navigate = useNavigate();
   const {
     basePath,
-    isPreviewMode,
     getRequestById,
     draft,
     submitDonation,
@@ -253,9 +252,7 @@ export function RestaurantReviewDonationPage() {
           </label>
 
           <p className="mt-3 text-[11px] text-[#8A6A5C]">
-            {isPreviewMode
-              ? 'Demo Preview Mode: operational submission is disabled until verified.'
-              : 'Live Submission: eligibility checks run automatically before verified institutions can accept.'}
+            Live Submission: eligibility checks run automatically before verified institutions can accept.
           </p>
 
           {validationError && (
@@ -272,15 +269,11 @@ export function RestaurantReviewDonationPage() {
             <Button
               type="button"
               variant="primary"
-              disabled={isSubmittingDonation || isPreviewMode}
+              disabled={isSubmittingDonation}
               onClick={() => void handleConfirmSubmit()}
               className="w-full"
             >
-              {isPreviewMode
-                ? 'Submit Donation (Disabled in Demo Preview)'
-                : isSubmittingDonation
-                  ? 'Submitting...'
-                  : 'Submit Donation'}
+              {isSubmittingDonation ? 'Submitting...' : 'Submit Donation'}
             </Button>
           </div>
         </div>

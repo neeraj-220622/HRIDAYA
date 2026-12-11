@@ -176,7 +176,9 @@ export function projectCanonicalVerificationTracking(params: {
     } else if (assignment.status === 'RESCHEDULE_REQUESTED') {
       projected.visitStatus = 'RESCHEDULED';
       if (assignment.rescheduleRequest) {
-        projected.visitRescheduleRequested = true;
+        const isPendingReschedule =
+          assignment.rescheduleRequest.status !== 'RESOLVED';
+        projected.visitRescheduleRequested = isPendingReschedule;
         projected.visitRescheduleRequestedAt =
           assignment.rescheduleRequest.requestedAt ??
           existing.visitRescheduleRequestedAt;
@@ -185,6 +187,10 @@ export function projectCanonicalVerificationTracking(params: {
         );
         if (proposed) {
           projected.visitReschedulePreferredDate = proposed;
+        }
+        if (assignment.rescheduleRequest.requestedTime) {
+          projected.visitReschedulePreferredTime =
+            assignment.rescheduleRequest.requestedTime;
         }
         if (assignment.rescheduleRequest.reason) {
           projected.visitRescheduleReason = assignment.rescheduleRequest.reason;

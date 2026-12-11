@@ -5,7 +5,10 @@ import {
   createGoogleRestaurantOnboarding,
   getMyRestaurantApplication,
   getPrivateRestaurantDocumentForAdmin,
+  getPrivateRestaurantDocumentForOwner,
+  reuploadPrivateRestaurantDocument,
 } from '../services/restaurant.service';
+import { sendPrivateBinaryResponse } from '../services/privateDocumentStorage.service';
 import '../types/auth.types';
 import { asyncHandler } from '../utils/asyncHandler';
 import { restaurantDetailsSchema } from '../validators/restaurant.validator';
@@ -67,11 +70,50 @@ export const getRestaurantDocumentAdmin = asyncHandler(
     const documentId = String(req.params.documentId ?? '');
     const doc = await getPrivateRestaurantDocumentForAdmin(id, documentId);
 
-    res.setHeader('Content-Type', doc.mimeType);
-    res.setHeader(
-      'Content-Disposition',
-      `inline; filename="${doc.originalName.replace(/"/g, '')}"`
+    sendPrivateBinaryResponse(res, {
+      binary: doc.binary,
+      mimeType: doc.mimeType,
+      fileName: doc.originalName,
+    });
+  }
+);
+
+export const getMyRestaurantDocument = asyncHandler(
+  async (req: Request, res: Response): Promise<void> => {
+    if (!req.user) {
+      throw new AppError('Authentication required', 401);
+    }
+    const documentId = String(req.params.documentId ?? '');
+    const doc = await getPrivateRestaurantDocumentForOwner(req.user.id, documentId);
+
+    sendPrivateBinaryResponse(res, {
+      binary: doc.binary,
+      mimeType: doc.mimeType,
+      fileName: doc.originalName,
+    });
+  }
+);
+
+export const reuploadMyRestaurantDocument = asyncHandler(
+  async (req: Request, res: Response): Promise<void> => {
+    if (!req.user) {
+      throw new AppError('Authentication required', 401);
+    }
+    if (!req.file) {
+      throw new AppError('A replacement verification document file is required.', 400);
+    }
+
+    const documentId = String(req.params.documentId ?? '');
+    const restaurant = await reuploadPrivateRestaurantDocument(
+      req.user.id,
+      documentId,
+      req.file
     );
-    res.sendFile(doc.absolutePath);
+
+    res.status(200).json({
+      success: true,
+      message: 'Verification document replaced successfully',
+      data: { restaurant },
+    });
   }
 );

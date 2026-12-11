@@ -4,7 +4,6 @@ import {
   BadgeCheck,
   Building2,
   Compass,
-  Eye,
   Gift,
   History,
   PackageCheck,
@@ -32,7 +31,6 @@ function getTimeBasedGreeting(): string {
 export function RestaurantDashboardPage() {
   const {
     basePath,
-    isPreviewMode,
     restaurantName,
     isLoadingRestaurant,
     restaurantError,
@@ -100,17 +98,8 @@ export function RestaurantDashboardPage() {
             </div>
 
             <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-[#E9B68F] bg-[#F6E8DF] px-3.5 py-1.5 text-xs font-semibold text-[#8F4322]">
-              {isPreviewMode ? (
-                <>
-                  <Eye className="h-3.5 w-3.5 text-[#B85F38]" aria-hidden="true" />
-                  <span>Preview Mode · Verification Pending</span>
-                </>
-              ) : (
-                <>
-                  <BadgeCheck className="h-3.5 w-3.5 text-[#B85F38]" aria-hidden="true" />
-                  <span>Verified Restaurant Partner</span>
-                </>
-              )}
+              <BadgeCheck className="h-3.5 w-3.5 text-[#B85F38]" aria-hidden="true" />
+              <span>Verified Restaurant Partner</span>
             </span>
           </div>
         </section>
@@ -157,9 +146,7 @@ export function RestaurantDashboardPage() {
                   Your Recent Donations
                 </h2>
                 <p className="mt-1 text-xs text-[#8A6A5C]">
-                  {isPreviewMode
-                    ? 'Sample demo contributions (not live transactions).'
-                    : 'Your latest food offers and fulfilment status.'}
+                  Your latest food offers and fulfilment status.
                 </p>
               </div>
               <Link
@@ -176,20 +163,14 @@ export function RestaurantDashboardPage() {
                 <RestaurantEmptyState
                   icon={Gift}
                   title="No donations recorded"
-                  description={
-                    isPreviewMode
-                      ? 'No demo donations available.'
-                      : 'Click + Create Food Offer above to publish surplus food for verified institutions.'
-                  }
+                  description="Click + Create Food Offer above to publish surplus food for verified institutions."
                   action={
-                    !isPreviewMode ? (
-                      <Link
-                        to={`${basePath}/offers/new`}
-                        className="rounded-full bg-[#3A2016] px-5 py-2 text-xs font-semibold text-[#FCF4EE] hover:bg-[#B85F38]"
-                      >
-                        Create Food Offer
-                      </Link>
-                    ) : undefined
+                    <Link
+                      to={`${basePath}/offers/new`}
+                      className="rounded-full bg-[#3A2016] px-5 py-2 text-xs font-semibold text-[#FCF4EE] hover:bg-[#B85F38]"
+                    >
+                      Create Food Offer
+                    </Link>
                   }
                 />
               ) : (
@@ -208,9 +189,7 @@ export function RestaurantDashboardPage() {
                   Institutions Seeking Support
                 </h2>
                 <p className="mt-1 text-xs text-[#8A6A5C]">
-                  {isPreviewMode
-                    ? 'Sample requirements showing open institution food needs.'
-                    : 'Verified institutions nearby needing food support.'}
+                  Verified institutions nearby needing food support.
                 </p>
               </div>
               <Link
@@ -227,11 +206,7 @@ export function RestaurantDashboardPage() {
                 <RestaurantEmptyState
                   icon={Building2}
                   title="No published food requests"
-                  description={
-                    isPreviewMode
-                      ? 'No demo requests available.'
-                      : 'Verified institutional food needs appear here automatically when institutions publish requests.'
-                  }
+                  description="Verified institutional food needs appear here automatically when institutions publish requests."
                 />
               ) : (
                 featuredRequests.map((req) => (

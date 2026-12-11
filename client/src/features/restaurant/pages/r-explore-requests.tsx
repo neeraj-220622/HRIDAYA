@@ -15,7 +15,6 @@ const QUICK_FILTERS: ReadonlyArray<{ id: ExploreQuickFilter; label: string }> = 
 export function RestaurantExploreRequestsPage() {
   const {
     basePath,
-    isPreviewMode,
     quickFilter,
     setQuickFilter,
     filters,
@@ -36,11 +35,7 @@ export function RestaurantExploreRequestsPage() {
     <RestaurantShell
       activeSection="explore"
       title="Explore Food Requests"
-      subtitle={
-        isPreviewMode
-          ? 'Sample requirements from verified institutions (demo data).'
-          : 'Verified institutions seeking food contributions.'
-      }
+      subtitle="Verified institutions seeking food contributions."
       backTo={basePath}
       headerRight={
         <Link

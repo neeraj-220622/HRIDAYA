@@ -270,6 +270,41 @@ export async function getMyRestaurantApplication(): Promise<RestaurantApplicatio
   return body.data.restaurant ?? null;
 }
 
+export async function reuploadRestaurantDocument(
+  documentId: string,
+  file: File
+): Promise<RestaurantApplicationSummary> {
+  const formData = new FormData();
+  formData.append('file', file);
+
+  const response = await api.post<{
+    success: boolean;
+    message: string;
+    data?: { restaurant: RestaurantApplicationSummary };
+  }>(`/restaurants/me/documents/${encodeURIComponent(documentId)}/reupload`, formData, {
+    headers: {
+      'Content-Type': undefined,
+    },
+  });
+
+  const body = response.data;
+  if (!body?.success || !body.data?.restaurant) {
+    throw new Error(body?.message || 'Unable to re-upload restaurant document.');
+  }
+
+  return body.data.restaurant;
+}
+
+export async function fetchMyRestaurantDocumentBlob(
+  documentId: string
+): Promise<Blob> {
+  const response = await api.get<Blob>(
+    `/restaurants/me/documents/${encodeURIComponent(documentId)}`,
+    { responseType: 'blob' }
+  );
+  return response.data;
+}
+
 export async function getCurrentUser(token: string): Promise<AuthUser> {
   const response = await api.get<CurrentUserApiResponse>('/auth/me', {
     headers: {

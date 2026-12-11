@@ -6,7 +6,7 @@ import { RestaurantEmptyState } from '../components/r-ui';
 import { useRestaurant } from '../data/r-restaurant-context';
 
 export function RestaurantDonationHistoryPage() {
-  const { basePath, isPreviewMode, donations } = useRestaurant();
+  const { basePath, donations } = useRestaurant();
 
   const completedDonations = donations.filter((d) => d.status === 'COMPLETED');
 
@@ -14,11 +14,7 @@ export function RestaurantDonationHistoryPage() {
     <RestaurantShell
       activeSection="history"
       title="Donation History"
-      subtitle={
-        isPreviewMode
-          ? 'Completed demo contributions and fulfilled deliveries.'
-          : 'Completed contributions and fulfilled deliveries.'
-      }
+      subtitle="Completed contributions and fulfilled deliveries."
       backTo={basePath}
     >
       {completedDonations.length === 0 ? (

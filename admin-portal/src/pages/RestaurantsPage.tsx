@@ -11,7 +11,7 @@ import {
 import { Button } from '../components/common/Button';
 import { EmptyState } from '../components/common/EmptyState';
 import { EndpointBanner } from '../components/common/EndpointBanner';
-import { StatusBadge } from '../components/common/StatusBadge';
+import { DecisionWatermark, StatusBadge } from '../components/common/StatusBadge';
 import {
   fetchPrivateDocumentBlob,
   fetchRestaurants,
@@ -205,11 +205,12 @@ export function RestaurantsPage() {
               {filtered.map((rest) => {
                 const isSelected = selected?.id === rest.id;
                 return (
-                  <li key={rest.id}>
+                  <li key={rest.id} className="relative overflow-hidden">
+                    <DecisionWatermark status={rest.applicationStatus} compact />
                     <button
                       type="button"
                       onClick={() => handleSelectRestaurant(rest.id)}
-                      className={`w-full cursor-pointer px-4 py-3.5 text-left transition-colors ${
+                      className={`relative z-10 w-full cursor-pointer px-4 py-3.5 text-left transition-colors ${
                         isSelected
                           ? 'border-l-4 border-l-[#B85F38] bg-[#F2D9C9]/45'
                           : 'hover:bg-[#F6E8DF]/60'
@@ -236,9 +237,10 @@ export function RestaurantsPage() {
           {selected && (
             <div
               ref={inspectorRef}
-              className="scroll-mt-24 space-y-5 rounded-2xl border border-[#EBD4C6] bg-[#FCF4EE] p-4 sm:p-6 xl:sticky xl:top-20 xl:col-span-7"
+              className="relative scroll-mt-24 space-y-5 overflow-hidden rounded-2xl border border-[#EBD4C6] bg-[#FCF4EE] p-4 sm:p-6 xl:sticky xl:top-20 xl:col-span-7"
             >
-              <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#EBD4C6] pb-4">
+              <DecisionWatermark status={selected.applicationStatus} />
+              <div className="relative z-10 flex flex-wrap items-start justify-between gap-3 border-b border-[#EBD4C6] pb-4">
                 <div>
                   <h2 className="font-display text-2xl text-[#2B1A12]">
                     {selected.restaurantName}
@@ -253,7 +255,7 @@ export function RestaurantsPage() {
                 </span>
               </div>
 
-              <dl className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-2">
+              <dl className="relative z-10 grid grid-cols-1 gap-3 text-xs sm:grid-cols-2">
                 <div>
                   <dt className="text-[#8A6A5C]">Owner</dt>
                   <dd className="font-semibold text-[#2B1A12]">
@@ -284,7 +286,7 @@ export function RestaurantsPage() {
                 )}
               </dl>
 
-              <div className="space-y-2 border-t border-[#EBD4C6] pt-4">
+              <div className="relative z-10 space-y-2 border-t border-[#EBD4C6] pt-4">
                 <p className="inline-flex items-center gap-1.5 text-xs font-bold text-[#3A2016]">
                   <Lock className="h-3.5 w-3.5 text-[#B85F38]" />
                   FSSAI &amp; Owner KYC Documents ({(selected.privateDocuments ?? []).length})
@@ -298,11 +300,16 @@ export function RestaurantsPage() {
                     {(selected.privateDocuments ?? []).map((doc) => (
                       <li
                         key={doc.id}
-                        className="flex items-center justify-between gap-3 px-3.5 py-2.5 text-xs"
+                        className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5 text-xs"
                       >
-                        <span className="inline-flex items-center gap-2 font-medium text-[#2B1A12]">
-                          <FileText className="h-3.5 w-3.5 text-[#B85F38]" />
-                          {doc.originalFileName}
+                        <span className="inline-flex min-w-0 items-center gap-2 font-medium text-[#2B1A12]">
+                          <FileText className="h-3.5 w-3.5 shrink-0 text-[#B85F38]" />
+                          <span className="truncate">{doc.originalFileName}</span>
+                          {doc.fileAvailable === false && (
+                            <span className="rounded-full border border-[#A8382A]/35 bg-[#A8382A]/10 px-2 py-0.5 text-[10px] font-bold text-[#A8382A]">
+                              Missing on server
+                            </span>
+                          )}
                         </span>
                         <button
                           type="button"
@@ -318,7 +325,7 @@ export function RestaurantsPage() {
               </div>
 
               {(selected.verificationHistory ?? []).length > 0 && (
-                <div className="space-y-2 border-t border-[#EBD4C6] pt-4">
+                <div className="relative z-10 space-y-2 border-t border-[#EBD4C6] pt-4">
                   <p className="text-xs font-bold text-[#3A2016]">
                     Verification History
                   </p>
@@ -340,7 +347,7 @@ export function RestaurantsPage() {
                 </div>
               )}
 
-              <div className="space-y-3 border-t border-[#EBD4C6] pt-4">
+              <div className="relative z-10 space-y-3 border-t border-[#EBD4C6] pt-4">
                 <textarea
                   rows={2}
                   value={remarks}

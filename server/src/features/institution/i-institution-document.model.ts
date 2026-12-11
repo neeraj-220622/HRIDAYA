@@ -19,7 +19,8 @@ export interface IInstitutionDocumentRecord {
   category: InstitutionDocumentCategory;
   originalFileName: string;
   storageKey: string;
-  storageDriver: 'LOCAL_PRIVATE';
+  storageDriver: 'LOCAL_PRIVATE' | 'GRIDFS';
+  gridFsFileId?: string;
   mimeType: AllowedDocumentMimeType;
   sizeBytes: number;
   sha256: string;
@@ -31,6 +32,7 @@ export type InstitutionDocumentRecord = HydratedDocument<IInstitutionDocumentRec
 
 function stripStorageKey(_doc: unknown, ret: Record<string, unknown>): Record<string, unknown> {
   delete ret.storageKey;
+  delete ret.gridFsFileId;
   return ret;
 }
 
@@ -64,9 +66,13 @@ const institutionDocumentRecordSchema = new Schema<IInstitutionDocumentRecord>(
     },
     storageDriver: {
       type: String,
-      enum: ['LOCAL_PRIVATE'],
-      default: 'LOCAL_PRIVATE',
+      enum: ['LOCAL_PRIVATE', 'GRIDFS'],
+      default: 'GRIDFS',
       required: true,
+    },
+    gridFsFileId: {
+      type: String,
+      select: false,
     },
     mimeType: {
       type: String,

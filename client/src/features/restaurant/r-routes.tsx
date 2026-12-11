@@ -1,6 +1,7 @@
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { RestaurantProvider } from './data/r-restaurant-context';
+import { useRestaurant } from './data/r-restaurant-context';
 import { RestaurantCreateOfferPage } from './pages/r-create-offer';
 import { RestaurantDashboardPage } from './pages/r-dashboard';
 import { RestaurantDeliveryCoordinationPage } from './pages/r-delivery-coordination';
@@ -16,11 +17,26 @@ import { RestaurantReviewDonationPage } from './pages/r-review-donation';
 import { RestaurantSearchRequestsPage } from './pages/r-search-requests';
 import './styles/r-restaurant.css';
 
-export function RestaurantRoutes({ previewMode = false }: { previewMode?: boolean }) {
+function RestaurantApprovalGuard({ children }: { children: React.ReactNode }) {
   const { user } = useAuth();
-  const isDevPreview = previewMode && import.meta.env.DEV;
+  const { restaurant, isLoadingRestaurant } = useRestaurant();
 
-  if (user?.role === 'RESTAURANT_REPRESENTATIVE' && !isDevPreview) {
+  if (user?.role === 'RESTAURANT_REPRESENTATIVE' && !isLoadingRestaurant) {
+    if (!restaurant) {
+      return <Navigate to="/restaurant/onboarding" replace />;
+    }
+    if (restaurant.applicationStatus !== 'APPROVED') {
+      return <Navigate to="/restaurant/status" replace />;
+    }
+  }
+
+  return <>{children}</>;
+}
+
+export function RestaurantRoutes() {
+  const { user } = useAuth();
+
+  if (user?.role === 'RESTAURANT_REPRESENTATIVE') {
     if (!user.restaurantApplicationStatus) {
       return <Navigate to="/restaurant/onboarding" replace />;
     }
@@ -30,8 +46,9 @@ export function RestaurantRoutes({ previewMode = false }: { previewMode?: boolea
   }
 
   return (
-    <RestaurantProvider isPreviewMode={isDevPreview}>
-      <Routes>
+    <RestaurantProvider>
+      <RestaurantApprovalGuard>
+        <Routes>
         <Route index element={<RestaurantDashboardPage />} />
         <Route path="explore" element={<RestaurantExploreRequestsPage />} />
         <Route path="search" element={<RestaurantSearchRequestsPage />} />
@@ -76,11 +93,10 @@ export function RestaurantRoutes({ previewMode = false }: { previewMode?: boolea
         <Route path="profile" element={<RestaurantProfilePage />} />
         <Route
           path="*"
-          element={
-            <Navigate to={isDevPreview ? '/restaurant/preview' : '/restaurant'} replace />
-          }
+          element={<Navigate to="/restaurant" replace />}
         />
-      </Routes>
+        </Routes>
+      </RestaurantApprovalGuard>
     </RestaurantProvider>
   );
 }

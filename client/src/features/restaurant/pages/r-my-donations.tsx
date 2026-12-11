@@ -16,7 +16,7 @@ export function RestaurantMyDonationsPage({
   initialFilter?: ActiveDonationTab;
   section?: 'donations' | 'updates';
 }) {
-  const { basePath, isPreviewMode, donations } = useRestaurant();
+  const { basePath, donations } = useRestaurant();
   const [activeTab, setActiveTab] = useState<ActiveDonationTab>(initialFilter);
 
   useEffect(() => {
@@ -49,9 +49,8 @@ export function RestaurantMyDonationsPage({
         : currentDonations;
 
   const pageTitle = section === 'updates' ? 'Donation Updates' : 'My Donations';
-  const pageSubtitle = isPreviewMode
-    ? 'Active demo contributions in progress (not live transactions).'
-    : 'Track your current food contributions and fulfilment progress.';
+  const pageSubtitle =
+    'Track your current food contributions and fulfilment progress.';
 
   return (
     <RestaurantShell

@@ -1,9 +1,13 @@
 import crypto from 'crypto';
-import fs from 'fs/promises';
 import path from 'path';
 import { NextFunction, Request, Response } from 'express';
 import multer from 'multer';
 import { env } from '../config/env';
+import {
+  deletePrivateBinary,
+  type PrivateStorageDriver,
+  savePrivateBinary,
+} from '../services/privateDocumentStorage.service';
 import { AppError } from './error.middleware';
 
 export const MAX_EVIDENCE_SIZE_BYTES = 5 * 1024 * 1024; // 5 MB
@@ -18,6 +22,8 @@ const ALLOWED_MIME_TYPES = new Set([
 
 export interface StoredEvidenceFile {
   storageKey: string;
+  storageDriver?: PrivateStorageDriver;
+  gridFsFileId?: string;
   originalName: string;
   mimeType: string;
   sizeBytes: number;
@@ -115,25 +121,37 @@ export async function validateAndStoreEvidenceFile(
     );
   }
 
-  const evidenceDir = path.resolve(env.UPLOAD_DIR, 'inspection-evidence');
-  await fs.mkdir(evidenceDir, { recursive: true });
-
   const storageKey = `${crypto.randomUUID()}${ext}`;
   const destination = resolvePrivateEvidencePath(storageKey);
-  await fs.writeFile(destination, file.buffer);
+  const normalizedMime =
+    file.mimetype.toLowerCase() === 'image/jpg'
+      ? 'image/jpeg'
+      : file.mimetype.toLowerCase();
+
+  const saved = await savePrivateBinary({
+    buffer: file.buffer,
+    storageKey,
+    originalFileName: path.basename(file.originalname),
+    mimeType: normalizedMime,
+    sizeBytes: file.size,
+    entityType: 'INSPECTION_EVIDENCE',
+    ownerUserId: req.user?.id,
+    localFallbackPath: destination,
+  });
 
   return {
-    storageKey,
+    storageKey: saved.storageKey,
+    storageDriver: saved.storageDriver,
+    ...(saved.gridFsFileId ? { gridFsFileId: saved.gridFsFileId } : {}),
     originalName: path.basename(file.originalname),
-    mimeType: file.mimetype.toLowerCase() === 'image/jpg' ? 'image/jpeg' : file.mimetype.toLowerCase(),
+    mimeType: normalizedMime,
     sizeBytes: file.size,
   };
 }
 
 export async function deleteStoredEvidenceFile(storageKey: string): Promise<void> {
-  try {
-    await fs.unlink(resolvePrivateEvidencePath(storageKey));
-  } catch {
-    // Ignore missing files on cleanup
-  }
+  await deletePrivateBinary({
+    storageKey,
+    extraLocalRoots: [path.resolve(env.UPLOAD_DIR, 'inspection-evidence')],
+  });
 }

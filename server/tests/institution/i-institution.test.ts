@@ -2863,4 +2863,107 @@ describe('Delivery, Receipt Confirmation, Profile Update & History APIs', () => 
     assert.equal(recRes.body.data?.linkedNeed, null);
     assert.equal(settleMock.mock.callCount(), 0);
   });
+
+  test('Institution representative can safely re-upload a missing document and non-owners are blocked (403)', async () => {
+    const ownerRepId = new Types.ObjectId();
+    const otherRepId = new Types.ObjectId();
+    const instId = new Types.ObjectId();
+    const docId = new Types.ObjectId();
+    const ownerToken = signTestJwt(ownerRepId.toString(), 'INSTITUTION_REPRESENTATIVE');
+    const otherToken = signTestJwt(otherRepId.toString(), 'INSTITUTION_REPRESENTATIVE');
+
+    mock.method(User, 'findById', (id: string) => ({
+      select: async () => ({
+        _id: new Types.ObjectId(id),
+        name: 'Rep User',
+        email: 'rep@inst.org',
+        phone: '9876543210',
+        role: 'INSTITUTION_REPRESENTATIVE',
+        isActive: true,
+      }),
+    }));
+    mock.method(InstitutionDocumentModel, 'findById', () => ({
+      select: async () => ({
+        _id: docId,
+        ownerUserId: ownerRepId,
+        institutionId: instId,
+        category: 'REGISTRATION_CERTIFICATE',
+        originalFileName: 'CN_new.pdf',
+        mimeType: 'application/pdf',
+        sizeBytes: 54919,
+        storageKey: 'missing-file-key.pdf',
+      }),
+    }));
+    mock.method(Institution, 'findOne', async (filter: { representatives?: unknown }) => {
+      if (String(filter.representatives) === ownerRepId.toString()) {
+        return { _id: instId, verificationStatus: 'UNDER_REVIEW', isActive: true };
+      }
+      return null;
+    });
+    let updatedDocRecord: Record<string, unknown> | undefined;
+    mock.method(
+      InstitutionDocumentModel,
+      'findByIdAndUpdate',
+      async (_id: unknown, update: { $set: Record<string, unknown> }) => {
+        updatedDocRecord = update.$set;
+        return {
+          _id: docId,
+          category: 'REGISTRATION_CERTIFICATE',
+          ...update.$set,
+          createdAt: new Date(),
+        };
+      }
+    );
+    mock.method(Institution, 'updateOne', async () => ({ modifiedCount: 1 }));
+
+    // Build multipart body with valid PDF
+    const buildMultipartPdf = (fieldFile: Buffer) => {
+      const boundary = '----hridayaReuploadBoundary';
+      const head = Buffer.from(
+        `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="CN_new.pdf"\r\nContent-Type: application/pdf\r\n\r\n`,
+        'utf8'
+      );
+      const tail = Buffer.from(`\r\n--${boundary}--\r\n`, 'utf8');
+      return {
+        boundary,
+        body: Buffer.concat([head, fieldFile, tail]),
+      };
+    };
+
+    const { boundary, body } = buildMultipartPdf(VALID_PDF_BYTES);
+
+    // Other institution representative is blocked (403)
+    const forbiddenRes = await fetch(
+      `${baseUrl}/api/institutions/documents/${docId.toString()}/reupload`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${otherToken}`,
+          'Content-Type': `multipart/form-data; boundary=${boundary}`,
+        },
+        body,
+      }
+    );
+    assert.equal(forbiddenRes.status, 403);
+
+    // Owning representative re-uploads valid PDF -> 200 and fileAvailable: true
+    const okRes = await fetch(
+      `${baseUrl}/api/institutions/documents/${docId.toString()}/reupload`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${ownerToken}`,
+          'Content-Type': `multipart/form-data; boundary=${boundary}`,
+        },
+        body,
+      }
+    );
+    assert.equal(okRes.status, 200);
+    const okJson = (await okRes.json()) as {
+      data?: { document: { originalFileName: string; fileAvailable?: boolean } };
+    };
+    assert.equal(okJson.data?.document.originalFileName, 'CN_new.pdf');
+    assert.equal(okJson.data?.document.fileAvailable, true);
+    assert.ok(typeof updatedDocRecord?.storageKey === 'string');
+  });
 });

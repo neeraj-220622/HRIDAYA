@@ -40,7 +40,6 @@ const DEFAULT_FILTERS: RequestSearchFilters = {
 };
 
 interface RestaurantContextValue {
-  isPreviewMode: boolean;
   basePath: string;
   restaurant: RestaurantApplicationSummary | null;
   restaurantName: string;
@@ -100,13 +99,10 @@ const URGENCY_RANK: Record<FoodRequestItem['urgency'], number> = {
 
 export function RestaurantProvider({
   children,
-  isPreviewMode = false,
 }: {
   children: ReactNode;
-  isPreviewMode?: boolean;
 }) {
-  const allowDevPreview = isPreviewMode && import.meta.env.DEV;
-  const basePath = allowDevPreview ? '/restaurant/preview' : '/restaurant';
+  const basePath = '/restaurant';
 
   const [restaurant, setRestaurant] = useState<RestaurantApplicationSummary | null>(
     null
@@ -128,7 +124,7 @@ export function RestaurantProvider({
   const [isSchedulingDelivery, setIsSchedulingDelivery] = useState(false);
 
   const loadOperationalData = useCallback(async (approved: boolean) => {
-    if (!approved || allowDevPreview) {
+    if (!approved) {
       setOffers([]);
       setRequests([]);
       setMatchingNeeds([]);
@@ -216,7 +212,7 @@ export function RestaurantProvider({
     } finally {
       setIsLoadingWorkspace(false);
     }
-  }, [allowDevPreview]);
+  }, []);
 
   const refreshRestaurant = useCallback(async () => {
     setIsLoadingRestaurant(true);
@@ -328,9 +324,6 @@ export function RestaurantProvider({
     async (
       offerDraft: CreateFoodOfferDraft
     ): Promise<{ offer: RestaurantFoodOffer; deduplicated: boolean }> => {
-      if (allowDevPreview) {
-        throw new Error('Transactions are disabled in Preview mode.');
-      }
       setIsSubmittingDonation(true);
       try {
         const result = await restaurantService.createFoodOffer(offerDraft);
@@ -340,31 +333,25 @@ export function RestaurantProvider({
         setIsSubmittingDonation(false);
       }
     },
-    [allowDevPreview, refreshWorkspace]
+    [refreshWorkspace]
   );
 
   const publishFoodOffer = useCallback(
     async (offerId: string): Promise<RestaurantFoodOffer> => {
-      if (allowDevPreview) {
-        throw new Error('Transactions are disabled in Preview mode.');
-      }
       const updated = await restaurantService.publishFoodOffer(offerId);
       await refreshWorkspace();
       return updated;
     },
-    [allowDevPreview, refreshWorkspace]
+    [refreshWorkspace]
   );
 
   const cancelFoodOffer = useCallback(
     async (offerId: string, reason?: string): Promise<RestaurantFoodOffer> => {
-      if (allowDevPreview) {
-        throw new Error('Transactions are disabled in Preview mode.');
-      }
       const updated = await restaurantService.cancelFoodOffer(offerId, reason);
       await refreshWorkspace();
       return updated;
     },
-    [allowDevPreview, refreshWorkspace]
+    [refreshWorkspace]
   );
 
   const coordinateOfferDelivery = useCallback(
@@ -377,9 +364,6 @@ export function RestaurantProvider({
         notes?: string;
       }
     ): Promise<RestaurantFoodOffer> => {
-      if (allowDevPreview) {
-        throw new Error('Transactions are disabled in Preview mode.');
-      }
       setIsSchedulingDelivery(true);
       try {
         const updated = await restaurantService.coordinateFoodOfferDelivery(
@@ -392,14 +376,11 @@ export function RestaurantProvider({
         setIsSchedulingDelivery(false);
       }
     },
-    [allowDevPreview, refreshWorkspace]
+    [refreshWorkspace]
   );
 
   const submitDonation = useCallback(
     async (submittedDraft: DonationDraft): Promise<RestaurantDonation> => {
-      if (allowDevPreview) {
-        throw new Error('Transactions are disabled in Preview mode.');
-      }
       setIsSubmittingDonation(true);
       try {
         const created = await restaurantService.submitDonation(submittedDraft);
@@ -409,7 +390,7 @@ export function RestaurantProvider({
         setIsSubmittingDonation(false);
       }
     },
-    [allowDevPreview, refreshWorkspace]
+    [refreshWorkspace]
   );
 
   const scheduleDelivery = useCallback(
@@ -417,9 +398,6 @@ export function RestaurantProvider({
       donationId: string,
       schedule: DeliverySchedule
     ): Promise<RestaurantDonation | null> => {
-      if (allowDevPreview) {
-        throw new Error('Transactions are disabled in Preview mode.');
-      }
       setIsSchedulingDelivery(true);
       try {
         const updated = await restaurantService.scheduleDelivery(
@@ -432,12 +410,11 @@ export function RestaurantProvider({
         setIsSchedulingDelivery(false);
       }
     },
-    [allowDevPreview, refreshWorkspace]
+    [refreshWorkspace]
   );
 
   const value = useMemo<RestaurantContextValue>(
     () => ({
-      isPreviewMode: allowDevPreview,
       basePath,
       restaurant,
       restaurantName,
@@ -474,7 +451,6 @@ export function RestaurantProvider({
       filterRequests,
     }),
     [
-      allowDevPreview,
       basePath,
       cancelFoodOffer,
       coordinateOfferDelivery,

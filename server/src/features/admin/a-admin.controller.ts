@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import { AppError } from '../../middleware/error.middleware';
 import { UserRole } from '../../models/user.model';
+import { sendPrivateBinaryResponse } from '../../services/privateDocumentStorage.service';
 import { asyncHandler } from '../../utils/asyncHandler';
 import {
   assignFieldOfficerToInstitution,
@@ -138,13 +139,11 @@ export const streamInstitutionDocument = asyncHandler(
       String(req.params.id ?? ''),
       String(req.params.docId ?? '')
     );
-    res.setHeader('Content-Type', file.mimeType);
-    res.setHeader(
-      'Content-Disposition',
-      `inline; filename="${safeHeaderFilename(file.fileName)}"`
-    );
-    res.setHeader('Cache-Control', 'private, no-store');
-    res.sendFile(file.filePath);
+    sendPrivateBinaryResponse(res, {
+      binary: file.binary,
+      mimeType: file.mimeType,
+      fileName: file.fileName,
+    });
   }
 );
 
@@ -153,13 +152,11 @@ export const streamInspectionEvidence = asyncHandler(
     const file = await getInspectionEvidenceFile(
       String(req.params.evidenceId ?? '')
     );
-    res.setHeader('Content-Type', file.mimeType);
-    res.setHeader(
-      'Content-Disposition',
-      `inline; filename="${safeHeaderFilename(file.fileName)}"`
-    );
-    res.setHeader('Cache-Control', 'private, no-store');
-    res.sendFile(file.filePath);
+    sendPrivateBinaryResponse(res, {
+      binary: file.binary,
+      mimeType: file.mimeType,
+      fileName: file.fileName,
+    });
   }
 );
 
@@ -196,13 +193,11 @@ export const streamRestaurantDocument = asyncHandler(
       String(req.params.id ?? ''),
       String(req.params.docId ?? '')
     );
-    res.setHeader('Content-Type', file.mimeType);
-    res.setHeader(
-      'Content-Disposition',
-      `inline; filename="${safeHeaderFilename(file.fileName)}"`
-    );
-    res.setHeader('Cache-Control', 'private, no-store');
-    res.sendFile(file.filePath);
+    sendPrivateBinaryResponse(res, {
+      binary: file.binary,
+      mimeType: file.mimeType,
+      fileName: file.fileName,
+    });
   }
 );
 

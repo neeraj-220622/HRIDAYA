@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { ArrowLeft, Eye, HeartHandshake, LogOut } from 'lucide-react';
+import { ArrowLeft, HeartHandshake, LogOut } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../../context/AuthContext';
 import { useRestaurant } from '../data/r-restaurant-context';
@@ -37,7 +37,7 @@ export function RestaurantShell({
 }: RestaurantShellProps) {
   const navigate = useNavigate();
   const { logout } = useAuth();
-  const { basePath, isPreviewMode, restaurantName } = useRestaurant();
+  const { basePath, restaurantName } = useRestaurant();
   const initials = getInitials(restaurantName);
 
   const handleBack = () => {
@@ -94,63 +94,25 @@ export function RestaurantShell({
                   {restaurantName}
                 </span>
                 <span className="block text-[10px] font-medium leading-tight text-[#8A6A5C]">
-                  {isPreviewMode ? 'Preview Profile' : 'Partner Profile'}
+                  Partner Profile
                 </span>
               </span>
             </Link>
 
-            {isPreviewMode ? (
-              <Link
-                to="/restaurant/status"
-                className="inline-flex items-center gap-1.5 rounded-full border border-[#EBD4C6] bg-[#FCF4EE] px-3.5 py-2 text-xs font-semibold text-[#3A2016] transition-colors hover:bg-[#F6E8DF] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B85F38]"
-              >
-                <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Status</span>
-              </Link>
-            ) : (
-              <button
-                type="button"
-                onClick={() => {
-                  logout();
-                  navigate('/login', { replace: true });
-                }}
-                className="inline-flex items-center gap-1.5 rounded-full border border-[#EBD4C6] bg-[#FCF4EE] px-3.5 py-2 text-xs font-semibold text-[#3A2016] transition-colors hover:bg-[#F6E8DF] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B85F38]"
-              >
-                <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-                <span className="hidden sm:inline">Logout</span>
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => {
+                logout();
+                navigate('/login', { replace: true });
+              }}
+              className="inline-flex items-center gap-1.5 rounded-full border border-[#EBD4C6] bg-[#FCF4EE] px-3.5 py-2 text-xs font-semibold text-[#3A2016] transition-colors hover:bg-[#F6E8DF] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B85F38]"
+            >
+              <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+              <span className="hidden sm:inline">Logout</span>
+            </button>
           </div>
         </div>
       </header>
-
-      {/* Deep Brown Preview Mode Banner (only when isPreviewMode is true) */}
-      {isPreviewMode && (
-        <div
-          role="status"
-          className="relative z-20 border-b border-[#5A3526] bg-[#3A2016] px-4 py-2.5 text-[#FCF4EE] sm:px-6"
-        >
-          <div className="mx-auto flex max-w-[1260px] flex-wrap items-center justify-between gap-3">
-            <p className="flex items-center gap-2 text-xs font-medium leading-relaxed">
-              <Eye className="h-4 w-4 shrink-0 text-[#E9B68F]" aria-hidden="true" />
-              <span>
-                <strong className="font-bold tracking-wide text-[#E9B68F]">
-                  PREVIEW MODE
-                </strong>{' '}
-                — This is a demonstration of your future restaurant dashboard. Your
-                restaurant must be approved before operational features become
-                available.
-              </span>
-            </p>
-            <Link
-              to="/restaurant/status"
-              className="shrink-0 rounded-full bg-[#B85F38] px-4 py-1.5 text-xs font-semibold text-[#FCF4EE] transition-colors hover:bg-[#c86a42] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E9B68F]"
-            >
-              Back to Verification Status
-            </Link>
-          </div>
-        </div>
-      )}
 
       <main className="r-shell-main relative z-10 mx-auto w-full max-w-[1220px] flex-1 px-4 py-6 sm:px-6 lg:py-8">
         {!showBrandHeader && (title || backTo || headerRight) && (

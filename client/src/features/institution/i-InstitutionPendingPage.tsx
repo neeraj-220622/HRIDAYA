@@ -1,7 +1,6 @@
-import { useState, type FormEvent } from 'react';
+import { useState, type ChangeEvent, type FormEvent } from 'react';
 import {
   AlertCircle,
-  ArrowRight,
   Building2,
   Calendar,
   CalendarClock,
@@ -9,14 +8,14 @@ import {
   Clock,
   Eye,
   FileText,
-  LayoutDashboard,
   Loader2,
   MapPin,
   RefreshCw,
   ShieldCheck,
+  Upload,
   UserCheck,
 } from 'lucide-react';
-import { Link, Navigate } from 'react-router-dom';
+import { Navigate } from 'react-router-dom';
 import { Button } from '../../components/common/Button';
 import { Card } from '../../components/common/Card';
 import { useAuth } from '../../context/AuthContext';
@@ -28,9 +27,9 @@ import {
   formatDocumentSize,
   parseInstitutionServiceError,
   requestMyInstitutionVisitReschedule,
+  reuploadInstitutionDocument,
 } from './i-institution.service';
 import {
-  INSTITUTION_ROUTES,
   getInstitutionRouteForApplication,
 } from './i-institution.routes';
 import {
@@ -68,6 +67,45 @@ export function InstitutionPendingPage() {
   const [preferredDate, setPreferredDate] = useState('');
   const [preferredTime, setPreferredTime] = useState('');
   const [rescheduleReason, setRescheduleReason] = useState('');
+  const [reuploadingDocId, setReuploadingDocId] = useState<string | null>(null);
+  const [docActionMessage, setDocActionMessage] = useState<string | null>(null);
+  const [docActionError, setDocActionError] = useState<string | null>(null);
+
+  const handleReuploadDocument = async (
+    documentId: string,
+    event: ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+
+    setReuploadingDocId(documentId);
+    setDocActionError(null);
+    setDocActionMessage(null);
+    try {
+      const updatedDoc = await reuploadInstitutionDocument(documentId, file);
+      if (application) {
+        setApplication({
+          ...application,
+          documents: application.documents.map((d) =>
+            d.id === documentId ? updatedDoc : d
+          ),
+        });
+      }
+      setDocActionMessage(
+        `Replaced ${updatedDoc.originalFileName} on server storage.`
+      );
+      await reload();
+    } catch (err) {
+      const parsed = parseInstitutionServiceError(
+        err,
+        'Unable to re-upload verification document.'
+      );
+      setDocActionError(parsed.message);
+    } finally {
+      setReuploadingDocId(null);
+    }
+  };
 
   const handleAcknowledgeVisit = async () => {
     setVisitActionLoading(true);
@@ -282,16 +320,27 @@ export function InstitutionPendingPage() {
                     </span>
                   </div>
 
+                  {docActionError && (
+                    <p role="alert" className="mb-2 text-xs font-medium text-[#A8382A]">
+                      {docActionError}
+                    </p>
+                  )}
+                  {docActionMessage && (
+                    <p role="status" className="mb-2 text-xs font-medium text-[#3A2016]">
+                      {docActionMessage}
+                    </p>
+                  )}
+
                   {application.documents.length === 0 ? (
                     <p className="py-2 text-xs text-[#8A6A5C]">
                       No verification documents attached yet.
                     </p>
                   ) : (
-                    <ul className="i-docs-scrollbar h-[76px] min-h-0 space-y-2 overflow-y-auto pr-1.5">
+                    <ul className="i-docs-scrollbar max-h-[140px] min-h-0 space-y-2 overflow-y-auto pr-1.5">
                       {application.documents.map((doc) => (
                         <li
                           key={doc.id}
-                          className="flex items-center justify-between gap-2 rounded-2xl border border-[#EBD4C6] bg-[#F6E8DF]/65 px-3.5 py-2.5 text-xs"
+                          className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#EBD4C6] bg-[#F6E8DF]/65 px-3.5 py-2.5 text-xs"
                         >
                           <div className="flex min-w-0 items-center gap-2.5">
                             <FileText
@@ -305,18 +354,38 @@ export function InstitutionPendingPage() {
                               <p className="truncate text-[11px] text-[#8A6A5C]">
                                 {DOCUMENT_CATEGORY_LABELS[doc.category].title} ·{' '}
                                 {formatDocumentSize(doc.sizeBytes)}
+                                {doc.fileAvailable === false && (
+                                  <span className="ml-1.5 font-semibold text-[#A8382A]">
+                                    · Missing on server host
+                                  </span>
+                                )}
                               </p>
                             </div>
                           </div>
 
-                          <button
-                            type="button"
-                            onClick={() => setPreviewDoc(doc)}
-                            className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full border border-[#EBD4C6] bg-[#FCF4EE] px-2.5 py-1 text-[11px] font-semibold text-[#3A2016] hover:bg-[#F2D9C9]"
-                          >
-                            <Eye className="h-3 w-3" aria-hidden="true" />
-                            Preview
-                          </button>
+                          <div className="flex items-center gap-1.5">
+                            {doc.fileAvailable === false && (
+                              <label className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full border border-[#B85F38]/40 bg-[#F2D9C9] px-2.5 py-1 text-[11px] font-semibold text-[#3A2016] hover:bg-[#E9B68F]">
+                                <Upload className="h-3 w-3" aria-hidden="true" />
+                                {reuploadingDocId === doc.id ? 'Uploading...' : 'Re-upload'}
+                                <input
+                                  type="file"
+                                  accept=".pdf,.jpg,.jpeg,.png"
+                                  disabled={reuploadingDocId === doc.id}
+                                  onChange={(e) => void handleReuploadDocument(doc.id, e)}
+                                  className="sr-only"
+                                />
+                              </label>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => setPreviewDoc(doc)}
+                              className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full border border-[#EBD4C6] bg-[#FCF4EE] px-2.5 py-1 text-[11px] font-semibold text-[#3A2016] hover:bg-[#F2D9C9]"
+                            >
+                              <Eye className="h-3 w-3" aria-hidden="true" />
+                              Preview
+                            </button>
+                          </div>
                         </li>
                       ))}
                     </ul>
@@ -507,37 +576,6 @@ export function InstitutionPendingPage() {
               )}
           </div>
         </div>
-
-      <Card className="relative mt-6 overflow-hidden border-[#E9B68F] bg-[#FCF4EE] p-5 sm:p-7">
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -right-12 -bottom-12 h-40 w-40 rounded-full bg-[#E9B68F]/25"
-        />
-        <div className="relative flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-start gap-4">
-            <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#F2D9C9] text-[#B85F38]">
-              <LayoutDashboard className="h-6 w-6" aria-hidden="true" />
-            </span>
-            <div className="space-y-1">
-              <h2 className="font-display text-xl text-[#2B1A12] sm:text-2xl">
-                Explore your future dashboard
-              </h2>
-              <p className="max-w-2xl text-xs leading-relaxed text-[#8A6A5C] sm:text-sm">
-                Preview how you will manage institutional needs, incoming donations and
-                fulfilment after your institution is verified.
-              </p>
-            </div>
-          </div>
-
-          <Link
-            to={INSTITUTION_ROUTES.DASHBOARD_PREVIEW}
-            className="inline-flex min-h-[46px] shrink-0 items-center justify-center gap-2 rounded-full bg-[#3A2016] px-6 py-3 text-sm font-semibold text-[#FCF4EE] shadow-[0_2px_10px_rgba(80,40,20,0.14)] transition-colors duration-150 hover:bg-[#B85F38] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B85F38] focus-visible:ring-offset-2 focus-visible:ring-offset-[#FCF4EE]"
-          >
-            <span>Preview Dashboard</span>
-            <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
-          </Link>
-        </div>
-      </Card>
 
       <DocumentPreviewModal
         document={previewDoc}

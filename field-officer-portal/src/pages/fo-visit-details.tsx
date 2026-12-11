@@ -190,6 +190,49 @@ export function OfficerVisitDetailsPage() {
               </div>
             </dl>
 
+            {detail.assignment.rescheduleRequest && (
+              <div
+                className={`mt-4 rounded-2xl border p-4 text-xs ${
+                  detail.assignment.rescheduleRequest.status === 'RESOLVED'
+                    ? 'border-[#EBD4C6] bg-[#F6E8DF]/70 text-[#3A2016]'
+                    : 'border-[#C26A3F]/50 bg-[#F2D9C9]/65 text-[#3A2016]'
+                }`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="font-bold text-[#2B1A12]">
+                    {detail.assignment.rescheduleRequest.requestedByRole ===
+                    'INSTITUTION_REPRESENTATIVE'
+                      ? 'Institution Reschedule Request'
+                      : 'Reschedule Request'}
+                  </p>
+                  <span className="rounded-full border border-[#3A2016]/20 bg-[#FCF4EE] px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[#3A2016]">
+                    {detail.assignment.rescheduleRequest.status === 'RESOLVED'
+                      ? 'RESOLVED'
+                      : 'PENDING'}
+                  </span>
+                </div>
+                <p className="mt-1.5">
+                  <strong>Requested Date &amp; Time:</strong>{' '}
+                  {detail.assignment.rescheduleRequest.requestedDate
+                    ? new Date(
+                        detail.assignment.rescheduleRequest.requestedDate
+                      ).toLocaleDateString('en-IN')
+                    : 'Not specified'}
+                  {detail.assignment.rescheduleRequest.requestedTime
+                    ? ` · ${detail.assignment.rescheduleRequest.requestedTime}`
+                    : ''}
+                </p>
+                <p className="mt-1">
+                  <strong>Reason:</strong> {detail.assignment.rescheduleRequest.reason}
+                </p>
+                {detail.assignment.rescheduleRequest.resolvedNote && (
+                  <p className="mt-1 text-[#8A6A5C]">
+                    {detail.assignment.rescheduleRequest.resolvedNote}
+                  </p>
+                )}
+              </div>
+            )}
+
             {actionError && (
               <div
                 role="alert"

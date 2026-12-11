@@ -1,8 +1,6 @@
 import type { ReactNode } from 'react';
 import {
   AlertCircle,
-  ArrowLeft,
-  Eye,
   HeartHandshake,
   Loader2,
   RefreshCw,
@@ -36,19 +34,15 @@ function getInstitutionInitials(name: string): string {
 
 export interface InstitutionDashboardChromeProps {
   institution: InstitutionApplication;
-  isPreviewMode?: boolean;
   activeSection?: InstitutionNavSectionId;
   onSelectSection?: (section: InstitutionNavSectionId) => void;
-  onPreviewCreateAction?: () => void;
   children: ReactNode;
 }
 
 export function InstitutionDashboardChrome({
   institution,
-  isPreviewMode = false,
   activeSection,
   onSelectSection,
-  onPreviewCreateAction,
   children,
 }: InstitutionDashboardChromeProps) {
   const { pathname } = useLocation();
@@ -71,7 +65,7 @@ export function InstitutionDashboardChrome({
           {institution.name}
         </span>
         <span className="block truncate text-[10px] font-medium text-[#E9B68F]">
-          {isPreviewMode ? 'Preview Profile' : 'Profile'}
+          Profile
         </span>
       </span>
     </>
@@ -96,19 +90,7 @@ export function InstitutionDashboardChrome({
           {/* LEFT: HRIDAYA Logo, Wordmark & Subtitle */}
           <div className="flex min-w-0 items-center justify-self-start">
             <Link
-              to={
-                isPreviewMode
-                  ? INSTITUTION_ROUTES.DASHBOARD_PREVIEW
-                  : INSTITUTION_ROUTES.DASHBOARD
-              }
-              onClick={
-                isPreviewMode && onSelectSection
-                  ? (event) => {
-                      event.preventDefault();
-                      onSelectSection('home');
-                    }
-                  : undefined
-              }
+              to={INSTITUTION_ROUTES.DASHBOARD}
               className="flex min-w-0 items-center gap-3 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B85F38]"
             >
               <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[44%_56%_50%_50%] bg-[#E9B68F] text-[#3A2016] shadow-xs">
@@ -130,7 +112,6 @@ export function InstitutionDashboardChrome({
             <InstitutionDesktopNav
               activeSection={activeSection}
               onSelectSection={onSelectSection}
-              onPreviewCreateAction={onPreviewCreateAction}
             />
           </div>
 
@@ -157,44 +138,9 @@ export function InstitutionDashboardChrome({
               </Link>
             )}
 
-            {isPreviewMode && (
-              <Link
-                to={INSTITUTION_ROUTES.PENDING}
-                title="Back to Verification Status"
-                className="hidden items-center gap-1 rounded-full border border-[#B85F38]/40 bg-[#FCF4EE] px-3 py-2 text-xs font-semibold text-[#3A2016] transition-colors hover:bg-[#F2D9C9] xl:inline-flex"
-              >
-                <ArrowLeft className="h-3.5 w-3.5 text-[#B85F38]" aria-hidden="true" />
-                <span>Status</span>
-              </Link>
-            )}
           </div>
         </div>
       </header>
-
-      {isPreviewMode && (
-        <div
-          role="region"
-          aria-label="Preview mode notice"
-          className="relative z-20 border-b border-[#B85F38]/35 bg-[#3A2016] text-[#FCF4EE]"
-        >
-          <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-xs sm:px-6 lg:px-8">
-            <p className="flex items-start gap-2 leading-relaxed sm:items-center">
-              <Eye className="mt-0.5 h-4 w-4 shrink-0 text-[#E9B68F] sm:mt-0" aria-hidden="true" />
-              <span>
-                <strong className="font-semibold text-[#E9B68F]">PREVIEW MODE</strong> — This is
-                a demonstration of your future institution dashboard. Your institution must be
-                approved before operational features become available.
-              </span>
-            </p>
-            <Link
-              to={INSTITUTION_ROUTES.PENDING}
-              className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#B85F38] px-3.5 py-1 text-[11px] font-semibold text-[#FCF4EE] transition-colors hover:bg-[#C26A3F]"
-            >
-              Back to Verification Tracker
-            </Link>
-          </div>
-        </div>
-      )}
 
       <main className="relative z-10 mx-auto w-full max-w-7xl flex-1 px-4 pt-6 pb-[calc(6rem+env(safe-area-inset-bottom,0px))] sm:px-6 md:pt-8 lg:px-8 lg:pb-12">
         {children}
@@ -203,7 +149,6 @@ export function InstitutionDashboardChrome({
       <InstitutionMobileBottomNav
         activeSection={activeSection}
         onSelectSection={onSelectSection}
-        onPreviewCreateAction={onPreviewCreateAction}
       />
     </div>
   );

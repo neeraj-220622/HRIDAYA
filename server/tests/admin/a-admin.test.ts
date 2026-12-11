@@ -352,7 +352,7 @@ describe('Admin Portal Backend APIs & RBAC', () => {
       { headers: { Authorization: `Bearer ${makeToken(adminId, 'ADMIN')}` } }
     );
     assert.equal(fileRes.status, 200);
-    assert.equal(instDocSelectArg, '+storageKey');
+    assert.equal(instDocSelectArg, '+storageKey +gridFsFileId');
     assert.equal(fileRes.headers.get('content-type'), 'application/pdf');
     assert.equal(fileRes.headers.get('cache-control'), 'private, no-store');
 
@@ -1061,5 +1061,172 @@ describe('Admin Portal Backend APIs & RBAC', () => {
       }
     );
     assert.notEqual(assignedOfficerDocRes.status, 403);
+  });
+
+  test('Admin assignments expose canonical status, missing-binary 404, and Institution reschedule resolution', async () => {
+    const adminId = new Types.ObjectId();
+    const officerId = new Types.ObjectId();
+    const instId = new Types.ObjectId();
+    const docId = new Types.ObjectId();
+    const assignmentId = new Types.ObjectId();
+
+    mockAuthUserLookup(adminId, 'ADMIN', 'Admin Lead');
+
+    let currentAssignment = {
+      _id: assignmentId,
+      institutionId: instId,
+      officerId,
+      visitNumber: 1,
+      visitPurpose: 'INITIAL_VERIFICATION',
+      scheduledDate: new Date('2026-12-16T10:00:00.000Z'),
+      scheduledAt: new Date('2026-12-16T10:00:00.000Z'),
+      status: 'RESCHEDULE_REQUESTED',
+      rescheduleRequest: {
+        requestedByRole: 'INSTITUTION_REPRESENTATIVE',
+        requestedDate: '2026-12-21T00:00:00.000Z',
+        requestedTime: '3:00 PM - 5:00 PM',
+        reason: 'Festival holiday on original scheduled date.',
+        requestedAt: new Date('2026-12-11T07:30:00.000Z'),
+        status: 'PENDING',
+      },
+      createdAt: new Date('2026-12-10T09:00:00.000Z'),
+      updatedAt: new Date('2026-12-11T07:30:00.000Z'),
+      auditTrail: [],
+      save: async () => undefined,
+    };
+
+    mock.method(User, 'find', () =>
+      mockQueryResult([{ _id: officerId, name: 'Ravi Officer' }])
+    );
+    mock.method(User, 'findOne', () =>
+      mockQueryResult({
+        _id: officerId,
+        name: 'Ravi Officer',
+        role: 'VERIFICATION_OFFICER',
+        isActive: true,
+      })
+    );
+    mock.method(Institution, 'find', () =>
+      mockQueryResult([
+        {
+          _id: instId,
+          name: 'Dr. Reddy Foundation',
+          institutionType: 'ORPHANAGE',
+          description: 'Child welfare home',
+          contactEmail: 'info@drf.org',
+          contactPhone: '9876543210',
+          address: {
+            street: '10 Main Rd',
+            city: 'Hyderabad',
+            state: 'Telangana',
+            postalCode: '500001',
+            country: 'India',
+          },
+          documents: [
+            {
+              documentId: docId,
+              category: 'REGISTRATION_CERTIFICATE',
+              originalFileName: 'CN_new.pdf',
+              mimeType: 'application/pdf',
+              sizeBytes: 54919,
+              storageKey: 'missing-efe38ad9.pdf',
+            },
+          ],
+          verificationStatus: 'UNDER_REVIEW',
+          isActive: true,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        },
+      ])
+    );
+    mock.method(InstitutionDocumentModel, 'find', () =>
+      mockQueryResult([
+        {
+          _id: docId,
+          institutionId: instId,
+          category: 'REGISTRATION_CERTIFICATE',
+          originalFileName: 'CN_new.pdf',
+          mimeType: 'application/pdf',
+          sizeBytes: 54919,
+          storageKey: 'missing-efe38ad9.pdf',
+        },
+      ])
+    );
+    mock.method(InspectionAssignment, 'find', () =>
+      mockQueryResult([currentAssignment])
+    );
+    mock.method(InspectionReport, 'find', () => mockQueryResult([]));
+    mock.method(AdminAuditLog, 'find', () => mockQueryResult([]));
+    mock.method(AdminAuditLog, 'create', async (doc: Record<string, unknown>) => ({
+      _id: new Types.ObjectId(),
+      ...doc,
+    }));
+
+    // 1. Admin GET /api/admin/institutions shows canonical assignment + pending reschedule + fileAvailable: false
+    const listRes = await requestJson<{
+      institutions: Array<{
+        assignmentId?: string;
+        assignmentStatus?: string;
+        assignedAt?: string;
+        assignedOfficerName?: string;
+        documents: Array<{ originalFileName: string; fileAvailable?: boolean }>;
+        rescheduleRequest?: { status: string; reason: string; requestedTime?: string };
+      }>;
+    }>('/api/admin/institutions', {
+      headers: { Authorization: `Bearer ${makeToken(adminId, 'ADMIN')}` },
+    });
+
+    assert.equal(listRes.status, 200);
+    const instDto = listRes.body.data?.institutions[0];
+    assert.ok(instDto);
+    assert.equal(instDto.assignmentId, assignmentId.toString());
+    assert.equal(instDto.assignmentStatus, 'RESCHEDULE_REQUESTED');
+    assert.equal(instDto.assignedOfficerName, 'Ravi Officer');
+    assert.equal(instDto.documents[0]?.fileAvailable, false);
+    assert.equal(instDto.rescheduleRequest?.status, 'PENDING');
+    assert.equal(instDto.rescheduleRequest?.requestedTime, '3:00 PM - 5:00 PM');
+
+    // 2. Missing binary on Admin document fetch returns clear 404 DOCUMENT_FILE_MISSING
+    mock.method(Institution, 'findById', () =>
+      mockQueryResult({
+        _id: instId,
+        name: 'Dr. Reddy Foundation',
+        institutionType: 'ORPHANAGE',
+        address: { city: 'Hyderabad' },
+        documents: [{ documentId: docId }],
+      })
+    );
+    mock.method(InstitutionDocumentModel, 'findOne', () =>
+      mockQueryResult({
+        _id: docId,
+        institutionId: instId,
+        originalFileName: 'CN_new.pdf',
+        mimeType: 'application/pdf',
+        storageKey: 'missing-efe38ad9.pdf',
+      })
+    );
+    const missingDocRes = await requestJson(
+      `/api/admin/institutions/${instId.toString()}/documents/${docId.toString()}`,
+      { headers: { Authorization: `Bearer ${makeToken(adminId, 'ADMIN')}` } }
+    );
+    assert.equal(missingDocRes.status, 404);
+    assert.equal(missingDocRes.body.code, 'DOCUMENT_FILE_MISSING');
+
+    // 3. Admin reassign/reschedule marks canonical rescheduleRequest as RESOLVED and assignment SCHEDULED
+    mock.method(InspectionAssignment, 'findById', async () => currentAssignment);
+    const reassignRes = await requestJson<{ inspection: { status: string } }>(
+      `/api/admin/inspections/${assignmentId.toString()}/reassign`,
+      {
+        method: 'PATCH',
+        headers: { Authorization: `Bearer ${makeToken(adminId, 'ADMIN')}` },
+        body: JSON.stringify({
+          officerId: officerId.toString(),
+          scheduledAt: '2026-12-21T10:00:00.000Z',
+        }),
+      }
+    );
+    assert.equal(reassignRes.status, 200);
+    assert.equal(reassignRes.body.data?.inspection.status, 'SCHEDULED');
+    assert.equal(currentAssignment.rescheduleRequest.status, 'RESOLVED');
   });
 });

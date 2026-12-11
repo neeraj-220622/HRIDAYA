@@ -14,6 +14,13 @@ import {
 } from '../../models/restaurant.model';
 import { User, UserRole } from '../../models/user.model';
 import { generateInspectionReportPdf } from '../../services/inspectionPdf.service';
+import {
+  type GridFsBinaryIndex,
+  type ResolvedPrivateBinary,
+  isBinaryPresentInIndex,
+  listGridFsStoredBinaryIndex,
+  openPrivateBinaryForDelivery,
+} from '../../services/privateDocumentStorage.service';
 import { syncInstitutionVerificationTrackingFromCanonical } from '../../services/canonicalVerification.service';
 import { InstitutionDocumentModel } from '../institution/i-institution-document.model';
 import { NeedModel } from '../institution/i-need.model';
@@ -114,7 +121,15 @@ interface InstitutionLean {
     originalFileName?: string;
     mimeType?: string;
     sizeBytes?: number;
+    storageKey?: string;
   }>;
+  verificationTracking?: {
+    visitRescheduleRequested?: boolean;
+    visitRescheduleRequestedAt?: Date;
+    visitReschedulePreferredDate?: Date;
+    visitReschedulePreferredTime?: string;
+    visitRescheduleReason?: string;
+  };
   verificationStatus: string;
   isActive: boolean;
   submittedAt?: Date;
@@ -373,14 +388,72 @@ function computeInstitutionUiStatus(
   return rawStatus;
 }
 
+function buildAdminRescheduleSummary(
+  latestAssignment?: IInspectionAssignment & { _id: Types.ObjectId },
+  inst?: InstitutionLean
+) {
+  if (latestAssignment?.rescheduleRequest?.reason) {
+    const req = latestAssignment.rescheduleRequest;
+    const reqStatus =
+      req.status ??
+      (latestAssignment.status === 'RESCHEDULE_REQUESTED' ? 'PENDING' : 'RESOLVED');
+    return {
+      requestedByRole: req.requestedByRole ?? 'INSTITUTION_REPRESENTATIVE',
+      requestedDate: req.requestedDate
+        ? formatDateLabel(req.requestedDate)
+        : undefined,
+      requestedDateIso: req.requestedDate,
+      requestedTime:
+        req.requestedTime ??
+        inst?.verificationTracking?.visitReschedulePreferredTime,
+      reason: req.reason,
+      requestedAt: formatDateTimeLabel(req.requestedAt),
+      status: reqStatus,
+      resolvedAt: req.resolvedAt ? formatDateTimeLabel(req.resolvedAt) : undefined,
+      resolvedNote: req.resolvedNote,
+    };
+  }
+
+  const vt = inst?.verificationTracking;
+  if (vt?.visitRescheduleRequested && vt.visitRescheduleReason) {
+    return {
+      requestedByRole: 'INSTITUTION_REPRESENTATIVE' as const,
+      requestedDate: vt.visitReschedulePreferredDate
+        ? formatDateLabel(vt.visitReschedulePreferredDate)
+        : undefined,
+      requestedDateIso: vt.visitReschedulePreferredDate
+        ? new Date(vt.visitReschedulePreferredDate).toISOString()
+        : undefined,
+      requestedTime: vt.visitReschedulePreferredTime,
+      reason: vt.visitRescheduleReason,
+      requestedAt: formatDateTimeLabel(vt.visitRescheduleRequestedAt),
+      status: 'PENDING' as const,
+    };
+  }
+
+  return undefined;
+}
+
 function buildInstitutionDto(
   inst: InstitutionLean,
   context: {
     userMap: Map<string, { name: string }>;
-    docRecordsByInst: Map<string, Array<{ _id: Types.ObjectId; category: string; originalFileName: string; mimeType: string; sizeBytes: number }>>;
+    docRecordsByInst: Map<
+      string,
+      Array<{
+        _id: Types.ObjectId;
+        category: string;
+        originalFileName: string;
+        mimeType: string;
+        sizeBytes: number;
+        storageKey?: string;
+        gridFsFileId?: string;
+      }>
+    >;
     assignmentByInst: Map<string, IInspectionAssignment & { _id: Types.ObjectId }>;
     reportByInst: Map<string, IInspectionReport & { _id: Types.ObjectId }>;
     auditsByInst: Map<string, Array<IAdminAuditLog & { _id: Types.ObjectId }>>;
+    storageIndex: GridFsBinaryIndex;
   }
 ) {
   const instId = inst._id.toString();
@@ -392,7 +465,17 @@ function buildInstitutionDto(
   const audits = context.auditsByInst.get(instId) ?? [];
   const latestAudit = audits[0];
 
-  // Combine embedded documents[] and institutiondocuments collection records safely
+  const docMetaById = new Map<
+    string,
+    { storageKey?: string; gridFsFileId?: string }
+  >();
+  for (const rec of context.docRecordsByInst.get(instId) ?? []) {
+    docMetaById.set(rec._id.toString(), {
+      storageKey: rec.storageKey,
+      gridFsFileId: rec.gridFsFileId,
+    });
+  }
+
   const docMap = new Map<
     string,
     {
@@ -402,12 +485,16 @@ function buildInstitutionDto(
       mimeType: string;
       sizeBytes: number;
       secureEndpoint: string;
+      fileAvailable: boolean;
     }
   >();
 
   for (const doc of inst.documents ?? []) {
     const id = doc.documentId ? String(doc.documentId) : '';
     if (!id) continue;
+    const meta = docMetaById.get(id);
+    const storageKey = doc.storageKey ?? meta?.storageKey;
+    const gridFsFileId = meta?.gridFsFileId;
     docMap.set(id, {
       id,
       category: doc.category ?? 'DOCUMENT',
@@ -415,6 +502,10 @@ function buildInstitutionDto(
       mimeType: doc.mimeType ?? 'application/octet-stream',
       sizeBytes: doc.sizeBytes ?? 0,
       secureEndpoint: `/api/admin/institutions/${instId}/documents/${id}`,
+      fileAvailable: isBinaryPresentInIndex(context.storageIndex, {
+        storageKey,
+        gridFsFileId,
+      }),
     });
   }
 
@@ -428,6 +519,10 @@ function buildInstitutionDto(
         mimeType: rec.mimeType,
         sizeBytes: rec.sizeBytes,
         secureEndpoint: `/api/admin/institutions/${instId}/documents/${id}`,
+        fileAvailable: isBinaryPresentInIndex(context.storageIndex, {
+          storageKey: rec.storageKey,
+          gridFsFileId: rec.gridFsFileId,
+        }),
       });
     }
   }
@@ -489,11 +584,23 @@ function buildInstitutionDto(
     isActive: Boolean(inst.isActive),
     submittedAt: formatDateLabel(inst.submittedAt ?? inst.createdAt),
     documents: Array.from(docMap.values()),
+    assignmentId: latestAssignment?._id.toString(),
+    assignmentStatus: latestAssignment?.status,
+    assignedAt: latestAssignment?.createdAt
+      ? formatDateLabel(latestAssignment.createdAt)
+      : undefined,
     assignedOfficerId,
     assignedOfficerName,
     scheduledVisitAt: (latestAssignment?.scheduledDate ?? latestAssignment?.scheduledAt)
       ? formatDateLabel(latestAssignment?.scheduledDate ?? latestAssignment?.scheduledAt)
       : undefined,
+    scheduledVisitIso:
+      (latestAssignment?.scheduledDate ?? latestAssignment?.scheduledAt)
+        ? new Date(
+            latestAssignment?.scheduledDate ?? latestAssignment?.scheduledAt ?? ''
+          ).toISOString()
+        : undefined,
+    rescheduleRequest: buildAdminRescheduleSummary(latestAssignment, inst),
     inspectionReport: latestReport
       ? mapInspectionReportDto(latestReport, officerNameMap)
       : undefined,
@@ -503,7 +610,8 @@ function buildInstitutionDto(
 
 function buildRestaurantDto(
   rest: IRestaurant & { _id: Types.ObjectId },
-  audits: Array<IAdminAuditLog & { _id: Types.ObjectId }>
+  audits: Array<IAdminAuditLog & { _id: Types.ObjectId }>,
+  storageIndex?: GridFsBinaryIndex
 ) {
   const restId = rest._id.toString();
   const docs: Array<{
@@ -513,6 +621,7 @@ function buildRestaurantDto(
     mimeType: string;
     sizeBytes: number;
     secureEndpoint: string;
+    fileAvailable?: boolean;
   }> = [];
 
   if (rest.privateDocuments?.fssaiCertificate) {
@@ -524,6 +633,12 @@ function buildRestaurantDto(
       mimeType: f.mimeType,
       sizeBytes: f.sizeBytes,
       secureEndpoint: `/api/admin/restaurants/${restId}/documents/${f.documentId}`,
+      fileAvailable: storageIndex
+        ? isBinaryPresentInIndex(storageIndex, {
+            storageKey: f.storageKey,
+            gridFsFileId: f.gridFsFileId,
+          })
+        : Boolean(findLocalPrivateFile(f.storageKey)),
     });
   } else if (rest.fssaiCertificateDocumentId) {
     docs.push({
@@ -533,6 +648,7 @@ function buildRestaurantDto(
       mimeType: 'application/pdf',
       sizeBytes: 0,
       secureEndpoint: `/api/admin/restaurants/${restId}/documents/${rest.fssaiCertificateDocumentId}`,
+      fileAvailable: false,
     });
   }
 
@@ -545,6 +661,12 @@ function buildRestaurantDto(
       mimeType: o.mimeType,
       sizeBytes: o.sizeBytes,
       secureEndpoint: `/api/admin/restaurants/${restId}/documents/${o.documentId}`,
+      fileAvailable: storageIndex
+        ? isBinaryPresentInIndex(storageIndex, {
+            storageKey: o.storageKey,
+            gridFsFileId: o.gridFsFileId,
+          })
+        : Boolean(findLocalPrivateFile(o.storageKey)),
     });
   } else if (rest.ownerIdentityDocumentId) {
     docs.push({
@@ -554,6 +676,7 @@ function buildRestaurantDto(
       mimeType: 'image/png',
       sizeBytes: 0,
       secureEndpoint: `/api/admin/restaurants/${restId}/documents/${rest.ownerIdentityDocumentId}`,
+      fileAvailable: false,
     });
   }
 
@@ -692,11 +815,13 @@ export async function getAdminOverview() {
 }
 
 async function hydrateInstitutionContext(instIds: Types.ObjectId[]) {
-  const [users, docRecords, assignments, reports, audits] = await Promise.all([
+  const [users, docRecords, assignments, reports, audits, storageIndex] = await Promise.all([
     User.find().select('name').lean(),
-    InstitutionDocumentModel.find({ institutionId: { $in: instIds } }).lean(),
+    InstitutionDocumentModel.find({ institutionId: { $in: instIds } })
+      .select('+storageKey +gridFsFileId')
+      .lean(),
     InspectionAssignment.find({ institutionId: { $in: instIds } })
-      .sort({ createdAt: -1 })
+      .sort({ visitNumber: -1, createdAt: -1 })
       .lean(),
     InspectionReport.find({ institutionId: { $in: instIds } })
       .sort({ submittedAt: -1, createdAt: -1 })
@@ -707,6 +832,7 @@ async function hydrateInstitutionContext(instIds: Types.ObjectId[]) {
     })
       .sort({ createdAt: -1 })
       .lean(),
+    listGridFsStoredBinaryIndex(),
   ]);
 
   const userMap = new Map<string, { name: string }>();
@@ -722,6 +848,8 @@ async function hydrateInstitutionContext(instIds: Types.ObjectId[]) {
       originalFileName: string;
       mimeType: string;
       sizeBytes: number;
+      storageKey?: string;
+      gridFsFileId?: string;
     }>
   >();
   for (const rec of docRecords) {
@@ -771,6 +899,7 @@ async function hydrateInstitutionContext(instIds: Types.ObjectId[]) {
     assignmentByInst,
     reportByInst,
     auditsByInst,
+    storageIndex,
   };
 }
 
@@ -890,6 +1019,21 @@ export async function assignFieldOfficerToInstitution(
       },
     },
     { $set: { status: 'CANCELLED' } }
+  );
+
+  await InspectionAssignment.updateMany(
+    {
+      institutionId: instObjectId,
+      'rescheduleRequest.reason': { $exists: true },
+      'rescheduleRequest.status': { $ne: 'RESOLVED' },
+    },
+    {
+      $set: {
+        'rescheduleRequest.status': 'RESOLVED',
+        'rescheduleRequest.resolvedAt': new Date(),
+        'rescheduleRequest.resolvedNote': `Updated via new assignment to ${officer.name}`,
+      },
+    }
   );
 
   const scheduledDate = new Date(input.scheduledVisitAt);
@@ -1030,7 +1174,11 @@ export async function decideInstitutionApplication(
 export async function getInstitutionPrivateDocumentFile(
   institutionId: string,
   docId: string
-): Promise<{ filePath: string; mimeType: string; fileName: string }> {
+): Promise<{
+  binary: ResolvedPrivateBinary;
+  mimeType: string;
+  fileName: string;
+}> {
   const instObjectId = validateObjectId(institutionId, 'institution ID');
   const inst = (await Institution.findById(instObjectId).lean()) as
     | (InstitutionLean & { _id: Types.ObjectId })
@@ -1044,7 +1192,7 @@ export async function getInstitutionPrivateDocumentFile(
         _id: new Types.ObjectId(docId),
         institutionId: instObjectId,
       })
-        .select('+storageKey')
+        .select('+storageKey +gridFsFileId')
         .lean()
     : null;
 
@@ -1056,7 +1204,7 @@ export async function getInstitutionPrivateDocumentFile(
       docRecord = await InstitutionDocumentModel.findById(
         String(embeddedMatch.documentId)
       )
-        .select('+storageKey')
+        .select('+storageKey +gridFsFileId')
         .lean();
     }
   }
@@ -1065,17 +1213,14 @@ export async function getInstitutionPrivateDocumentFile(
     throw new AppError('Private institution document not found', 404);
   }
 
-  const filePath = findLocalPrivateFile(docRecord.storageKey);
-  if (!filePath) {
-    throw new AppError(
-      `Private document "${docRecord.originalFileName}" exists in MongoDB metadata, but its binary file (${docRecord.storageKey}) is not present on this server host.`,
-      404,
-      'DOCUMENT_FILE_MISSING'
-    );
-  }
+  const binary = await openPrivateBinaryForDelivery({
+    gridFsFileId: (docRecord as { gridFsFileId?: string }).gridFsFileId,
+    storageKey: docRecord.storageKey,
+    originalFileName: docRecord.originalFileName,
+  });
 
   return {
-    filePath,
+    binary,
     mimeType: docRecord.mimeType,
     fileName: docRecord.originalFileName,
   };
@@ -1083,7 +1228,11 @@ export async function getInstitutionPrivateDocumentFile(
 
 export async function getInspectionEvidenceFile(
   evidenceId: string
-): Promise<{ filePath: string; mimeType: string; fileName: string }> {
+): Promise<{
+  binary: ResolvedPrivateBinary;
+  mimeType: string;
+  fileName: string;
+}> {
   const evObjectId = validateObjectId(evidenceId, 'evidence ID');
   const evidence = await InspectionEvidence.findById(evObjectId)
     .select('+storageKey')
@@ -1092,27 +1241,26 @@ export async function getInspectionEvidenceFile(
     throw new AppError('Inspection evidence record not found', 404);
   }
 
-  const filePath = findLocalPrivateFile(evidence.storageKey);
-  if (!filePath) {
-    throw new AppError(
-      `Inspection evidence "${evidence.originalName}" exists in MongoDB metadata, but its file (${evidence.storageKey}) is not present on this local server host.`,
-      404,
-      'DOCUMENT_FILE_MISSING'
-    );
-  }
+  const binary = await openPrivateBinaryForDelivery({
+    storageKey: evidence.storageKey,
+    originalFileName: evidence.originalName,
+  });
 
   return {
-    filePath,
+    binary,
     mimeType: evidence.mimeType,
     fileName: evidence.originalName,
   };
 }
 
 export async function listAdminRestaurants() {
-  const restaurants = await Restaurant.find()
-    .select('+privateDocuments')
-    .sort({ submittedAt: -1, createdAt: -1 })
-    .lean();
+  const [restaurants, storageIndex] = await Promise.all([
+    Restaurant.find()
+      .select('+privateDocuments')
+      .sort({ submittedAt: -1, createdAt: -1 })
+      .lean(),
+    listGridFsStoredBinaryIndex(),
+  ]);
   const ids = restaurants.map((r) => r._id);
   const audits = await AdminAuditLog.find({
     targetType: 'RESTAURANT',
@@ -1129,7 +1277,9 @@ export async function listAdminRestaurants() {
     auditMap.set(key, list);
   }
 
-  return restaurants.map((r) => buildRestaurantDto(r, auditMap.get(r._id.toString()) ?? []));
+  return restaurants.map((r) =>
+    buildRestaurantDto(r, auditMap.get(r._id.toString()) ?? [], storageIndex)
+  );
 }
 
 export async function decideRestaurantApplication(
@@ -1197,7 +1347,11 @@ export async function decideRestaurantApplication(
 export async function getRestaurantPrivateDocumentFile(
   restaurantId: string,
   docId: string
-): Promise<{ filePath: string; mimeType: string; fileName: string }> {
+): Promise<{
+  binary: ResolvedPrivateBinary;
+  mimeType: string;
+  fileName: string;
+}> {
   const restObjectId = validateObjectId(restaurantId, 'restaurant ID');
   const rest = await Restaurant.findById(restObjectId)
     .select('+privateDocuments')
@@ -1216,17 +1370,14 @@ export async function getRestaurantPrivateDocumentFile(
     throw new AppError('Private restaurant document not found', 404);
   }
 
-  const filePath = findLocalPrivateFile(matched.storageKey);
-  if (!filePath) {
-    throw new AppError(
-      `Private document "${matched.originalName}" exists in MongoDB metadata, but its binary file (${matched.storageKey}) is not present on this server host.`,
-      404,
-      'DOCUMENT_FILE_MISSING'
-    );
-  }
+  const binary = await openPrivateBinaryForDelivery({
+    gridFsFileId: matched.gridFsFileId,
+    storageKey: matched.storageKey,
+    originalFileName: matched.originalName,
+  });
 
   return {
-    filePath,
+    binary,
     mimeType: matched.mimeType,
     fileName: matched.originalName,
   };
@@ -1450,6 +1601,14 @@ export async function reassignInspection(
     assignment.status === 'RESCHEDULE_REQUESTED'
   ) {
     assignment.status = 'SCHEDULED';
+  }
+  if (assignment.rescheduleRequest) {
+    assignment.rescheduleRequest = {
+      ...assignment.rescheduleRequest,
+      status: 'RESOLVED',
+      resolvedAt: new Date(),
+      resolvedNote: `Admin rescheduled visit to ${formatDateLabel(input.scheduledAt)} (${officer.name})`,
+    };
   }
   assignment.auditTrail = assignment.auditTrail ?? [];
   assignment.auditTrail.push({

@@ -11,6 +11,7 @@ import {
   getInstitutionDocumentContent,
   getMyInstitutionApplication,
   requestInstitutionVisitReschedule,
+  reuploadInstitutionDocument,
   updateInstitutionProfile,
   uploadInstitutionDocument,
 } from './i-institution.service';
@@ -44,6 +45,35 @@ export const uploadDocument = asyncHandler(
     res.status(201).json({
       success: true,
       message: 'Verification document uploaded successfully',
+      data: {
+        document,
+      },
+    });
+  }
+);
+
+export const reuploadDocument = asyncHandler(
+  async (req: Request, res: Response): Promise<void> => {
+    if (!req.user) {
+      throw new AppError('Authentication required', 401);
+    }
+
+    const documentId = documentIdParamSchema.parse(req.params.documentId);
+    const parsedMultipart = await parseMultipartDocumentRequest(req);
+
+    if (!parsedMultipart.file) {
+      throw new AppError('A replacement document file is required', 400, 'MISSING_DOCUMENT_FILE');
+    }
+
+    const document = await reuploadInstitutionDocument(req.user.id, documentId, {
+      originalFileName: parsedMultipart.file.originalFileName,
+      mimeType: parsedMultipart.file.mimeType,
+      buffer: parsedMultipart.file.buffer,
+    });
+
+    res.status(200).json({
+      success: true,
+      message: 'Verification document replaced successfully',
       data: {
         document,
       },
