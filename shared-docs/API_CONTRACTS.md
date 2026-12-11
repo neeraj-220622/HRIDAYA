@@ -1,6 +1,6 @@
 # HRIDAYA — API Contracts
 
-> **Document Status:** Day 3 Baseline (Health & Authentication Verified)  
+> **Document Status:** Updated — Health, Authentication, Needs, Donations, Communities & Donor Workspace Verified  
 > **Owner:** Developer 3 (Architecture, Core Logic & Integration Lead)
 
 ---
@@ -166,8 +166,197 @@ Expected response (`200 OK`):
 | **`400`** | Invalid request payload, validation error, or forbidden public registration role (`ADMIN`, `VERIFICATION_OFFICER`) | Show inline/API validation message |
 | **`401`** | Invalid credentials, missing/malformed/invalid/expired JWT, or inactive/deleted account | Clear in-memory `token` and `user` |
 | **`403`** | Authenticated user lacks required role permission (`authorizeRoles`) or CORS origin denied | **Preserve** authenticated session; show permission error |
-| **`409`** | Duplicate email registration | Show duplicate-email error |
+| **`404`** | Resource not found (need, community, donation, or unapproved institution) | Show not-found / error message |
+| **`409`** | Duplicate email registration, duplicate active/pending community membership, or donation quantity exceeding remaining need | Show conflict message |
 | **`500`** | Unexpected internal server error | Show safe generic server error |
+
+---
+
+### 2.4 Needs Discovery (`IMPLEMENTED & VERIFIED`)
+
+#### `GET /api/needs`
+
+- **Full URL:** `http://localhost:5000/api/needs`
+- **Status:** **IMPLEMENTED & VERIFIED**
+- **Authentication:** Public (none)
+- **Purpose:** Lists eligible `OPEN` needs (`isActive: true`, `remainingQuantity > 0`) belonging exclusively to `APPROVED` and active institutions.
+- **Query Parameters (all optional):** `category`, `urgency` (`LOW | MEDIUM | HIGH | CRITICAL`), `institutionType` (`ORPHANAGE | OLD_AGE_HOME`), `occasion` (`true | false`), `city`, `search`.
+
+Expected response (`200 OK`):
+
+```json
+{
+  "success": true,
+  "message": "Needs fetched successfully",
+  "data": {
+    "needs": [
+      {
+        "id": "need_id",
+        "title": "School Stationery & Notebooks",
+        "category": "Education & Stationery",
+        "institutionId": "institution_id",
+        "institutionName": "Sunrise Children Home",
+        "institutionType": "ORPHANAGE",
+        "city": "Bengaluru",
+        "area": "Indiranagar",
+        "distanceKm": 2.4,
+        "description": "Ruled notebooks, pens, pencils...",
+        "urgency": "HIGH",
+        "unit": "items",
+        "requiredQuantity": 100,
+        "remainingQuantity": 45,
+        "status": "OPEN",
+        "occasionTag": "Celebrate with Purpose",
+        "occasionType": "Celebrate with Purpose",
+        "createdAt": "ISO_DATE",
+        "updatedAt": "ISO_DATE"
+      }
+    ]
+  }
+}
+```
+
+#### `GET /api/needs/:id`
+
+- **Full URL:** `http://localhost:5000/api/needs/:id`
+- **Status:** **IMPLEMENTED & VERIFIED**
+- **Authentication:** Public (none)
+- **Errors:** `400` on invalid ObjectId format; `404` when need is missing, inactive, or belongs to an unapproved/inactive institution.
+
+---
+
+### 2.5 Donations (`IMPLEMENTED & VERIFIED`)
+
+All `/api/donations/*` endpoints require `Authorization: Bearer <JWT_TOKEN>` with role `DONOR` or `COMMUNITY_REPRESENTATIVE`. `donorId` is always derived from the verified JWT identity (`req.user.id`); any `donorId` supplied by the client is ignored.
+
+#### `POST /api/donations`
+
+- **Full URL:** `http://localhost:5000/api/donations`
+- **Status:** **IMPLEMENTED & VERIFIED**
+- **Authentication:** Required (`DONOR` | `COMMUNITY_REPRESENTATIVE`)
+- **Transaction Safety:** Runs inside a MongoDB transaction (`session.withTransaction` when supported) with an atomic conditional update `{ _id: needId, isActive: true, status: 'OPEN', remainingQuantity: { $gte: quantity } }` -> `$inc: { remainingQuantity: -quantity }`. Transitions `status` to `'FULFILLED'` when `remainingQuantity` reaches `0`.
+
+Request body:
+
+```json
+{
+  "needId": "need_object_id",
+  "quantity": 10,
+  "contributionType": "INDIVIDUAL",
+  "communityId": "optional_community_object_id_required_when_COMMUNITY",
+  "note": "Optional delivery note"
+}
+```
+
+*(Note: `donationType` is accepted as an alias for `contributionType`.)*
+
+Expected response (`201 Created`):
+
+```json
+{
+  "success": true,
+  "message": "Donation submitted successfully",
+  "data": {
+    "donation": {
+      "id": "donation_id",
+      "donorId": "jwt_user_id",
+      "needId": "need_id",
+      "needTitle": "School Stationery & Notebooks",
+      "category": "Education & Stationery",
+      "institutionId": "institution_id",
+      "institutionName": "Sunrise Children Home",
+      "institutionAddress": "12th Main Road, Bengaluru",
+      "quantity": 10,
+      "unit": "items",
+      "contributionType": "INDIVIDUAL",
+      "donationType": "INDIVIDUAL",
+      "actualDonorName": "Donor Name",
+      "status": "SUBMITTED",
+      "method": "DELIVER_BY_DONOR",
+      "scheduledDateLabel": "Not scheduled yet",
+      "submittedAtLabel": "09 Dec 2026"
+    },
+    "need": {
+      "id": "need_id",
+      "remainingQuantity": 35,
+      "status": "OPEN"
+    }
+  }
+}
+```
+
+Error responses:
+- `400`: Invalid `needId`, non-integer/non-positive `quantity`, or missing `communityId` for `COMMUNITY`.
+- `401`: Unauthenticated.
+- `403`: Non-donor role, unapproved institution, or donor is not an `ACTIVE` member of the target community.
+- `404`: Need or community not found.
+- `409`: Need already `FULFILLED` or requested `quantity > remainingQuantity`.
+
+#### `GET /api/donations/my`
+
+- **Full URL:** `http://localhost:5000/api/donations/my`
+- **Status:** **IMPLEMENTED & VERIFIED**
+- **Authentication:** Required (`DONOR` | `COMMUNITY_REPRESENTATIVE`)
+- **Behaviour:** Returns `{ success: true, data: { donations } }` for `req.user.id`, sorted newest first.
+
+#### `GET /api/donations/:id`
+
+- **Full URL:** `http://localhost:5000/api/donations/:id`
+- **Status:** **IMPLEMENTED & VERIFIED**
+- **Authentication:** Required (`DONOR` | `COMMUNITY_REPRESENTATIVE`)
+- **Behaviour:** Returns `{ success: true, data: { donation } }` if caller is the donor or an `ACTIVE` member of the attributed community (`403` otherwise, `400` on invalid ID, `404` if not found).
+
+#### `PATCH /api/donations/:id/delivery` & `PATCH /api/donations/:id/receipt`
+
+- **Authentication:** Required (`DONOR` | `COMMUNITY_REPRESENTATIVE`, owner only)
+- **Behaviour:** Updates delivery method/schedule (`method`, `scheduledDate`, `scheduledTimeSlot`) or marks receipt confirmed (`status: 'RECEIVED'`).
+
+---
+
+### 2.6 Communities (`IMPLEMENTED & VERIFIED`)
+
+All `/api/communities/*` endpoints require `Authorization: Bearer <JWT_TOKEN>` with role `DONOR` or `COMMUNITY_REPRESENTATIVE`.
+
+| Method | Path (under `/api`) | Purpose | Status Codes |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/communities` | Discover active communities (optional `search`, `city`, `area` query params) | `200`, `401`, `403` |
+| `GET` | `/communities/my` | List communities where authenticated user has a membership record | `200`, `401`, `403` |
+| `GET` | `/communities/:id` | Retrieve community details, member permissions, and attributed donations | `200`, `400`, `401`, `403`, `404` |
+| `POST` | `/communities` | Create a community (creator automatically `role: 'CREATOR'`, `status: 'ACTIVE'`) | `201`, `400`, `401`, `403` |
+| `POST` | `/communities/:id/join` | Request membership (`status: 'PENDING'`; rejects duplicate `ACTIVE`/`PENDING` with `409`) | `200`, `400`, `401`, `403`, `404`, `409` |
+| `PATCH` | `/communities/:id/members/:memberId` | Approve/reject/remove member (`ACTIVE` `CREATOR` or `ADMIN` only; `403` otherwise) | `200`, `400`, `401`, `403`, `404` |
+| `GET` | `/communities/:id/donations` | List community-attributed donations including `donorId` and `actualDonorName` | `200`, `400`, `401`, `403`, `404` |
+
+`POST /api/communities` request body:
+
+```json
+{
+  "name": "Indiranagar Caring Neighbours",
+  "area": "Indiranagar",
+  "city": "Bengaluru",
+  "description": "Neighbourhood residents coordinating verified institution support."
+}
+```
+
+`PATCH /api/communities/:id/members/:memberId` request body:
+
+```json
+{
+  "status": "ACTIVE",
+  "role": "MEMBER"
+}
+```
+
+---
+
+### 2.7 Donor Workspace Endpoints (`/api/donor/*`)
+
+Protected by `authenticate, authorizeRoles('DONOR')` for the integrated Donor Dashboard:
+- `GET /api/donor/workspace` — Consolidated initial dashboard load (`onboarding`, `needs`, `institutions`, `communities`, `drives`, `donations`, `occasionRequests`).
+- `GET /api/donor/onboarding`, `PUT /api/donor/onboarding`, `POST /api/donor/onboarding/skip`.
+- `POST /api/donor/drives`, `PATCH /api/donor/drives/:id/inventory`, `PATCH /api/donor/drives/:id/pickup`, `PATCH /api/donor/drives/:id/complete`.
+- `GET /api/donor/occasions`, `POST /api/donor/occasions`.
+- Mirror routes for `/api/donor/needs`, `/api/donor/needs/:id`, `/api/donor/donations`, `/api/donor/donations/my`, `/api/donor/donations/:id`, `/api/donor/communities`, `/api/donor/communities/my`, `/api/donor/communities/:id`, `/api/donor/communities/:id/donations`.
 
 ---
 
@@ -187,25 +376,55 @@ Expected response (`200 OK`):
 
 | Method | Path (under `/api`) | High-Level Purpose | Status |
 | :--- | :--- | :--- | :--- |
-| `GET` | `/verification/applications` | List institution verification applications for admin review | PROPOSED — NOT IMPLEMENTED |
-| `POST` | `/verification/assign` | Assign a field verification officer to an institution application | PROPOSED — NOT IMPLEMENTED |
-| `POST` | `/verification/inspection` | Submit physical inspection findings / report | PROPOSED — NOT IMPLEMENTED |
-| `PATCH` | `/verification/:id/decision` | Record final admin approval or rejection decision | PROPOSED — NOT IMPLEMENTED |
+| `GET` | `/verification/applications` | List institution verification applications for admin review | IMPLEMENTED under `/api/admin/institutions` |
+| `POST` | `/verification/assign` | Assign a field verification officer to an institution application | IMPLEMENTED (`POST /api/admin/institutions/:id/assign-officer`) |
+| `POST` | `/verification/inspection` | Submit physical inspection findings / report | Field-officer portal endpoint pending |
+| `PATCH` | `/verification/:id/decision` | Record final admin approval or rejection decision | IMPLEMENTED (`PATCH /api/admin/institutions/:id/decision`) |
 
-### 3.3 Needs (`PROPOSED — NOT IMPLEMENTED`)
+### 3.8 Admin Operations Portal (`/api/admin/*` — `IMPLEMENTED & VERIFIED`)
+
+- **Authentication & Authorization:** Every endpoint under `/api/admin/*` enforces `authenticate` + `authorizeRoles('ADMIN')`.
+- **Admin Portal Origin:** `ADMIN_PORTAL_URL` (default `http://localhost:5174`).
+
+| Method | Path (under `/api/admin`) | Purpose |
+| :--- | :--- | :--- |
+| `GET` | `/overview` | Aggregated counts (`registeredUsers`, `verifiedInstitutions`, pending reviews, officers, needs, donations, food offers) and `recentActivities` |
+| `GET` | `/institutions` | Institution applications hydrated with representative, private document endpoints, active officer assignment, generated inspection report, and verification history |
+| `GET` | `/institutions/:id/documents/:docId` | Authenticated private binary stream for institution verification documents (`Cache-Control: private, no-store`) |
+| `GET` | `/institutions/:id/inspection-report` | Fetch latest Field Officer report directly from `inspectionreports` (`reportCode`, `visitNumber`, `officerSnapshot`, `summaryCounts`, `overallOutcome`, `adminReviewStatus`, `overallSummary`, `commonFindings`/`categoryFindings`, `evidenceReferences`) |
+| `GET` | `/inspections/evidence/:evidenceId` | Authenticated private binary stream for inspection evidence stored in `inspectionevidences` |
+| `POST` | `/institutions/:id/assign-officer` | Assign active `VERIFICATION_OFFICER` (`{ officerId, scheduledVisitAt }`) |
+| `PATCH` | `/institutions/:id/decision` | Record final Admin decision (`{ decision: APPROVED\|REJECTED\|CORRECTIONS_REQUIRED\|REINSPECTION_REQUESTED, remarks }`) |
+| `GET` | `/restaurants` | Restaurant partner applications (`SUBMITTED`, `PENDING`, `UNDER_REVIEW`, `CORRECTIONS_REQUIRED`, `APPROVED`, `REJECTED`) with private KYC endpoints |
+| `GET` | `/restaurants/:id/documents/:docId` | Authenticated private binary stream for FSSAI & owner identity documents |
+| `PATCH` | `/restaurants/:id/decision` | Document-only Admin decision (`{ decision: APPROVED\|REJECTED\|CORRECTIONS_REQUIRED, remarks }`) |
+| `GET` | `/field-officers` | List `VERIFICATION_OFFICER` users with assigned regions and active/completed inspection counts |
+| `POST` | `/field-officers` | Provision a `VERIFICATION_OFFICER` account (`{ name, email, phone, password, assignedRegion }`) |
+| `GET` | `/inspections` | List `InspectionAssignment` records with institution, officer, and linked report |
+| `PATCH` | `/inspections/:id/reassign` | Reassign non-completed inspection (`{ officerId, scheduledAt }`) |
+| `GET` | `/users` | Search/filter users by `role` and `search` (`passwordHash` never returned) |
+| `PATCH` | `/users/:id/status` | Activate/deactivate non-admin users (`{ isActive }`; self-deactivation blocked with `400`) |
+| `GET` | `/needs` | All institutional needs (`OPEN`, `FULFILLED`) |
+| `GET` | `/donations` | All donor contributions (`INDIVIDUAL` / `COMMUNITY` with actual donor attribution) |
+| `GET` | `/food-offers` | Restaurant surplus food offers |
+| `GET` | `/complaints` | Operational complaints & disputes |
+| `GET` | `/reports` | Verification statistics, 6-week donation trend, and Field Officer performance |
+
+### 3.3 Needs (Institution Creation Only — Donor Discovery Implemented in Section 2.4)
 
 | Method | Path (under `/api`) | High-Level Purpose | Status |
 | :--- | :--- | :--- | :--- |
 | `POST` | `/needs` | Create a new institutional need (approved institutions only) | PROPOSED — NOT IMPLEMENTED |
-| `GET` | `/needs` | Browse published institutional needs | PROPOSED — NOT IMPLEMENTED |
-| `GET` | `/needs/:id` | Retrieve details for a single need | PROPOSED — NOT IMPLEMENTED |
+| `GET` | `/needs` | Browse published institutional needs | IMPLEMENTED (Section 2.4) |
+| `GET` | `/needs/:id` | Retrieve details for a single need | IMPLEMENTED (Section 2.4) |
 
-### 3.4 Donations (`PROPOSED — NOT IMPLEMENTED`)
+### 3.4 Donations (`IMPLEMENTED` — See Section 2.5)
 
 | Method | Path (under `/api`) | High-Level Purpose | Status |
 | :--- | :--- | :--- | :--- |
-| `POST` | `/donations` | Submit a donor contribution toward an institutional need | PROPOSED — NOT IMPLEMENTED |
-| `GET` | `/donations/my` | Retrieve donations submitted by the authenticated donor | PROPOSED — NOT IMPLEMENTED |
+| `POST` | `/donations` | Submit a donor contribution toward an institutional need | IMPLEMENTED (Section 2.5) |
+| `GET` | `/donations/my` | Retrieve donations submitted by the authenticated donor | IMPLEMENTED (Section 2.5) |
+| `GET` | `/donations/:id` | Retrieve single donation details | IMPLEMENTED (Section 2.5) |
 
 ### 3.5 Food Offers (`PROPOSED — NOT IMPLEMENTED`)
 

@@ -450,13 +450,22 @@ export function InstitutionDashboardHomeContent({
                 <ArrowRight className="h-3.5 w-3.5 text-[#B85F38]" aria-hidden="true" />
               </button>
             ) : (
-              <Link
-                to={INSTITUTION_ROUTES.DONATIONS}
-                className="inline-flex items-center gap-1 rounded-full border border-[#EBD4C6] bg-[#F6E8DF] px-3.5 py-1.5 text-xs font-semibold text-[#3A2016] transition-colors hover:bg-[#F2D9C9]"
-              >
-                View all
-                <ArrowRight className="h-3.5 w-3.5 text-[#B85F38]" aria-hidden="true" />
-              </Link>
+              <div className="flex flex-wrap items-center gap-2">
+                <Link
+                  to={INSTITUTION_ROUTES.OFFERS}
+                  className="inline-flex items-center gap-1 rounded-full border border-[#B85F38]/40 bg-[#F2D9C9] px-3.5 py-1.5 text-xs font-semibold text-[#3A2016] transition-colors hover:bg-[#E9B68F]"
+                >
+                  Food Offers
+                  <ArrowRight className="h-3.5 w-3.5 text-[#B85F38]" aria-hidden="true" />
+                </Link>
+                <Link
+                  to={INSTITUTION_ROUTES.DONATIONS}
+                  className="inline-flex items-center gap-1 rounded-full border border-[#EBD4C6] bg-[#F6E8DF] px-3.5 py-1.5 text-xs font-semibold text-[#3A2016] transition-colors hover:bg-[#F2D9C9]"
+                >
+                  View all
+                  <ArrowRight className="h-3.5 w-3.5 text-[#B85F38]" aria-hidden="true" />
+                </Link>
+              </div>
             )}
           </div>
 

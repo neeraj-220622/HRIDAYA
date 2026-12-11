@@ -1,0 +1,100 @@
+import { Building2, ChevronRight, MapPin } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { useRestaurant } from '../data/r-restaurant-context';
+import type { FoodRequestItem } from '../types/r-types';
+import { RestaurantUrgencyBadge } from './r-status-badge';
+
+export interface RequestCardProps {
+  request: FoodRequestItem;
+  compact?: boolean;
+}
+
+export function RestaurantRequestCard({ request, compact = false }: RequestCardProps) {
+  const { basePath } = useRestaurant();
+  const unitLower = request.unit.toLowerCase();
+  const progressPercent = Math.min(
+    100,
+    Math.max(0, Math.round((request.fulfilledQuantity / request.totalQuantity) * 100))
+  );
+
+  return (
+    <div className="hridaya-card-interactive rounded-[20px] border border-[#EBD4C6] bg-[#FCF4EE] p-4 shadow-[0_2px_10px_rgba(80,40,20,0.08)] sm:p-5">
+      <div className="flex items-start gap-3.5">
+        <Link
+          to={`${basePath}/institutions/${request.institutionId}`}
+          aria-label={`View ${request.institutionName} details`}
+          className="flex h-12 w-12 shrink-0 items-center justify-center rounded-[14px] border border-[#EBD4C6] bg-[#F6E8DF] text-[#3A2016] transition-colors hover:bg-[#F2D9C9]"
+        >
+          <Building2 className="h-5 w-5" aria-hidden="true" />
+        </Link>
+
+        <div className="min-w-0 flex-1">
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <Link
+                to={`${basePath}/institutions/${request.institutionId}`}
+                className="block truncate text-sm font-bold text-[#2B1A12] hover:text-[#B85F38] focus-visible:outline-none focus-visible:underline"
+              >
+                {request.institutionName}
+              </Link>
+              <p className="text-xs font-medium text-[#8A6A5C]">
+                {request.institutionTypeLabel}
+              </p>
+            </div>
+
+            <Link
+              to={`${basePath}/requests/${request.id}`}
+              aria-label={`Open ${request.foodTitle} request details`}
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[#8A6A5C] transition-colors hover:bg-[#F2D9C9] hover:text-[#3A2016]"
+            >
+              <ChevronRight className="h-4 w-4" aria-hidden="true" />
+            </Link>
+          </div>
+
+          <Link
+            to={`${basePath}/requests/${request.id}`}
+            className="mt-2 block focus-visible:outline-none"
+          >
+            <p className="text-sm font-semibold text-[#3A2016]">
+              {request.foodTitle}
+              {compact && (
+                <span className="font-normal text-[#8A6A5C]">
+                  {' '}
+                  • {request.remainingQuantity} {unitLower}
+                </span>
+              )}
+            </p>
+
+            {!compact && (
+              <>
+                <p className="mt-1 text-xs font-medium text-[#8A6A5C]">
+                  {request.remainingQuantity}/{request.totalQuantity} {unitLower} remaining
+                </p>
+                <div className="r-progress-track mt-2 h-2 w-full">
+                  <div
+                    className={`r-progress-fill h-full ${
+                      request.urgency === 'URGENT' ? 'r-progress-fill-urgent' : ''
+                    }`}
+                    style={{ width: `${progressPercent}%` }}
+                  />
+                </div>
+              </>
+            )}
+          </Link>
+
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-3 text-xs text-[#8A6A5C]">
+              <span className="inline-flex items-center gap-1 font-medium">
+                <MapPin className="h-3.5 w-3.5 text-[#B85F38]" aria-hidden="true" />
+                {request.distanceKm.toFixed(1)} km
+              </span>
+              {compact && <span>Need by {request.needByLabel}</span>}
+            </div>
+
+            <RestaurantUrgencyBadge urgency={request.urgency} />
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

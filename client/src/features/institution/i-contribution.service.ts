@@ -2,6 +2,7 @@ import api from '../../services/api';
 import type {
   ContributionFilterGroup,
   ContributionSourceType,
+  DonationKind,
   InstitutionContributionDetailData,
   InstitutionContributionListData,
   InstitutionHistoryData,
@@ -17,6 +18,7 @@ interface ApiEnvelope<T> {
 export async function fetchInstitutionContributions(params?: {
   statusGroup?: ContributionFilterGroup;
   source?: ContributionSourceType;
+  donationKind?: DonationKind;
 }): Promise<InstitutionContributionListData> {
   const query: Record<string, string> = {};
   if (params?.statusGroup && params.statusGroup !== 'ALL') {
@@ -24,6 +26,9 @@ export async function fetchInstitutionContributions(params?: {
   }
   if (params?.source) {
     query.source = params.source;
+  }
+  if (params?.donationKind) {
+    query.donationKind = params.donationKind;
   }
 
   const response = await api.get<ApiEnvelope<InstitutionContributionListData>>(

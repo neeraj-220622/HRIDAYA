@@ -1,11 +1,13 @@
 import { Request, Response } from 'express';
 import { AppError } from '../middleware/error.middleware';
+import { validateAndStoreRestaurantDocuments } from '../middleware/upload.middleware';
 import {
   authenticateWithGoogle,
   getCurrentUser,
   loginUser,
   registerUser,
 } from '../services/auth.service';
+import { registerTraditionalRestaurant } from '../services/restaurant.service';
 import '../types/auth.types';
 import { asyncHandler } from '../utils/asyncHandler';
 import {
@@ -13,6 +15,7 @@ import {
   loginSchema,
   registerSchema,
 } from '../validators/auth.validator';
+import { traditionalRestaurantSignupSchema } from '../validators/restaurant.validator';
 
 export const register = asyncHandler(async (req: Request, res: Response): Promise<void> => {
   const input = registerSchema.parse(req.body);
@@ -70,3 +73,20 @@ export const googleAuth = asyncHandler(async (req: Request, res: Response): Prom
     },
   });
 });
+
+export const registerRestaurant = asyncHandler(
+  async (req: Request, res: Response): Promise<void> => {
+    const input = traditionalRestaurantSignupSchema.parse(req.body);
+    const storedDocs = await validateAndStoreRestaurantDocuments(req);
+    const { user, restaurant } = await registerTraditionalRestaurant(input, storedDocs);
+
+    res.status(201).json({
+      success: true,
+      message: 'Restaurant registration submitted successfully',
+      data: {
+        user,
+        restaurant,
+      },
+    });
+  }
+);

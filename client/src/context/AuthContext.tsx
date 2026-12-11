@@ -20,7 +20,9 @@ import type {
   AuthUser,
   GoogleAuthRequest,
   LoginRequest,
+  PendingRestaurantSignupAccount,
   RegisterRequest,
+  RestaurantApplicationStatus,
 } from '../types/auth';
 
 const SESSION_TOKEN_KEY = 'hridaya_auth_token';
@@ -65,6 +67,9 @@ interface AuthContextValue {
   isAuthenticated: boolean;
   isLoading: boolean;
   authError: string | null;
+  pendingRestaurantSignup: PendingRestaurantSignupAccount | null;
+  setPendingRestaurantSignup: (account: PendingRestaurantSignupAccount | null) => void;
+  markRestaurantApplicationSubmitted: (status?: RestaurantApplicationStatus) => void;
   login: (payload: LoginRequest) => Promise<AuthUser | null>;
   loginWithGoogle: (payload: GoogleAuthRequest) => Promise<GoogleAuthOutcome>;
   register: (payload: RegisterRequest) => Promise<RegisterResult | null>;
@@ -80,6 +85,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [token, setToken] = useState<string | null>(() => readStoredToken());
   const [isLoading, setIsLoading] = useState<boolean>(() => Boolean(readStoredToken()));
   const [authError, setAuthError] = useState<string | null>(null);
+  const [pendingRestaurantSignup, setPendingRestaurantSignup] =
+    useState<PendingRestaurantSignupAccount | null>(null);
 
   useEffect(() => {
     const storedToken = readStoredToken();
@@ -120,12 +127,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setAuthError(null);
   }, []);
 
+  const markRestaurantApplicationSubmitted = useCallback(
+    (status: RestaurantApplicationStatus = 'SUBMITTED') => {
+      setUser((prev) =>
+        prev ? { ...prev, restaurantApplicationStatus: status } : prev
+      );
+    },
+    []
+  );
+
   const logout = useCallback(() => {
     writeStoredToken(null);
     setApiAuthToken(null);
     setToken(null);
     setUser(null);
     setAuthError(null);
+    setPendingRestaurantSignup(null);
   }, []);
 
   const login = useCallback(async (payload: LoginRequest): Promise<AuthUser | null> => {
@@ -252,6 +269,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       isAuthenticated: Boolean(user && token),
       isLoading,
       authError,
+      pendingRestaurantSignup,
+      setPendingRestaurantSignup,
+      markRestaurantApplicationSubmitted,
       login,
       loginWithGoogle,
       register,
@@ -266,6 +286,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       login,
       loginWithGoogle,
       logout,
+      markRestaurantApplicationSubmitted,
+      pendingRestaurantSignup,
       refreshCurrentUser,
       register,
       token,

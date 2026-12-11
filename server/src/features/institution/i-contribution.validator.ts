@@ -3,6 +3,7 @@ import { z } from 'zod';
 import {
   CONTRIBUTION_FILTER_GROUPS,
   CONTRIBUTION_SOURCE_TYPES,
+  DONATION_KINDS,
   type ConfirmReceiptInput,
   type ListContributionsFilterInput,
   type RecordDeliveryInput,
@@ -17,6 +18,7 @@ export const contributionIdParamSchema = z
 const listContributionsQuerySchema = z.object({
   statusGroup: z.enum(CONTRIBUTION_FILTER_GROUPS).optional(),
   source: z.enum(CONTRIBUTION_SOURCE_TYPES).optional(),
+  donationKind: z.enum(DONATION_KINDS).optional(),
 });
 
 const rejectContributionSchema = z

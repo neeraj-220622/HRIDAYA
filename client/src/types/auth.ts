@@ -19,11 +19,53 @@ export type UserRole =
   | 'ADMIN'
   | 'VERIFICATION_OFFICER';
 
+export type RestaurantApplicationStatus =
+  | 'SUBMITTED'
+  | 'PENDING_REVIEW'
+  | 'UNDER_REVIEW'
+  | 'CORRECTION_REQUIRED'
+  | 'APPROVED'
+  | 'REJECTED';
+
 export interface AuthUser {
   id: string;
   name: string;
   email: string;
   role: UserRole;
+  restaurantApplicationStatus?: RestaurantApplicationStatus | null;
+}
+
+export interface PendingRestaurantSignupAccount {
+  name: string;
+  email: string;
+  phone: string;
+  password: string;
+}
+
+export interface RestaurantApplicationSummary {
+  id: string;
+  userId: string;
+  restaurantName: string;
+  legalBusinessName?: string;
+  businessType: string;
+  ownerName?: string;
+  ownerFullName?: string;
+  mobileNumber?: string;
+  doorNumber?: string;
+  street?: string;
+  city: string;
+  district?: string;
+  state: string;
+  pinCode: string;
+  yearEstablished?: number;
+  numberOfOutlets?: number;
+  description?: string;
+  fssaiNumber: string;
+  fssaiCategory: string;
+  applicationStatus: RestaurantApplicationStatus;
+  submittedAt: string;
+  rejectionReason?: string;
+  correctionMessage?: string;
 }
 
 export interface LoginRequest {

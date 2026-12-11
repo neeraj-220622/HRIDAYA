@@ -1,7 +1,7 @@
 # HRIDAYA — Core Workflows
 
-> **Document Status:** Day 3 Updated (Authentication Flow Added; Domain Workflows A–E Pending Implementation)  
-> **Important Note:** Exact status enums, state-machine transition guards, and error behaviors for domain workflows A–E **will be finalised and agreed upon by the team before implementation**.
+> **Document Status:** Updated (Auth, Needs Discovery, Multi-Donor Fulfilment & Donor Communities Implemented)  
+> **Important Note:** Institution verification, surplus food matching, and operational fulfilment workflows remain pending team finalization.
 
 ---
 

@@ -10,7 +10,13 @@ import {
   InstitutionType,
   VerificationStatus,
 } from '../../models/institution.model';
+import { InspectionAssignment } from '../../models/inspection.model';
 import { User, UserRole } from '../../models/user.model';
+import {
+  canExecuteModelMethod,
+  loadCanonicalVerificationState,
+  projectCanonicalVerificationTracking,
+} from '../../services/canonicalVerification.service';
 import {
   AllowedDocumentMimeType,
   InstitutionDocumentModel,
@@ -98,6 +104,7 @@ interface DtoFallback {
   documents?: SafeInstitutionDocumentDto[];
   declarationAccepted?: boolean;
   assignedOfficerName?: string | null;
+  verificationTracking?: Partial<IInstitutionVerificationTracking>;
 }
 
 async function resolveWithSelect<T>(
@@ -270,7 +277,7 @@ export function toSafeInstitutionDto(
       institution.declarationAccepted ?? fallback.declarationAccepted ?? false,
     verificationStatus: institution.verificationStatus,
     verificationTracking: toSafeVerificationTracking(
-      institution.verificationTracking,
+      fallback.verificationTracking ?? institution.verificationTracking,
       fallback.assignedOfficerName ?? null
     ),
     rejectionReason:
@@ -388,11 +395,28 @@ export async function getInstitutionDocumentContent(
       throw new AppError('You do not have permission to view this document', 403);
     }
 
-    const assignedInstitution = (await Institution.findOne({
-      _id: new Types.ObjectId(doc.institutionId.toString()),
-      isActive: true,
-      'verificationTracking.assignedOfficerId': new Types.ObjectId(requesterId),
-    })) as InstitutionRecord | null;
+    const instObjId = new Types.ObjectId(doc.institutionId.toString());
+    const officerObjId = new Types.ObjectId(requesterId);
+
+    let hasCanonicalAssignment = false;
+    if (canExecuteModelMethod(InspectionAssignment, 'findOne')) {
+      const assignment = await InspectionAssignment.findOne({
+        institutionId: instObjId,
+        officerId: officerObjId,
+        status: { $ne: 'CANCELLED' },
+      });
+      hasCanonicalAssignment = Boolean(assignment);
+    }
+
+    const assignedInstitution = hasCanonicalAssignment
+      ? true
+      : Boolean(
+          await Institution.findOne({
+            _id: instObjId,
+            isActive: true,
+            'verificationTracking.assignedOfficerId': officerObjId,
+          })
+        );
 
     if (!assignedInstitution) {
       throw new AppError(
@@ -613,18 +637,13 @@ export async function getMyInstitutionApplication(
     return null;
   }
 
-  let assignedOfficerName: string | null = null;
-  const assignedOfficerId = institution.verificationTracking?.assignedOfficerId;
-  if (assignedOfficerId && Types.ObjectId.isValid(assignedOfficerId.toString())) {
-    const officer = await resolveWithSelect<{ name?: string }>(
-      User.findById(assignedOfficerId.toString()),
-      'name'
-    );
-    assignedOfficerName = officer?.name?.trim() || null;
-  }
+  const hydratedTracking = await hydrateCanonicalTrackingForInstitution(
+    institution
+  );
 
   return toSafeInstitutionDto(institution, representative, {
-    assignedOfficerName,
+    assignedOfficerName: hydratedTracking.assignedOfficerName,
+    verificationTracking: hydratedTracking.tracking,
   });
 }
 
@@ -880,6 +899,34 @@ async function resolveAssignedOfficerName(
   return officer?.name?.trim() || null;
 }
 
+async function hydrateCanonicalTrackingForInstitution(
+  institution: InstitutionRecord
+): Promise<{
+  tracking: Partial<IInstitutionVerificationTracking>;
+  assignedOfficerName: string | null;
+}> {
+  const instIdRaw = resolveEntityId(institution);
+  const canonical = Types.ObjectId.isValid(instIdRaw)
+    ? await loadCanonicalVerificationState(new Types.ObjectId(instIdRaw))
+    : { assignment: null, visit: null, report: null };
+
+  const tracking = projectCanonicalVerificationTracking({
+    verificationStatus: institution.verificationStatus,
+    existingTracking: institution.verificationTracking,
+    institutionUpdatedAt: institution.updatedAt,
+    canonical,
+  });
+
+  let assignedOfficerName = await resolveAssignedOfficerName(
+    tracking.assignedOfficerId
+  );
+  if (!assignedOfficerName && canonical.report?.officerSnapshot?.name) {
+    assignedOfficerName = canonical.report.officerSnapshot.name;
+  }
+
+  return { tracking, assignedOfficerName };
+}
+
 export async function acknowledgeInstitutionVisit(
   authenticatedUserId: string
 ): Promise<SafeInstitutionApplicationDto> {
@@ -907,7 +954,10 @@ export async function acknowledgeInstitutionVisit(
     );
   }
 
-  const visitStatus = institution.verificationTracking?.visitStatus ?? 'NOT_SCHEDULED';
+  const effectiveBefore = await hydrateCanonicalTrackingForInstitution(
+    institution
+  );
+  const visitStatus = effectiveBefore.tracking.visitStatus ?? 'NOT_SCHEDULED';
   if (visitStatus !== 'SCHEDULED' && visitStatus !== 'RESCHEDULED') {
     throw new AppError(
       'An active physical visit appointment must be scheduled before acknowledging',
@@ -921,6 +971,7 @@ export async function acknowledgeInstitutionVisit(
     { _id: institutionId, isActive: true },
     {
       $set: {
+        'verificationTracking.visitStatus': visitStatus,
         'verificationTracking.visitAcknowledgedAt': new Date(),
         'verificationTracking.visitRescheduleRequested': false,
       },
@@ -932,12 +983,11 @@ export async function acknowledgeInstitutionVisit(
     throw new AppError('Unable to acknowledge visit', 404, 'INSTITUTION_NOT_FOUND');
   }
 
-  const officerName = await resolveAssignedOfficerName(
-    updated.verificationTracking?.assignedOfficerId
-  );
+  const hydrated = await hydrateCanonicalTrackingForInstitution(updated);
 
   return toSafeInstitutionDto(updated, representative, {
-    assignedOfficerName: officerName,
+    assignedOfficerName: hydrated.assignedOfficerName,
+    verificationTracking: hydrated.tracking,
   });
 }
 
@@ -973,7 +1023,10 @@ export async function requestInstitutionVisitReschedule(
     );
   }
 
-  const visitStatus = institution.verificationTracking?.visitStatus ?? 'NOT_SCHEDULED';
+  const effectiveBefore = await hydrateCanonicalTrackingForInstitution(
+    institution
+  );
+  const visitStatus = effectiveBefore.tracking.visitStatus ?? 'NOT_SCHEDULED';
   if (visitStatus === 'COMPLETED') {
     throw new AppError(
       'Physical visit is already completed and cannot be rescheduled',
@@ -990,13 +1043,15 @@ export async function requestInstitutionVisitReschedule(
     );
   }
 
+  const now = new Date();
   const institutionId = new Types.ObjectId(resolveEntityId(institution));
   const updated = (await Institution.findOneAndUpdate(
     { _id: institutionId, isActive: true },
     {
       $set: {
+        'verificationTracking.visitStatus': visitStatus,
         'verificationTracking.visitRescheduleRequested': true,
-        'verificationTracking.visitRescheduleRequestedAt': new Date(),
+        'verificationTracking.visitRescheduleRequestedAt': now,
         'verificationTracking.visitReschedulePreferredDate': input.preferredDate,
         'verificationTracking.visitReschedulePreferredTime': input.preferredTime,
         'verificationTracking.visitRescheduleReason': input.reason,
@@ -1016,11 +1071,39 @@ export async function requestInstitutionVisitReschedule(
     );
   }
 
-  const officerName = await resolveAssignedOfficerName(
-    updated.verificationTracking?.assignedOfficerId
-  );
+  if (canExecuteModelMethod(InspectionAssignment, 'findOneAndUpdate')) {
+    await InspectionAssignment.findOneAndUpdate(
+      {
+        institutionId,
+        status: { $in: ['ASSIGNED', 'PENDING', 'SCHEDULED', 'IN_PROGRESS'] },
+      },
+      {
+        $set: {
+          status: 'RESCHEDULE_REQUESTED',
+          rescheduleRequest: {
+            requestedDate: input.preferredDate.toISOString(),
+            reason: input.reason,
+            requestedAt: now,
+          },
+        },
+        $push: {
+          auditTrail: {
+            action: 'RESCHEDULE_REQUESTED_BY_INSTITUTION',
+            actorId: representativeObjectId,
+            actorRole: 'INSTITUTION_REPRESENTATIVE',
+            newStatus: 'RESCHEDULE_REQUESTED',
+            note: `${input.preferredTime} — ${input.reason}`,
+            timestamp: now,
+          },
+        },
+      }
+    ).catch(() => undefined);
+  }
+
+  const hydrated = await hydrateCanonicalTrackingForInstitution(updated);
 
   return toSafeInstitutionDto(updated, representative, {
-    assignedOfficerName: officerName,
+    assignedOfficerName: hydrated.assignedOfficerName,
+    verificationTracking: hydrated.tracking,
   });
 }

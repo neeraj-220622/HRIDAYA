@@ -1,3 +1,6 @@
+export const DONATION_KINDS = ['NEED_FULFILMENT', 'DIRECT_OFFER'] as const;
+export type DonationKind = (typeof DONATION_KINDS)[number];
+
 export const CONTRIBUTION_SOURCE_TYPES = [
   'INDIVIDUAL',
   'COMMUNITY',
@@ -33,9 +36,14 @@ export interface SafePickupDetails {
 
 export interface InstitutionContribution {
   id: string;
+  donationKind: DonationKind;
   institutionId: string;
   needId: string | null;
   needTitle: string;
+  itemName: string;
+  category: string | null;
+  description: string | null;
+  preferredDeliveryMethod: string | null;
   donorName: string;
   communityId: string | null;
   communityName: string | null;
@@ -51,6 +59,8 @@ export interface InstitutionContribution {
   receivedQuantity: number | null;
   receiptConfirmedAt: string | null;
   receiptNotes: string | null;
+  hasPhoto: boolean;
+  photoUrl: string | null;
   createdAt: string;
   updatedAt: string;
 }

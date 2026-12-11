@@ -13,3 +13,6 @@ dist/
 logs/
 *.log
 npm-debug.log*
+
+# Private uploaded documents
+uploads/
