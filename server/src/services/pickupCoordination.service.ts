@@ -229,10 +229,16 @@ async function loadParticipantContext(
           completedAt: null,
         };
 
-    const allowedForScheduling = ['ACCEPTED', 'PICKUP_ARRANGED'].includes(
-      donation.status
-    );
-    const allowedForStage = ['PICKUP_ARRANGED', 'ACCEPTED', 'IN_TRANSIT'].includes(
+    const handoverLocked = [
+      'PICKUP_IN_PROGRESS',
+      'PICKED_UP',
+      'DELIVERED',
+      'COMPLETED',
+    ].includes(currentCoord.status);
+    const allowedForScheduling =
+      !handoverLocked &&
+      ['ACCEPTED', 'PICKUP_ARRANGED', 'IN_TRANSIT'].includes(donation.status);
+    const allowedForStage = ['ACCEPTED', 'PICKUP_ARRANGED', 'IN_TRANSIT'].includes(
       donation.status
     );
 
@@ -644,18 +650,17 @@ export async function respondToPickupProposal(params: {
           completedAt: coord.completedAt ?? null,
         };
 
+  // Keep Donation.status separate from pickup confirmation (never overwrite Donation.status during pickup proposal/confirmation).
   const nextRecordStatus =
-    params.action === 'ACCEPT'
-      ? ctx.targetType === 'donation'
-        ? 'PICKUP_ARRANGED'
-        : 'PICKUP_SCHEDULED'
+    params.action === 'ACCEPT' && ctx.targetType === 'food-offer'
+      ? 'PICKUP_SCHEDULED'
       : undefined;
 
   await ctx.saveCoordination(
     nextCoord,
     params.action === 'ACCEPT'
       ? {
-          recordStatus: nextRecordStatus,
+          ...(nextRecordStatus ? { recordStatus: nextRecordStatus } : {}),
           method: active.method,
           scheduledDate: active.scheduledDate,
           scheduledTimeSlot: active.scheduledTimeSlot,
@@ -779,20 +784,50 @@ export async function advancePickupHandoverStage(params: {
       params.stage === 'DELIVERED' ? now : coord.deliveredAt ?? null,
   };
 
+  // Keep Donation.status separate from intermediate pickup coordination stages (never overwrite Donation.status with IN_TRANSIT).
   let nextRecordStatus: string | undefined;
   if (params.stage === 'DELIVERED') {
     nextRecordStatus = 'DELIVERED';
   } else if (
-    params.stage === 'PICKUP_IN_PROGRESS' ||
-    params.stage === 'PICKED_UP'
+    ctx.targetType === 'food-offer' &&
+    (params.stage === 'PICKUP_IN_PROGRESS' || params.stage === 'PICKED_UP')
   ) {
     nextRecordStatus = 'IN_TRANSIT';
   }
 
   await ctx.saveCoordination(nextCoord, {
-    recordStatus: nextRecordStatus,
+    ...(nextRecordStatus ? { recordStatus: nextRecordStatus } : {}),
     ...(params.stage === 'DELIVERED' ? { deliveredAt: now } : {}),
   });
+
+  if (params.stage === 'PICKED_UP') {
+    if (ctx.actorRole !== 'INSTITUTION' && ctx.institutionId) {
+      await notifyInstitutionRepresentatives(ctx.institutionId, (uid) => ({
+        eventKey: `pickup-pickedup-${ctx.targetType}-${ctx.targetId}-${uid}`,
+        eventType: 'PICKUP_UPDATED',
+        toastType: 'INFO',
+        title: 'Donation picked up',
+        message: `${ctx.recordTitle} has been marked picked up and is on the way for delivery.`,
+        relatedContributionId: ctx.targetType === 'donation' ? ctx.targetId : null,
+        relatedOfferId: ctx.targetType === 'food-offer' ? ctx.targetId : null,
+        destinationPath: getDestinationForParty(ctx.targetType, ctx.targetId, 'INSTITUTION'),
+      }));
+    } else if (ctx.actorRole === 'INSTITUTION') {
+      const otherRole: PickupParticipantRole =
+        ctx.targetType === 'food-offer' ? 'RESTAURANT' : 'DONOR';
+      await createNotificationSafe({
+        recipientUserId: ctx.contributorUserId,
+        eventKey: `pickup-pickedup-${ctx.targetType}-${ctx.targetId}-${ctx.contributorUserId}`,
+        eventType: 'PICKUP_UPDATED',
+        toastType: 'INFO',
+        title: 'Pickup completed',
+        message: `${ctx.recordTitle} was picked up by the institution coordinator.`,
+        relatedContributionId: ctx.targetType === 'donation' ? ctx.targetId : null,
+        relatedOfferId: ctx.targetType === 'food-offer' ? ctx.targetId : null,
+        destinationPath: getDestinationForParty(ctx.targetType, ctx.targetId, otherRole),
+      });
+    }
+  }
 
   if (params.stage === 'DELIVERED' && ctx.institutionId) {
     await notifyInstitutionRepresentatives(ctx.institutionId, (uid) => ({

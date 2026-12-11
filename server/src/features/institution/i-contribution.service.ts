@@ -147,10 +147,41 @@ function normalizeSourceType(doc: StoredContributionDoc): ContributionSourceType
   return 'INDIVIDUAL';
 }
 
-function normalizeStatus(status: string | undefined): ContributionStatus {
-  const upper = (status || 'SUBMITTED').toUpperCase();
+function normalizeStatus(
+  status: string | undefined,
+  hint?: {
+    acceptedAt?: Date | string | null;
+    deliveredAt?: Date | string | null;
+    receiptConfirmedAt?: Date | string | null;
+    rejectedAt?: Date | string | null;
+    pickupCoordination?: IPickupCoordination | null;
+  }
+): ContributionStatus {
+  const upper = (status || '').toUpperCase();
   if (VALID_STATUS_SET.has(upper)) {
     return upper as ContributionStatus;
+  }
+  if (upper === 'RECEIVED') {
+    return 'RECEIPT_CONFIRMED';
+  }
+  if (upper === 'IN_TRANSIT' || upper === 'PICKUP_SCHEDULED') {
+    return 'PICKUP_ARRANGED';
+  }
+  if (hint?.receiptConfirmedAt) {
+    return 'RECEIPT_CONFIRMED';
+  }
+  if (hint?.deliveredAt) {
+    return 'DELIVERED';
+  }
+  if (hint?.rejectedAt) {
+    return 'REJECTED';
+  }
+  if (
+    hint?.acceptedAt ||
+    (hint?.pickupCoordination &&
+      hint.pickupCoordination.status !== 'NOT_SCHEDULED')
+  ) {
+    return 'ACCEPTED';
   }
   return 'SUBMITTED';
 }
@@ -204,6 +235,8 @@ function toSafeContributionDto(
     (donationKind === 'DIRECT_OFFER' ? 'Direct Donation Item' : 'Institutional Requirement');
   const hasPhoto = Boolean(doc.photoDocument?.storageKey);
 
+  const resolvedStatus = normalizeStatus(doc.status, doc);
+
   return {
     id,
     donationKind,
@@ -224,19 +257,17 @@ function toSafeContributionDto(
     sourceType,
     quantity: typeof doc.quantity === 'number' ? doc.quantity : 0,
     unit: doc.unit?.trim() || 'units',
-    status: normalizeStatus(doc.status),
+    status: resolvedStatus,
     acceptedAt: toNullableIsoString(doc.acceptedAt),
     rejectedAt: toNullableIsoString(doc.rejectedAt),
     rejectionReason: doc.rejectionReason?.trim() || null,
     pickupDetails: mapPickupDetails(doc.pickupDetails),
-    pickupCoordination: doc.pickupCoordination
-      ? serializePickupCoordination(
-          'donation',
-          id,
-          normalizeStatus(doc.status),
-          doc.pickupCoordination
-        )
-      : null,
+    pickupCoordination: serializePickupCoordination(
+      'donation',
+      id,
+      resolvedStatus,
+      doc.pickupCoordination
+    ),
     deliveredAt: toNullableIsoString(doc.deliveredAt),
     receivedQuantity:
       typeof doc.receivedQuantity === 'number' ? doc.receivedQuantity : null,
@@ -264,21 +295,42 @@ function toLinkedNeedSnapshot(need: NeedCapacityRecord): LinkedNeedSnapshotDto {
   };
 }
 
+const IN_FULFILMENT_COORD_STATUSES = new Set<string>([
+  'CONFIRMED',
+  'ACCEPTED',
+  'PICKUP_IN_PROGRESS',
+  'PICKED_UP',
+  'DELIVERED',
+]);
+
+function isInFulfilmentStage(item: Pick<SafeContributionDto, 'status' | 'pickupCoordination'>): boolean {
+  if (item.status === 'PICKUP_ARRANGED' || item.status === 'DELIVERED') {
+    return true;
+  }
+  return (
+    item.status === 'ACCEPTED' &&
+    Boolean(
+      item.pickupCoordination &&
+        IN_FULFILMENT_COORD_STATUSES.has(item.pickupCoordination.status)
+    )
+  );
+}
+
 function matchesStatusGroup(
-  status: ContributionStatus,
+  item: Pick<SafeContributionDto, 'status' | 'pickupCoordination'>,
   group: ContributionFilterGroup
 ): boolean {
   switch (group) {
     case 'PENDING_REVIEW':
-      return status === 'SUBMITTED';
+      return item.status === 'SUBMITTED';
     case 'ACCEPTED':
-      return status === 'ACCEPTED';
+      return item.status === 'ACCEPTED' && !isInFulfilmentStage(item);
     case 'REJECTED':
-      return status === 'REJECTED';
+      return item.status === 'REJECTED';
     case 'IN_FULFILMENT':
-      return status === 'PICKUP_ARRANGED' || status === 'DELIVERED';
+      return isInFulfilmentStage(item);
     case 'COMPLETED':
-      return status === 'RECEIPT_CONFIRMED';
+      return item.status === 'RECEIPT_CONFIRMED';
     case 'ALL':
     default:
       return true;
@@ -297,17 +349,14 @@ function computeContributionCounts(
   for (const item of items) {
     if (item.status === 'SUBMITTED') {
       pendingReview += 1;
-    } else if (item.status === 'ACCEPTED') {
-      accepted += 1;
     } else if (item.status === 'REJECTED') {
       rejected += 1;
-    } else if (
-      item.status === 'PICKUP_ARRANGED' ||
-      item.status === 'DELIVERED'
-    ) {
-      inFulfilment += 1;
     } else if (item.status === 'RECEIPT_CONFIRMED') {
       completed += 1;
+    } else if (isInFulfilmentStage(item)) {
+      inFulfilment += 1;
+    } else if (item.status === 'ACCEPTED') {
+      accepted += 1;
     }
   }
 
@@ -582,6 +631,8 @@ export const contributionStore = {
         _id: new Types.ObjectId(params.contributionId),
         institutionId: params.institutionObjectId,
         status: 'SUBMITTED',
+        acceptedAt: null,
+        rejectedAt: null,
       },
       { $set: setFields },
       {
@@ -649,6 +700,7 @@ export const contributionStore = {
     contributionId: string;
     institutionObjectId: Types.ObjectId;
     existingPickup: StoredContributionDoc['pickupDetails'];
+    hasPickupCoordination?: boolean;
     input: RecordDeliveryInput;
   }): Promise<StoredContributionDoc | null> {
     const col = getDonationsCollection();
@@ -668,13 +720,19 @@ export const contributionStore = {
       {
         _id: new Types.ObjectId(params.contributionId),
         institutionId: params.institutionObjectId,
-        status: { $in: ['ACCEPTED', 'PICKUP_ARRANGED'] },
+        status: { $in: ['ACCEPTED', 'PICKUP_ARRANGED', 'IN_TRANSIT'] },
       },
       {
         $set: {
           status: 'DELIVERED',
           deliveredAt: now,
           pickupDetails: updatedPickup,
+          ...(params.hasPickupCoordination
+            ? {
+                'pickupCoordination.status': 'DELIVERED',
+                'pickupCoordination.deliveredAt': now,
+              }
+            : {}),
           updatedAt: now,
         },
       },
@@ -691,6 +749,7 @@ export const contributionStore = {
     receivedQuantity: number;
     receiptNotes?: string;
     existingDeliveredAt?: Date | string | null;
+    hasPickupCoordination?: boolean;
     session?: ClientSession;
   }): Promise<StoredContributionDoc | null> {
     const col = getDonationsCollection();
@@ -703,7 +762,7 @@ export const contributionStore = {
       {
         _id: new Types.ObjectId(params.contributionId),
         institutionId: params.institutionObjectId,
-        status: { $in: ['ACCEPTED', 'PICKUP_ARRANGED', 'DELIVERED'] },
+        status: { $in: ['ACCEPTED', 'PICKUP_ARRANGED', 'IN_TRANSIT', 'DELIVERED'] },
       },
       {
         $set: {
@@ -713,6 +772,12 @@ export const contributionStore = {
           receiptConfirmedAt: now,
           receiptConfirmedByUserId: params.confirmerUserId,
           deliveredAt: params.existingDeliveredAt ? new Date(params.existingDeliveredAt) : now,
+          ...(params.hasPickupCoordination
+            ? {
+                'pickupCoordination.status': 'COMPLETED',
+                'pickupCoordination.completedAt': now,
+              }
+            : {}),
           updatedAt: now,
         },
       },
@@ -926,7 +991,7 @@ export async function listInstitutionContributions(
     if (filter.donationKind && item.donationKind !== filter.donationKind) {
       return false;
     }
-    return matchesStatusGroup(item.status, statusGroup);
+    return matchesStatusGroup(item, statusGroup);
   });
 
   return {
@@ -990,8 +1055,9 @@ export async function acceptInstitutionContribution(
     );
   }
 
-  const currentStatus = normalizeStatus(existing.status);
+  const currentStatus = normalizeStatus(existing.status, existing);
   if (
+    existing.acceptedAt ||
     currentStatus === 'ACCEPTED' ||
     currentStatus === 'PICKUP_ARRANGED' ||
     currentStatus === 'DELIVERED' ||
@@ -1199,7 +1265,7 @@ export async function rejectInstitutionContribution(
     );
   }
 
-  const currentStatus = normalizeStatus(existing.status);
+  const currentStatus = normalizeStatus(existing.status, existing);
   if (currentStatus === 'REJECTED') {
     throw new AppError(
       'This contribution has already been rejected',
@@ -1281,7 +1347,7 @@ export async function recordContributionDelivery(
     );
   }
 
-  const currentStatus = normalizeStatus(existing.status);
+  const currentStatus = normalizeStatus(existing.status, existing);
   if (currentStatus !== 'ACCEPTED' && currentStatus !== 'PICKUP_ARRANGED') {
     throw new AppError(
       `Cannot record delivery for a contribution with status ${currentStatus}`,
@@ -1294,6 +1360,9 @@ export async function recordContributionDelivery(
     contributionId,
     institutionObjectId: ctx.institutionObjectId,
     existingPickup: existing.pickupDetails,
+    hasPickupCoordination: Boolean(
+      existing.pickupCoordination && typeof existing.pickupCoordination === 'object'
+    ),
     input,
   });
 
@@ -1354,7 +1423,7 @@ export async function confirmContributionReceipt(
     );
   }
 
-  const currentStatus = normalizeStatus(existing.status);
+  const currentStatus = normalizeStatus(existing.status, existing);
   if (currentStatus === 'RECEIPT_CONFIRMED') {
     throw new AppError(
       'Receipt has already been confirmed for this contribution',
@@ -1386,6 +1455,9 @@ export async function confirmContributionReceipt(
   const donationKind = resolveDonationKind(existing);
   const needIdStr = existing.needId ? resolveIdString(existing.needId) : '';
   const needItemIdStr = existing.needItemId ? resolveIdString(existing.needItemId) : null;
+  const hasPickupCoord = Boolean(
+    existing.pickupCoordination && typeof existing.pickupCoordination === 'object'
+  );
 
   if (donationKind === 'DIRECT_OFFER') {
     const claimed = await contributionStore.claimContributionForReceipt({
@@ -1395,6 +1467,7 @@ export async function confirmContributionReceipt(
       receivedQuantity: input.receivedQuantity,
       receiptNotes: input.receiptNotes,
       existingDeliveredAt: existing.deliveredAt,
+      hasPickupCoordination: hasPickupCoord,
     });
 
     if (!claimed) {
@@ -1449,6 +1522,7 @@ export async function confirmContributionReceipt(
       receivedQuantity: input.receivedQuantity,
       receiptNotes: input.receiptNotes,
       existingDeliveredAt: existing.deliveredAt,
+      hasPickupCoordination: hasPickupCoord,
       session,
     });
 

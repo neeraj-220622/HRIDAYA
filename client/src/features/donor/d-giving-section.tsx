@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -7,7 +7,6 @@ import {
   CheckCircle2,
   ChevronRight,
   Clock,
-  Info,
   Package,
   Search,
   Truck,
@@ -15,12 +14,11 @@ import {
 } from 'lucide-react';
 import { Button } from '../../components/common/Button';
 import { CardRefreshButton } from '../../components/common/CardRefreshButton';
-import { Input } from '../../components/common/Input';
 import { PickupCoordinationCard } from '../../components/pickup/PickupCoordinationCard';
 import api from '../../services/api';
+import { deriveDonationWorkflowStage } from '../../utils/donationWorkflow';
 import { fetchDonationByIdApi } from './d-donor.service';
 import type {
-  DeliveryMethod,
   DeliveryScheduleDraft,
   DonationContributionType,
   DonorDonationPreview,
@@ -32,24 +30,17 @@ import {
   DonationKindBadge,
 } from './d-status-badge';
 
-type GivingViewMode = 'history' | 'details' | 'delivery' | 'receipt';
+type GivingViewMode = 'history' | 'details' | 'receipt';
 type HistoryStatusFilter = 'ALL' | 'COMPLETED' | 'IN_PROGRESS' | 'CANCELLED';
 
 export interface GivingSectionProps {
   donations: DonorDonationPreview[];
   selectedDonationId: string | null;
   onSelectDonation: (donationId: string | null) => void;
-  onScheduleDelivery: (draft: DeliveryScheduleDraft) => Promise<boolean>;
+  onScheduleDelivery?: (draft: DeliveryScheduleDraft) => Promise<boolean>;
   onConfirmReceipt: (donationId: string) => Promise<boolean>;
   onDonationUpdated?: (donation: DonorDonationPreview) => void;
 }
-
-const TIME_SLOTS = [
-  '09:00 AM – 11:00 AM',
-  '10:00 AM – 12:00 PM',
-  '02:00 PM – 04:00 PM',
-  '04:00 PM – 06:00 PM',
-];
 
 const isCompletedStatus = (status: string) =>
   status === 'RECEIPT_CONFIRMED' || status === 'RECEIVED';
@@ -61,7 +52,7 @@ export function GivingSection({
   donations,
   selectedDonationId,
   onSelectDonation,
-  onScheduleDelivery,
+  onScheduleDelivery: _onScheduleDelivery,
   onConfirmReceipt: _onConfirmReceipt,
   onDonationUpdated,
 }: GivingSectionProps) {
@@ -77,13 +68,6 @@ export function GivingSection({
   const activeDonation =
     donations.find((d) => d.id === selectedDonationId) ?? null;
 
-  const [deliveryMethod, setDeliveryMethod] =
-    useState<DeliveryMethod>('DELIVER_BY_DONOR');
-  const [deliveryDate, setDeliveryDate] = useState(
-    () => new Date().toISOString().split('T')[0]
-  );
-  const [deliverySlot, setDeliverySlot] = useState(TIME_SLOTS[1]);
-  const [isUpdating, setIsUpdating] = useState(false);
   const [photoPreviewUrl, setPhotoPreviewUrl] = useState<string | null>(null);
 
   useEffect(() => {
@@ -147,29 +131,7 @@ export function GivingSection({
 
   const openDetails = (donation: DonorDonationPreview) => {
     onSelectDonation(donation.id);
-    setDeliveryMethod(donation.method);
-    setDeliverySlot(donation.scheduledTimeSlot || TIME_SLOTS[1]);
     setViewMode(isCompletedStatus(donation.status) ? 'receipt' : 'details');
-  };
-
-  const handleConfirmSchedule = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (!activeDonation) return;
-
-    setIsUpdating(true);
-    try {
-      const ok = await onScheduleDelivery({
-        donationId: activeDonation.id,
-        method: deliveryMethod,
-        scheduledDate: deliveryDate,
-        scheduledTimeSlot: deliverySlot,
-      });
-      if (ok) {
-        setViewMode('details');
-      }
-    } finally {
-      setIsUpdating(false);
-    }
   };
 
   // D13. Receipt Confirmation
@@ -262,143 +224,27 @@ export function GivingSection({
     );
   }
 
-  // D12. Delivery Coordination
-  if (viewMode === 'delivery' && activeDonation) {
-    return (
-      <section aria-label="Delivery coordination" className="space-y-5">
-        <button
-          type="button"
-          onClick={() => setViewMode('details')}
-          className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-[#EBD4C6] bg-[#FCF4EE] px-4 py-2 text-xs font-semibold text-[#3A2016] hover:bg-[#F2D9C9]"
-        >
-          <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-          Back to Contribution Details
-        </button>
-
-        <form
-          onSubmit={(e) => void handleConfirmSchedule(e)}
-          className="mx-auto max-w-2xl space-y-5 rounded-[26px] border border-[#EBD4C6] bg-[#FCF4EE] p-6 shadow-[0_4px_18px_rgba(80,40,20,0.08)] sm:p-8"
-        >
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <p className="text-xs font-bold uppercase tracking-widest text-[#B85F38]">
-                Delivery Coordination
-              </p>
-              <h2 className="mt-1 font-display text-2xl text-[#2B1A12]">
-                {activeDonation.institutionName}
-              </h2>
-              <p className="mt-0.5 text-xs text-[#8A6A5C]">
-                Your contribution: {activeDonation.quantity} {activeDonation.unit} ·{' '}
-                {activeDonation.needTitle}
-              </p>
-            </div>
-          </div>
-
-          <div className="space-y-2.5">
-            <p className="text-xs font-bold uppercase tracking-wider text-[#3A2016]">
-              Choose Delivery Option
-            </p>
-            <label
-              className={`flex cursor-pointer items-start gap-3 rounded-2xl border p-4 transition-colors ${
-                deliveryMethod === 'DELIVER_BY_DONOR'
-                  ? 'border-[#B85F38] bg-[#F2D9C9]/55'
-                  : 'border-[#EBD4C6] bg-[#F6E8DF]/60'
-              }`}
-            >
-              <input
-                type="radio"
-                name="deliveryMethod"
-                checked={deliveryMethod === 'DELIVER_BY_DONOR'}
-                onChange={() => setDeliveryMethod('DELIVER_BY_DONOR')}
-                className="mt-1 accent-[#B85F38]"
-              />
-              <div>
-                <p className="text-sm font-bold text-[#2B1A12]">
-                  Deliver to Institution
-                </p>
-                <p className="text-xs text-[#8A6A5C]">
-                  Drop off directly at {activeDonation.institutionAddress}
-                </p>
-              </div>
-            </label>
-
-            <label
-              className={`flex cursor-pointer items-start gap-3 rounded-2xl border p-4 transition-colors ${
-                deliveryMethod === 'PICKUP_BY_INSTITUTION'
-                  ? 'border-[#B85F38] bg-[#F2D9C9]/55'
-                  : 'border-[#EBD4C6] bg-[#F6E8DF]/60'
-              }`}
-            >
-              <input
-                type="radio"
-                name="deliveryMethod"
-                checked={deliveryMethod === 'PICKUP_BY_INSTITUTION'}
-                onChange={() => setDeliveryMethod('PICKUP_BY_INSTITUTION')}
-                className="mt-1 accent-[#B85F38]"
-              />
-              <div>
-                <p className="text-sm font-bold text-[#2B1A12]">
-                  Request Pickup
-                </p>
-                <p className="text-xs text-[#8A6A5C]">
-                  Let the institution coordinator pick up from you
-                </p>
-              </div>
-            </label>
-          </div>
-
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <Input
-              label="Delivery Date"
-              type="date"
-              value={deliveryDate}
-              onChange={(e) => setDeliveryDate(e.target.value)}
-            />
-            <div>
-              <label
-                htmlFor="delivery-time-slot"
-                className="block text-xs font-semibold tracking-wide text-[#8A6A5C]"
-              >
-                Time Slot
-              </label>
-              <select
-                id="delivery-time-slot"
-                value={deliverySlot}
-                onChange={(e) => setDeliverySlot(e.target.value)}
-                className="mt-1.5 h-12 w-full rounded-[14px] border border-[#EBD4C6] bg-[#FCF4EE] px-4 text-sm text-[#2B1A12] focus-visible:border-[#B85F38] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B85F38]"
-              >
-                {TIME_SLOTS.map((slot) => (
-                  <option key={slot} value={slot}>
-                    {slot}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          <div className="flex items-start gap-2.5 rounded-2xl border border-[#EBD4C6] bg-[#F6E8DF] p-3.5 text-xs text-[#8A6A5C]">
-            <Info className="mt-0.5 h-4 w-4 shrink-0 text-[#B85F38]" aria-hidden="true" />
-            <span>
-              The institution will be notified about your delivery schedule.
-            </span>
-          </div>
-
-          <Button
-            type="submit"
-            variant="primary"
-            icon={ArrowRight}
-            disabled={isUpdating}
-            className="w-full"
-          >
-            {isUpdating ? 'Saving Schedule...' : 'Confirm Schedule'}
-          </Button>
-        </form>
-      </section>
-    );
-  }
-
   // D11. Contribution Details
   if (viewMode === 'details' && activeDonation) {
+    const workflowStage = deriveDonationWorkflowStage(
+      activeDonation.status,
+      activeDonation.pickupCoordination
+    );
+    const showPickupCard = [
+      'CONTRIBUTION_ACCEPTED',
+      'PICKUP_PROPOSED',
+      'PICKUP_CHANGES_REQUESTED',
+      'PICKUP_CONFIRMED',
+      'PICKED_UP',
+      'DELIVERED',
+    ].includes(workflowStage);
+    const allowsScheduling = [
+      'CONTRIBUTION_ACCEPTED',
+      'PICKUP_PROPOSED',
+      'PICKUP_CHANGES_REQUESTED',
+      'PICKUP_CONFIRMED',
+    ].includes(workflowStage);
+
     return (
       <section aria-label="Contribution details" className="space-y-5">
         <button
@@ -440,12 +286,18 @@ export function GivingSection({
                 title="Refresh contribution status and pickup coordination"
               />
               <DonationKindBadge kind={activeDonation.donationKind} />
-              <ContributionStatusBadge status={activeDonation.status} />
+              <ContributionStatusBadge
+                status={activeDonation.status}
+                pickupCoordination={activeDonation.pickupCoordination}
+              />
             </div>
           </div>
 
           <div className="rounded-2xl border border-[#EBD4C6] bg-[#F6E8DF]/75 p-4">
-            <ContributionProgressStepper status={activeDonation.status} />
+            <ContributionProgressStepper
+              status={activeDonation.status}
+              pickupCoordination={activeDonation.pickupCoordination}
+            />
           </div>
 
           <dl className="space-y-3 rounded-2xl border border-[#EBD4C6] bg-[#F6E8DF] p-4 text-sm">
@@ -535,7 +387,7 @@ export function GivingSection({
 
           {!isTerminalNegativeStatus(activeDonation.status) && (
             <div className="space-y-3">
-              {isCompletedStatus(activeDonation.status) ? (
+              {workflowStage === 'RECEIPT_CONFIRMED' ? (
                 <Button
                   variant="primary"
                   icon={ArrowRight}
@@ -544,8 +396,7 @@ export function GivingSection({
                 >
                   View Receipt Confirmation
                 </Button>
-              ) : activeDonation.status === 'ACCEPTED' ||
-                activeDonation.status === 'PICKUP_ARRANGED' ? (
+              ) : showPickupCard ? (
                 <div className="space-y-4">
                   <PickupCoordinationCard
                     targetType="donation"
@@ -553,53 +404,25 @@ export function GivingSection({
                     currentRole="DONOR"
                     initialCoordination={activeDonation.pickupCoordination}
                     defaultLocation={activeDonation.institutionAddress}
-                    allowsScheduling={
-                      activeDonation.status === 'ACCEPTED' ||
-                      activeDonation.status === 'PICKUP_ARRANGED'
-                    }
+                    allowsScheduling={allowsScheduling}
                     onUpdated={() => {
                       void fetchDonationByIdApi(activeDonation.id).then((fresh) =>
                         onDonationUpdated?.(fresh)
                       );
                     }}
                   />
-                  <Button
-                    variant="secondary"
-                    icon={ArrowRight}
-                    onClick={() => setViewMode('delivery')}
-                    className="w-full"
-                  >
-                    {activeDonation.status === 'PICKUP_ARRANGED'
-                      ? 'Quick Legacy Delivery Update'
-                      : 'Coordinate Delivery'}
-                  </Button>
                   <p className="rounded-xl border border-[#EBD4C6] bg-[#F6E8DF] px-4 py-2.5 text-center text-xs text-[#8A6A5C]">
-                    Physical receipt confirmation is recorded by the receiving institution once items arrive.
+                    {workflowStage === 'DELIVERED'
+                      ? 'Marked as delivered. Waiting for the receiving institution to confirm physical receipt.'
+                      : workflowStage === 'PICKED_UP'
+                        ? 'Pickup recorded. Mark delivered above once your items reach the institution.'
+                        : 'Physical receipt confirmation is recorded by the receiving institution once items arrive.'}
                   </p>
                 </div>
               ) : (
-                <div className="space-y-4">
-                  {['IN_TRANSIT', 'DELIVERED'].includes(activeDonation.status) && (
-                    <PickupCoordinationCard
-                      targetType="donation"
-                      targetId={activeDonation.id}
-                      currentRole="DONOR"
-                      initialCoordination={activeDonation.pickupCoordination}
-                      defaultLocation={activeDonation.institutionAddress}
-                      allowsScheduling={false}
-                      onUpdated={() => {
-                        void fetchDonationByIdApi(activeDonation.id).then((fresh) =>
-                          onDonationUpdated?.(fresh)
-                        );
-                      }}
-                    />
-                  )}
-                  <p className="rounded-xl border border-[#EBD4C6] bg-[#F6E8DF] px-4 py-2.5 text-center text-xs text-[#8A6A5C]">
-                    {activeDonation.status === 'SUBMITTED'
-                      ? 'Awaiting institution review and acceptance before delivery coordination.'
-                      : 'Delivery recorded. Waiting for the institution to confirm physical receipt.'}
-                  </p>
-                </div>
+                <p className="rounded-xl border border-[#EBD4C6] bg-[#F6E8DF] px-4 py-2.5 text-center text-xs text-[#8A6A5C]">
+                  Awaiting institution review and acceptance before pickup coordination.
+                </p>
               )}
             </div>
           )}
@@ -723,7 +546,10 @@ export function GivingSection({
                     type={donation.contributionType}
                     communityName={donation.communityName}
                   />
-                  <ContributionStatusBadge status={donation.status} />
+                  <ContributionStatusBadge
+                    status={donation.status}
+                    pickupCoordination={donation.pickupCoordination}
+                  />
                 </div>
                 <h3 className="font-display text-xl text-[#2B1A12]">
                   {donation.institutionName}

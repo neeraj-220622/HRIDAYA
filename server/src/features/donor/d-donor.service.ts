@@ -357,6 +357,9 @@ function serializeDonation(doc: DonationDocument) {
         })
       : undefined);
 
+  const normalizedStatus =
+    doc.status === 'IN_TRANSIT' ? 'PICKUP_ARRANGED' : doc.status;
+
   return {
     id: doc._id.toString(),
     donationKind: doc.donationKind ?? 'NEED_FULFILMENT',
@@ -377,7 +380,7 @@ function serializeDonation(doc: DonationDocument) {
     actualDonorName: effectiveDonorName,
     communityId: doc.communityId?.toString(),
     communityName: doc.communityName ?? undefined,
-    status: doc.status,
+    status: normalizedStatus,
     method: doc.method,
     preferredDeliveryMethod: doc.preferredDeliveryMethod ?? undefined,
     scheduledDateLabel: doc.scheduledDateLabel,
@@ -394,7 +397,7 @@ function serializeDonation(doc: DonationDocument) {
     pickupCoordination: serializePickupCoordination(
       'donation',
       doc._id.toString(),
-      doc.status,
+      normalizedStatus,
       doc.pickupCoordination
     ),
     createdAt: doc.createdAt,
@@ -1358,10 +1361,13 @@ export async function scheduleDonationDelivery(
     donation.status === 'DELIVERED' ||
     donation.status === 'RECEIPT_CONFIRMED' ||
     donation.status === 'RECEIVED' ||
-    donation.status === 'CANCELLED'
+    donation.status === 'CANCELLED' ||
+    ['PICKUP_IN_PROGRESS', 'PICKED_UP', 'DELIVERED', 'COMPLETED'].includes(
+      donation.pickupCoordination?.status ?? ''
+    )
   ) {
     throw new AppError(
-      'Delivery schedule cannot be modified for completed or closed donations',
+      'Delivery schedule cannot be modified after handover has started or contribution is closed',
       409
     );
   }
@@ -1419,7 +1425,6 @@ export async function scheduleDonationDelivery(
     notes: donation.pickupDetails?.notes ?? null,
   };
   donation.pickupCoordination = nextCoord;
-  donation.status = 'PICKUP_ARRANGED';
   await donation.save();
 
   await notifyInstitutionRepresentatives(donation.institutionId, (uid) => ({

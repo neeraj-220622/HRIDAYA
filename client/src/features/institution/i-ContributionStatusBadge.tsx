@@ -1,14 +1,25 @@
 import { Building2, Gift, PackageCheck, User, Utensils } from 'lucide-react';
+import type { SafePickupCoordinationDto } from '../../types/pickup';
+import {
+  deriveDonationWorkflowStage,
+  getDonationWorkflowMeta,
+} from '../../utils/donationWorkflow';
 import {
   CONTRIBUTION_SOURCE_LABELS,
-  CONTRIBUTION_STATUS_META,
   type ContributionSourceType,
   type ContributionStatus,
   type DonationKind,
 } from './i-contribution.types';
 
-export function ContributionStatusBadge({ status }: { status: ContributionStatus }) {
-  const meta = CONTRIBUTION_STATUS_META[status] ?? CONTRIBUTION_STATUS_META.SUBMITTED;
+export function ContributionStatusBadge({
+  status,
+  pickupCoordination,
+}: {
+  status: ContributionStatus;
+  pickupCoordination?: SafePickupCoordinationDto | null;
+}) {
+  const stage = deriveDonationWorkflowStage(status, pickupCoordination);
+  const meta = getDonationWorkflowMeta(stage, 'INSTITUTION');
   return (
     <span
       className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold tracking-wide ${meta.badgeClass}`}

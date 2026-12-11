@@ -924,5 +924,242 @@ describe('End-to-End Multi-Item, Distance, Notifications, Expiry, History, Cance
       closedGroup.events.some((e) => e.referenceId === directDonationId),
       false
     );
+
+    // 10. Simplified 7-Stage Delivery Workflow & Separation of Contribution vs Pickup Statuses
+    //     Specifically guards against the "Start Pickup -> returns to Accept Contribution" bug.
+    const wfNeedRes = await requestJson<{
+      need: { id: string; items: Array<{ id: string; quantityRequired: number }> };
+    }>(baseUrl, '/api/institutions/needs', {
+      method: 'POST',
+      token: instToken,
+      body: JSON.stringify({
+        title: `${RUN_TAG} Delivery Workflow Verification Need`,
+        urgency: 'HIGH',
+        requiredByDate: futureDate,
+        description: 'End-to-end verification of separated contribution and pickup coordination states.',
+        items: [
+          {
+            itemName: 'Wheat Flour',
+            category: 'GROCERIES',
+            quantityRequired: 30,
+            unit: 'kg',
+            description: 'Sealed bags',
+          },
+        ],
+      }),
+    });
+    assert.equal(wfNeedRes.status, 201);
+    const wfNeedId = wfNeedRes.body.data!.need.id;
+    const wfItemId = wfNeedRes.body.data!.need.items[0].id;
+    createdNeedIds.push(new Types.ObjectId(wfNeedId));
+
+    // Step 1: CONTRIBUTION_SUBMITTED
+    const wfCreate = await requestJson<{
+      donation: { id: string; status: string };
+    }>(baseUrl, '/api/donor/donations', {
+      method: 'POST',
+      token: donorAToken,
+      body: JSON.stringify({
+        donationKind: 'NEED_FULFILMENT',
+        needId: wfNeedId,
+        needItemId: wfItemId,
+        quantity: 12,
+        contributionType: 'INDIVIDUAL',
+      }),
+    });
+    assert.equal(wfCreate.status, 201);
+    const wfDonationId = wfCreate.body.data!.donation.id;
+    createdDonationIds.push(new Types.ObjectId(wfDonationId));
+    assert.equal(wfCreate.body.data!.donation.status, 'SUBMITTED');
+
+    // Step 2: CONTRIBUTION_ACCEPTED once + duplicate accept guard
+    const wfAccept = await requestJson<{
+      contribution: { status: string; acceptedAt: string; pickupCoordination: { status: string } };
+    }>(baseUrl, `/api/institutions/contributions/${wfDonationId}/accept`, {
+      method: 'PATCH',
+      token: instToken,
+    });
+    assert.equal(wfAccept.status, 200);
+    assert.equal(wfAccept.body.data!.contribution.status, 'ACCEPTED');
+    assert.ok(wfAccept.body.data!.contribution.acceptedAt);
+    assert.equal(wfAccept.body.data!.contribution.pickupCoordination.status, 'NOT_SCHEDULED');
+
+    const wfDupAccept = await requestJson(
+      baseUrl,
+      `/api/institutions/contributions/${wfDonationId}/accept`,
+      { method: 'PATCH', token: instToken }
+    );
+    assert.equal(wfDupAccept.status, 409);
+
+    // Step 3: Propose & Reject v1 -> Propose & Accept revised v2 (Contribution status stays ACCEPTED!)
+    const wfProp1 = await requestJson<{
+      coordination: { status: string; recordStatus: string; currentVersion: number };
+    }>(baseUrl, `/api/pickup/donation/${wfDonationId}/propose`, {
+      method: 'POST',
+      token: donorAToken,
+      body: JSON.stringify({
+        method: 'DELIVER_BY_DONOR',
+        scheduledDate: futureDate,
+        scheduledTimeSlot: '09:00 AM – 11:00 AM IST',
+        pickupLocation: 'North Campus Gate',
+      }),
+    });
+    assert.equal(wfProp1.status, 200);
+    assert.equal(wfProp1.body.data!.coordination.status, 'PROPOSED');
+    assert.equal(wfProp1.body.data!.coordination.recordStatus, 'ACCEPTED');
+
+    const wfReject1 = await requestJson<{
+      coordination: { status: string; recordStatus: string };
+    }>(baseUrl, `/api/pickup/donation/${wfDonationId}/respond`, {
+      method: 'POST',
+      token: instToken,
+      body: JSON.stringify({
+        action: 'REJECT',
+        proposalVersion: 1,
+        rejectionReason: 'Evening slot fits our volunteers better.',
+      }),
+    });
+    assert.equal(wfReject1.status, 200);
+    assert.equal(wfReject1.body.data!.coordination.status, 'REJECTED');
+    assert.equal(wfReject1.body.data!.coordination.recordStatus, 'ACCEPTED');
+
+    const wfProp2 = await requestJson<{
+      coordination: { currentVersion: number };
+    }>(baseUrl, `/api/pickup/donation/${wfDonationId}/propose`, {
+      method: 'POST',
+      token: donorAToken,
+      body: JSON.stringify({
+        method: 'DELIVER_BY_DONOR',
+        scheduledDate: futureDate,
+        scheduledTimeSlot: '04:00 PM – 06:00 PM IST',
+        pickupLocation: 'Main Reception Gate',
+        instructions: 'Call security desk',
+      }),
+    });
+    assert.equal(wfProp2.status, 200);
+    assert.equal(wfProp2.body.data!.coordination.currentVersion, 2);
+
+    // Step 4: PICKUP_CONFIRMED — identical confirmed details, contribution status NOT overwritten!
+    const wfConfirm2 = await requestJson<{
+      coordination: {
+        status: string;
+        recordStatus: string;
+        confirmedDetails: { proposalVersion: number; scheduledTimeSlot: string; pickupLocation: string };
+      };
+    }>(baseUrl, `/api/pickup/donation/${wfDonationId}/respond`, {
+      method: 'POST',
+      token: instToken,
+      body: JSON.stringify({ action: 'ACCEPT', proposalVersion: 2 }),
+    });
+    assert.equal(wfConfirm2.status, 200);
+    assert.equal(wfConfirm2.body.data!.coordination.status, 'CONFIRMED');
+    assert.equal(wfConfirm2.body.data!.coordination.recordStatus, 'ACCEPTED');
+
+    // Regression Check: Start Pickup (PICKUP_IN_PROGRESS) must NEVER revert status to SUBMITTED or IN_TRANSIT!
+    const wfStartPickup = await requestJson<{
+      coordination: { status: string; recordStatus: string };
+    }>(baseUrl, `/api/pickup/donation/${wfDonationId}/stage`, {
+      method: 'POST',
+      token: instToken,
+      body: JSON.stringify({ stage: 'PICKUP_IN_PROGRESS' }),
+    });
+    assert.equal(wfStartPickup.status, 200);
+    assert.equal(wfStartPickup.body.data!.coordination.recordStatus, 'ACCEPTED');
+
+    // Step 5: PICKED_UP by Contributor -> Institution receives notification + status NEVER reverts
+    const wfPickedUp = await requestJson<{
+      coordination: { status: string; recordStatus: string };
+    }>(baseUrl, `/api/pickup/donation/${wfDonationId}/stage`, {
+      method: 'POST',
+      token: donorAToken,
+      body: JSON.stringify({ stage: 'PICKED_UP' }),
+    });
+    assert.equal(wfPickedUp.status, 200);
+    assert.equal(wfPickedUp.body.data!.coordination.status, 'PICKED_UP');
+    assert.equal(wfPickedUp.body.data!.coordination.recordStatus, 'ACCEPTED');
+
+    // Simulate page refresh on BOTH dashboards -> consistent authoritative state, NEVER SUBMITTED!
+    const [instRefresh1, donorRefresh1, instNotifsAfterPickup] = await Promise.all([
+      requestJson<{
+        contribution: {
+          status: string;
+          acceptedAt: string | null;
+          pickupCoordination: {
+            status: string;
+            confirmedDetails: { proposalVersion: number; scheduledTimeSlot: string; pickupLocation: string } | null;
+          };
+        };
+      }>(baseUrl, `/api/institutions/contributions/${wfDonationId}`, { token: instToken }),
+      requestJson<{
+        donation: {
+          status: string;
+          pickupCoordination: {
+            status: string;
+            confirmedDetails: { proposalVersion: number; scheduledTimeSlot: string; pickupLocation: string } | null;
+          };
+        };
+      }>(baseUrl, `/api/donor/donations/${wfDonationId}`, { token: donorAToken }),
+      requestJson<{ notifications: Array<{ eventKey?: string; relatedContributionId?: string; eventType: string }> }>(
+        baseUrl,
+        '/api/notifications',
+        { token: instToken }
+      ),
+    ]);
+    assert.equal(instRefresh1.body.data!.contribution.status, 'ACCEPTED');
+    assert.equal(instRefresh1.body.data!.contribution.pickupCoordination.status, 'PICKED_UP');
+    assert.equal(donorRefresh1.body.data!.donation.status, 'ACCEPTED');
+    assert.equal(donorRefresh1.body.data!.donation.pickupCoordination.status, 'PICKED_UP');
+    assert.deepEqual(
+      instRefresh1.body.data!.contribution.pickupCoordination.confirmedDetails,
+      donorRefresh1.body.data!.donation.pickupCoordination.confirmedDetails
+    );
+    assert.ok(
+      instNotifsAfterPickup.body.data!.notifications.some(
+        (n) => n.relatedContributionId === wfDonationId && n.eventType === 'PICKUP_UPDATED'
+      )
+    );
+
+    // Step 6: DELIVERED by Contributor -> both dashboards see DELIVERED cleanly
+    const wfDelivered = await requestJson<{
+      coordination: { status: string; recordStatus: string };
+    }>(baseUrl, `/api/pickup/donation/${wfDonationId}/stage`, {
+      method: 'POST',
+      token: donorAToken,
+      body: JSON.stringify({ stage: 'DELIVERED' }),
+    });
+    assert.equal(wfDelivered.status, 200);
+    assert.equal(wfDelivered.body.data!.coordination.status, 'DELIVERED');
+    assert.equal(wfDelivered.body.data!.coordination.recordStatus, 'DELIVERED');
+
+    // Legacy DB resilience: simulate an existing DB row that had status = 'IN_TRANSIT' -> MUST never return SUBMITTED!
+    await Donation.updateOne({ _id: wfDonationId }, { $set: { status: 'IN_TRANSIT' } });
+    const legacyInstRead = await requestJson<{
+      contribution: { status: string };
+    }>(baseUrl, `/api/institutions/contributions/${wfDonationId}`, { token: instToken });
+    assert.notEqual(legacyInstRead.body.data!.contribution.status, 'SUBMITTED');
+    assert.equal(legacyInstRead.body.data!.contribution.status, 'PICKUP_ARRANGED');
+    const legacyDupAccept = await requestJson(
+      baseUrl,
+      `/api/institutions/contributions/${wfDonationId}/accept`,
+      { method: 'PATCH', token: instToken }
+    );
+    assert.equal(legacyDupAccept.status, 409);
+
+    // Step 7: RECEIPT_CONFIRMED by Institution -> settles item quantities & sets coordination COMPLETED
+    const wfReceipt = await requestJson<{
+      contribution: { status: string; receivedQuantity: number; pickupCoordination: { status: string } };
+      linkedNeed: { reservedQuantity: number; fulfilledQuantity: number; remainingQuantity: number };
+    }>(baseUrl, `/api/institutions/contributions/${wfDonationId}/confirm-receipt`, {
+      method: 'PATCH',
+      token: instToken,
+      body: JSON.stringify({ receivedQuantity: 10, receiptNotes: '10 kg intact' }),
+    });
+    assert.equal(wfReceipt.status, 200);
+    assert.equal(wfReceipt.body.data!.contribution.status, 'RECEIPT_CONFIRMED');
+    assert.equal(wfReceipt.body.data!.contribution.receivedQuantity, 10);
+    assert.equal(wfReceipt.body.data!.contribution.pickupCoordination.status, 'COMPLETED');
+    assert.equal(wfReceipt.body.data!.linkedNeed.reservedQuantity, 0);
+    assert.equal(wfReceipt.body.data!.linkedNeed.fulfilledQuantity, 10);
+    assert.equal(wfReceipt.body.data!.linkedNeed.remainingQuantity, 20);
   });
 });

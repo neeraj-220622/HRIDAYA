@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import axios from 'axios';
 import {
   CalendarClock,
@@ -81,11 +81,30 @@ export function PickupCoordinationCard({
     initialCoordination ?? null
   );
   const [showProposalForm, setShowProposalForm] = useState(
-    !initialCoordination || initialCoordination.status === 'NOT_SCHEDULED'
+    !initialCoordination ||
+      initialCoordination.status === 'NOT_SCHEDULED' ||
+      initialCoordination.status === 'REJECTED'
   );
   const [showRejectBox, setShowRejectBox] = useState(false);
   const [rejectReason, setRejectReason] = useState('');
   const [showHistory, setShowHistory] = useState(false);
+
+  useEffect(() => {
+    setCoord(initialCoordination ?? null);
+    if (
+      initialCoordination?.status === 'NOT_SCHEDULED' ||
+      initialCoordination?.status === 'REJECTED'
+    ) {
+      setShowProposalForm(true);
+    } else if (
+      initialCoordination?.status === 'CONFIRMED' ||
+      initialCoordination?.status === 'PICKED_UP' ||
+      initialCoordination?.status === 'DELIVERED' ||
+      initialCoordination?.status === 'COMPLETED'
+    ) {
+      setShowProposalForm(false);
+    }
+  }, [initialCoordination, targetId]);
 
   const [method, setMethod] = useState(
     defaultMethod ||
@@ -332,7 +351,7 @@ export function PickupCoordinationCard({
                   className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-[#3A2016] px-4 py-1.5 text-xs font-semibold text-[#FCF4EE] transition-colors hover:bg-[#B85F38] disabled:opacity-60"
                 >
                   <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-                  Confirm Schedule
+                  {targetType === 'donation' ? 'Accept Schedule' : 'Confirm Schedule'}
                 </button>
                 <button
                   type="button"
@@ -341,14 +360,16 @@ export function PickupCoordinationCard({
                   className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-rose-300 bg-rose-50 px-3.5 py-1.5 text-xs font-semibold text-rose-800 transition-colors hover:bg-rose-100"
                 >
                   <XCircle className="h-3.5 w-3.5" aria-hidden="true" />
-                  Decline & Request Change
+                  {targetType === 'donation' ? 'Request Changes' : 'Decline & Request Change'}
                 </button>
               </div>
 
               {showRejectBox && (
                 <div className="space-y-2 rounded-xl border border-rose-200 bg-white/80 p-3">
                   <label className="block text-xs font-semibold text-[#3A2016]">
-                    Reason for declining (minimum 5 characters)
+                    {targetType === 'donation'
+                      ? 'Requested changes / reason (minimum 5 characters)'
+                      : 'Reason for declining (minimum 5 characters)'}
                   </label>
                   <textarea
                     rows={2}
@@ -363,7 +384,9 @@ export function PickupCoordinationCard({
                     onClick={() => handleRespond('REJECT')}
                     className="rounded-full bg-rose-700 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-rose-800 disabled:opacity-60"
                   >
-                    Submit Decline Reason
+                    {targetType === 'donation'
+                      ? 'Send Change Request'
+                      : 'Submit Decline Reason'}
                   </button>
                 </div>
               )}
@@ -394,52 +417,75 @@ export function PickupCoordinationCard({
         <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#EBD4C6] bg-[#F6E8DF]/70 px-4 py-3">
           <div className="text-xs text-[#3A2016]">
             <span className="font-bold">Handover Stage: </span>
-            <span>{coord?.status.replace(/_/g, ' ')}</span>
+            <span>
+              {targetType === 'donation' &&
+              (coord?.status === 'CONFIRMED' ||
+                coord?.status === 'ACCEPTED' ||
+                coord?.status === 'PICKUP_IN_PROGRESS')
+                ? 'PICKUP CONFIRMED'
+                : coord?.status.replace(/_/g, ' ')}
+            </span>
             <p className="text-[11px] text-[#8A6A5C]">
-              Delivered stage is separate from receiving Institution Receipt Confirmation.
+              {targetType === 'donation'
+                ? coord?.status === 'DELIVERED'
+                  ? 'Donation reached the institution and awaits physical receipt confirmation.'
+                  : coord?.status === 'PICKED_UP'
+                    ? currentRole === 'DONOR'
+                      ? 'Picked up. Update delivery status once items reach the institution.'
+                      : 'Picked up by contributor. Awaiting delivery arrival before confirming physical receipt.'
+                    : currentRole === 'DONOR'
+                      ? 'Schedule confirmed. Mark as picked up once handover begins.'
+                      : 'Schedule confirmed. Awaiting contributor pickup and delivery updates.'
+                : 'Delivered stage is separate from receiving Institution Receipt Confirmation.'}
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
-            {(coord?.status === 'CONFIRMED' || coord?.status === 'ACCEPTED') && (
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => handleStageAdvance('PICKUP_IN_PROGRESS')}
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[#3A2016] bg-[#FCF4EE] px-3 py-1.5 text-xs font-semibold text-[#3A2016] hover:bg-[#F2D9C9]"
-              >
-                <Truck className="h-3.5 w-3.5" />
-                Start Pickup
-              </button>
-            )}
-            {(coord?.status === 'CONFIRMED' ||
-              coord?.status === 'ACCEPTED' ||
-              coord?.status === 'PICKUP_IN_PROGRESS') && (
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => handleStageAdvance('PICKED_UP')}
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[#B85F38] bg-[#FCF4EE] px-3 py-1.5 text-xs font-semibold text-[#B85F38] hover:bg-[#F2D9C9]"
-              >
-                <PackageCheck className="h-3.5 w-3.5" />
-                Mark Picked Up
-              </button>
-            )}
-            {coord?.status === 'PICKED_UP' && (
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => handleStageAdvance('DELIVERED')}
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-[#3A2016] px-3.5 py-1.5 text-xs font-semibold text-[#FCF4EE] hover:bg-[#B85F38]"
-              >
-                <CheckCircle2 className="h-3.5 w-3.5" />
-                Mark Delivered
-              </button>
-            )}
+            {targetType === 'food-offer' &&
+              (coord?.status === 'CONFIRMED' || coord?.status === 'ACCEPTED') && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => handleStageAdvance('PICKUP_IN_PROGRESS')}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[#3A2016] bg-[#FCF4EE] px-3 py-1.5 text-xs font-semibold text-[#3A2016] hover:bg-[#F2D9C9]"
+                >
+                  <Truck className="h-3.5 w-3.5" />
+                  Start Pickup
+                </button>
+              )}
+            {(targetType === 'food-offer' || currentRole === 'DONOR') &&
+              (coord?.status === 'CONFIRMED' ||
+                coord?.status === 'ACCEPTED' ||
+                coord?.status === 'PICKUP_IN_PROGRESS') && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => handleStageAdvance('PICKED_UP')}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[#B85F38] bg-[#FCF4EE] px-3 py-1.5 text-xs font-semibold text-[#B85F38] hover:bg-[#F2D9C9]"
+                >
+                  <PackageCheck className="h-3.5 w-3.5" />
+                  Mark Picked Up
+                </button>
+              )}
+            {(targetType === 'food-offer' || currentRole === 'DONOR') &&
+              coord?.status === 'PICKED_UP' && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => handleStageAdvance('DELIVERED')}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-[#3A2016] px-3.5 py-1.5 text-xs font-semibold text-[#FCF4EE] hover:bg-[#B85F38]"
+                >
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                  Mark Delivered
+                </button>
+              )}
           </div>
         </div>
       )}
 
-      {allowsScheduling && coord?.status !== 'COMPLETED' && coord?.status !== 'DELIVERED' && (
+      {allowsScheduling &&
+        coord?.status !== 'COMPLETED' &&
+        coord?.status !== 'PICKED_UP' &&
+        coord?.status !== 'DELIVERED' && (
         <div className="mt-4">
           <button
             type="button"

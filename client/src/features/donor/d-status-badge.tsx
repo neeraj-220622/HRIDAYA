@@ -1,4 +1,10 @@
 import { Check, Gift, PackageCheck } from 'lucide-react';
+import type { SafePickupCoordinationDto } from '../../types/pickup';
+import {
+  deriveDonationWorkflowStage,
+  type DonationWorkflowStage,
+  getDonationWorkflowMeta,
+} from '../../utils/donationWorkflow';
 import type {
   CommunityRole,
   ContributionStepStatus,
@@ -27,18 +33,6 @@ const MEMBERSHIP_STYLES: Record<MembershipStatus, string> = {
   PENDING: 'border-[#B85F38]/40 bg-[#F2D9C9] text-[#B85F38]',
   REJECTED: 'border-[#A8382A]/30 bg-[#A8382A]/10 text-[#A8382A]',
   REMOVED: 'border-[#EBD4C6] bg-[#F6E8DF] text-[#8A6A5C]',
-};
-
-const CONTRIBUTION_STATUS_LABELS: Record<ContributionStepStatus, string> = {
-  SUBMITTED: 'Submitted',
-  ACCEPTED: 'Accepted',
-  REJECTED: 'Declined',
-  PICKUP_ARRANGED: 'Pickup Scheduled',
-  IN_TRANSIT: 'In Progress',
-  DELIVERED: 'Delivered',
-  RECEIPT_CONFIRMED: 'Completed',
-  RECEIVED: 'Completed',
-  CANCELLED: 'Cancelled',
 };
 
 const OCCASION_STATUS_STYLES: Record<OccasionRequestStatus, string> = {
@@ -101,21 +95,19 @@ export function ContributionTypeBadge({
 
 export function ContributionStatusBadge({
   status,
+  pickupCoordination,
 }: {
   status: ContributionStepStatus;
+  pickupCoordination?: SafePickupCoordinationDto | null;
 }) {
-  const style =
-    status === 'RECEIPT_CONFIRMED' || status === 'RECEIVED'
-      ? 'border-[#3A2016]/30 bg-[#E9B68F]/50 text-[#3A2016]'
-      : status === 'CANCELLED' || status === 'REJECTED'
-        ? 'border-[#A8382A]/30 bg-[#A8382A]/10 text-[#A8382A]'
-        : 'border-[#B85F38]/35 bg-[#F2D9C9] text-[#3A2016]';
+  const stage = deriveDonationWorkflowStage(status, pickupCoordination);
+  const meta = getDonationWorkflowMeta(stage, 'DONOR');
 
   return (
     <span
-      className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${style}`}
+      className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${meta.badgeClass}`}
     >
-      {CONTRIBUTION_STATUS_LABELS[status] ?? status}
+      {meta.label}
     </span>
   );
 }
@@ -141,28 +133,33 @@ export function OccasionStatusBadge({
 }
 
 const STEPPER_STAGES: ReadonlyArray<{
-  key: 'SUBMITTED' | 'ACCEPTED' | 'DELIVERY' | 'RECEIVED';
+  key: 'SUBMITTED' | 'ACCEPTED' | 'CONFIRMED' | 'PICKED_UP' | 'DELIVERED' | 'RECEIVED';
   label: string;
 }> = [
   { key: 'SUBMITTED', label: 'Submitted' },
   { key: 'ACCEPTED', label: 'Accepted' },
-  { key: 'DELIVERY', label: 'Delivery' },
-  { key: 'RECEIVED', label: 'Received' },
+  { key: 'CONFIRMED', label: 'Pickup' },
+  { key: 'PICKED_UP', label: 'Picked Up' },
+  { key: 'DELIVERED', label: 'Delivered' },
+  { key: 'RECEIVED', label: 'Completed' },
 ];
 
-function resolveStepperIndex(status: ContributionStepStatus): number {
-  switch (status) {
-    case 'SUBMITTED':
+function resolveStepperIndex(stage: DonationWorkflowStage): number {
+  switch (stage) {
+    case 'CONTRIBUTION_SUBMITTED':
       return 0;
-    case 'ACCEPTED':
+    case 'CONTRIBUTION_ACCEPTED':
+    case 'PICKUP_PROPOSED':
+    case 'PICKUP_CHANGES_REQUESTED':
       return 1;
-    case 'PICKUP_ARRANGED':
-    case 'IN_TRANSIT':
-    case 'DELIVERED':
+    case 'PICKUP_CONFIRMED':
       return 2;
-    case 'RECEIPT_CONFIRMED':
-    case 'RECEIVED':
+    case 'PICKED_UP':
       return 3;
+    case 'DELIVERED':
+      return 4;
+    case 'RECEIPT_CONFIRMED':
+      return 5;
     default:
       return 0;
   }
@@ -187,8 +184,10 @@ export function DonationKindBadge({ kind }: { kind?: DonationKind }) {
 
 export function ContributionProgressStepper({
   status,
+  pickupCoordination,
 }: {
   status: ContributionStepStatus;
+  pickupCoordination?: SafePickupCoordinationDto | null;
 }) {
   if (status === 'CANCELLED' || status === 'REJECTED') {
     return (
@@ -200,10 +199,11 @@ export function ContributionProgressStepper({
     );
   }
 
-  const activeIndex = resolveStepperIndex(status);
+  const stage = deriveDonationWorkflowStage(status, pickupCoordination);
+  const activeIndex = resolveStepperIndex(stage);
 
   return (
-    <div className="grid grid-cols-4 gap-2">
+    <div className="grid grid-cols-6 gap-1">
       {STEPPER_STAGES.map((stage, index) => {
         const completed = index <= activeIndex;
         return (

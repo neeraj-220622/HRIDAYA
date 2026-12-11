@@ -19,6 +19,7 @@ import { CardRefreshButton } from '../../components/common/CardRefreshButton';
 import { PickupCoordinationCard } from '../../components/pickup/PickupCoordinationCard';
 import { useAuth } from '../../context/AuthContext';
 import api from '../../services/api';
+import { deriveDonationWorkflowStage } from '../../utils/donationWorkflow';
 import {
   ContributionKindBadge,
   ContributionSourceBadge,
@@ -329,13 +330,28 @@ function ContributionDetailContent({
   }
 
   const { contribution, linkedNeed } = detail;
-  const canReview = contribution.status === 'SUBMITTED';
-  const canRecordDelivery =
-    contribution.status === 'ACCEPTED' || contribution.status === 'PICKUP_ARRANGED';
-  const canConfirmReceipt =
-    contribution.status === 'ACCEPTED' ||
-    contribution.status === 'PICKUP_ARRANGED' ||
-    contribution.status === 'DELIVERED';
+  const workflowStage = deriveDonationWorkflowStage(
+    contribution.status,
+    contribution.pickupCoordination
+  );
+  const canReview =
+    workflowStage === 'CONTRIBUTION_SUBMITTED' && !contribution.acceptedAt;
+  const canRecordDelivery = workflowStage === 'PICKED_UP';
+  const canConfirmReceipt = workflowStage === 'DELIVERED';
+  const showPickupCoordination = [
+    'CONTRIBUTION_ACCEPTED',
+    'PICKUP_PROPOSED',
+    'PICKUP_CHANGES_REQUESTED',
+    'PICKUP_CONFIRMED',
+    'PICKED_UP',
+    'DELIVERED',
+  ].includes(workflowStage);
+  const allowsPickupScheduling = [
+    'CONTRIBUTION_ACCEPTED',
+    'PICKUP_PROPOSED',
+    'PICKUP_CHANGES_REQUESTED',
+    'PICKUP_CONFIRMED',
+  ].includes(workflowStage);
   const unallocatedQuantity = linkedNeed
     ? Math.max(
         0,
@@ -391,7 +407,10 @@ function ContributionDetailContent({
             <div className="flex flex-wrap items-center gap-2">
               <ContributionKindBadge kind={contribution.donationKind} />
               <ContributionSourceBadge sourceType={contribution.sourceType} />
-              <ContributionStatusBadge status={contribution.status} />
+              <ContributionStatusBadge
+                status={contribution.status}
+                pickupCoordination={contribution.pickupCoordination}
+              />
             </div>
             <h1 className="font-display text-2xl leading-tight text-[#2B1A12] sm:text-3xl">
               {contribution.donorName}
@@ -436,7 +455,7 @@ function ContributionDetailContent({
             </div>
           )}
 
-          {canConfirmReceipt && (
+          {(canRecordDelivery || canConfirmReceipt) && (
             <div className="flex flex-wrap gap-2.5">
               {canRecordDelivery && (
                 <Button
@@ -452,25 +471,27 @@ function ContributionDetailContent({
                   }}
                   className="min-h-[42px] px-4 py-2 text-xs"
                 >
-                  {isDeliveryFormOpen ? 'Cancel Delivery Form' : 'Record Delivery'}
+                  {isDeliveryFormOpen ? 'Cancel Delivery Form' : 'Mark Arrived (Delivered)'}
                 </Button>
               )}
-              <Button
-                type="button"
-                icon={CheckCircle2}
-                iconPosition="left"
-                disabled={isRecordingDelivery || isConfirmingReceipt}
-                onClick={() => {
-                  setReceivedQuantityInput(String(contribution.quantity));
-                  setReceiptValidationError(null);
-                  setIsReceiptFormOpen((prev) => !prev);
-                  setIsDeliveryFormOpen(false);
-                  setActionError(null);
-                }}
-                className="min-h-[42px] px-5 py-2 text-xs"
-              >
-                {isReceiptFormOpen ? 'Cancel Receipt' : 'Confirm Physical Receipt'}
-              </Button>
+              {canConfirmReceipt && (
+                <Button
+                  type="button"
+                  icon={CheckCircle2}
+                  iconPosition="left"
+                  disabled={isRecordingDelivery || isConfirmingReceipt}
+                  onClick={() => {
+                    setReceivedQuantityInput(String(contribution.quantity));
+                    setReceiptValidationError(null);
+                    setIsReceiptFormOpen((prev) => !prev);
+                    setIsDeliveryFormOpen(false);
+                    setActionError(null);
+                  }}
+                  className="min-h-[42px] px-5 py-2 text-xs"
+                >
+                  {isReceiptFormOpen ? 'Cancel Receipt' : 'Confirm Physical Receipt'}
+                </Button>
+              )}
             </div>
           )}
         </div>
@@ -815,19 +836,14 @@ function ContributionDetailContent({
                 </span>
               </div>
 
-              {['ACCEPTED', 'PICKUP_ARRANGED', 'IN_TRANSIT', 'DELIVERED'].includes(
-                contribution.status
-              ) && (
+              {showPickupCoordination && (
                 <PickupCoordinationCard
                   targetType="donation"
                   targetId={contribution.id}
                   currentRole="INSTITUTION"
                   initialCoordination={contribution.pickupCoordination}
                   defaultLocation="Institution campus"
-                  allowsScheduling={
-                    contribution.status === 'ACCEPTED' ||
-                    contribution.status === 'PICKUP_ARRANGED'
-                  }
+                  allowsScheduling={allowsPickupScheduling}
                   onUpdated={() => {
                     void loadContribution();
                   }}
