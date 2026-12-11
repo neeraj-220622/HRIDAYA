@@ -109,6 +109,7 @@ export interface UploadedDocumentRecord {
   sizeBytes: number;
   uploadedAt: string;
   contentPath: string;
+  fileAvailable?: boolean;
 }
 
 export interface InstitutionAddressInput {

@@ -1,7 +1,14 @@
 import crypto from 'node:crypto';
-import fs from 'node:fs/promises';
 import path from 'node:path';
 import { AppError } from '../../middleware/error.middleware';
+import {
+  checkPrivateBinaryExists,
+  deletePrivateBinary,
+  type PrivateStorageDriver,
+  readPrivateBinaryBuffer,
+  resolveLocalPrivateFilePath,
+  savePrivateBinary,
+} from '../../services/privateDocumentStorage.service';
 
 export const INSTITUTION_DOCUMENT_MAX_BYTES = 5 * 1024 * 1024; // 5 MB per file
 
@@ -19,7 +26,8 @@ export interface ValidatedDocumentUpload {
 
 export interface StoredPrivateDocumentResult {
   storageKey: string;
-  storageDriver: 'LOCAL_PRIVATE';
+  storageDriver: PrivateStorageDriver;
+  gridFsFileId?: string;
 }
 
 const MIME_TO_EXTENSION: Record<string, AllowedDocumentExtension> = {
@@ -157,7 +165,62 @@ export function resolvePrivateStorageDirectory(): string {
   if (configuredDir) {
     return path.resolve(configuredDir);
   }
-  return path.resolve(process.cwd(), 'storage', 'private', 'institutions');
+  return path.resolve(__dirname, '../../../storage/private/institutions');
+}
+
+function resolveCandidateStorageDirectories(): string[] {
+  const rawRoots = [
+    process.env.INSTITUTION_PRIVATE_STORAGE_DIR?.trim(),
+    process.env.PRIVATE_STORAGE_DIR?.trim(),
+    path.resolve(__dirname, '../../../storage/private/institutions'),
+    path.resolve(process.cwd(), 'storage', 'private', 'institutions'),
+    path.resolve(process.cwd(), 'server', 'storage', 'private', 'institutions'),
+  ].filter((val): val is string => Boolean(val));
+
+  return Array.from(new Set(rawRoots.map((root) => path.resolve(root))));
+}
+
+export interface PrivateInstitutionDocumentRef {
+  storageKey?: string | null;
+  gridFsFileId?: string | null;
+  originalFileName?: string;
+}
+
+function normalizeDocumentRef(
+  ref?: string | PrivateInstitutionDocumentRef | null
+): PrivateInstitutionDocumentRef {
+  if (!ref) return {};
+  if (typeof ref === 'string') {
+    return { storageKey: ref };
+  }
+  return ref;
+}
+
+export async function resolveExistingPrivateInstitutionDocumentPath(
+  storageKey: string
+): Promise<string | null> {
+  return resolveLocalPrivateFilePath(storageKey, resolveCandidateStorageDirectories());
+}
+
+export async function checkPrivateInstitutionDocumentExists(
+  ref?: string | PrivateInstitutionDocumentRef | null
+): Promise<boolean> {
+  const normalized = normalizeDocumentRef(ref);
+  if (
+    (!normalized.storageKey || !normalized.storageKey.trim()) &&
+    (!normalized.gridFsFileId || !normalized.gridFsFileId.trim())
+  ) {
+    return false;
+  }
+  try {
+    return await checkPrivateBinaryExists({
+      gridFsFileId: normalized.gridFsFileId,
+      storageKey: normalized.storageKey,
+      extraLocalRoots: resolveCandidateStorageDirectories(),
+    });
+  } catch {
+    return false;
+  }
 }
 
 function resolveSafeStoragePath(storageKey: string): string {
@@ -179,56 +242,45 @@ function resolveSafeStoragePath(storageKey: string): string {
 }
 
 export async function savePrivateInstitutionDocument(
-  upload: ValidatedDocumentUpload
+  upload: ValidatedDocumentUpload,
+  context?: { ownerUserId?: string; category?: string }
 ): Promise<StoredPrivateDocumentResult> {
-  const baseDir = resolvePrivateStorageDirectory();
-  await fs.mkdir(baseDir, { recursive: true });
-
   const storageKey = `${crypto.randomUUID()}${upload.extension}`;
   const targetPath = resolveSafeStoragePath(storageKey);
 
-  await fs.writeFile(targetPath, upload.buffer, { flag: 'wx' });
-
-  return {
+  return savePrivateBinary({
+    buffer: upload.buffer,
     storageKey,
-    storageDriver: 'LOCAL_PRIVATE',
-  };
+    originalFileName: upload.safeOriginalName,
+    mimeType: upload.mimeType,
+    sizeBytes: upload.sizeBytes,
+    sha256: upload.sha256,
+    entityType: 'INSTITUTION',
+    category: context?.category,
+    ownerUserId: context?.ownerUserId,
+    localFallbackPath: targetPath,
+  });
 }
 
 export async function readPrivateInstitutionDocument(
-  storageKey: string
+  ref: string | PrivateInstitutionDocumentRef
 ): Promise<Buffer> {
-  const targetPath = resolveSafeStoragePath(storageKey);
-  try {
-    return await fs.readFile(targetPath);
-  } catch (error: unknown) {
-    if (
-      typeof error === 'object' &&
-      error !== null &&
-      'code' in error &&
-      (error as { code?: unknown }).code === 'ENOENT'
-    ) {
-      throw new AppError('Stored document file could not be found', 404);
-    }
-    throw error;
-  }
+  const normalized = normalizeDocumentRef(ref);
+  return readPrivateBinaryBuffer({
+    gridFsFileId: normalized.gridFsFileId,
+    storageKey: normalized.storageKey,
+    originalFileName: normalized.originalFileName,
+    extraLocalRoots: resolveCandidateStorageDirectories(),
+  });
 }
 
 export async function deletePrivateInstitutionDocument(
-  storageKey: string
+  ref: string | PrivateInstitutionDocumentRef
 ): Promise<void> {
-  const targetPath = resolveSafeStoragePath(storageKey);
-  try {
-    await fs.unlink(targetPath);
-  } catch (error: unknown) {
-    if (
-      typeof error === 'object' &&
-      error !== null &&
-      'code' in error &&
-      (error as { code?: unknown }).code === 'ENOENT'
-    ) {
-      return;
-    }
-    throw error;
-  }
+  const normalized = normalizeDocumentRef(ref);
+  await deletePrivateBinary({
+    gridFsFileId: normalized.gridFsFileId,
+    storageKey: normalized.storageKey,
+    extraLocalRoots: resolveCandidateStorageDirectories(),
+  });
 }

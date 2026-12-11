@@ -24,7 +24,6 @@ export function RestaurantProfilePage() {
   const { user, logout } = useAuth();
   const {
     basePath,
-    isPreviewMode,
     restaurant,
     restaurantName,
     isLoadingRestaurant,
@@ -107,7 +106,6 @@ export function RestaurantProfilePage() {
                 <span>
                   Status:{' '}
                   {(restaurant?.applicationStatus ?? 'PENDING').replace(/_/g, ' ')}
-                  {isPreviewMode ? ' (Preview Mode)' : ''}
                 </span>
               </>
             )}

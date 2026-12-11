@@ -3,7 +3,6 @@ import {
   BadgeCheck,
   ClipboardList,
   Clock,
-  Eye,
   Gift,
   HeartHandshake,
   PlusCircle,
@@ -11,7 +10,6 @@ import {
 import { Link } from 'react-router-dom';
 import { Card } from '../../components/common/Card';
 import { InstitutionDashboardLayout } from './i-InstitutionDashboardLayout';
-import type { InstitutionNavSectionId } from './i-InstitutionNav';
 import { INSTITUTION_ROUTES } from './i-institution.routes';
 import type { InstitutionDashboardData } from './i-institution.types';
 import { NEED_CATEGORY_LABELS, type NeedCategory } from './i-need.types';
@@ -57,16 +55,10 @@ function formatPriorityLabel(urgency: string): string {
 
 export interface InstitutionDashboardHomeContentProps {
   dashboard: InstitutionDashboardData;
-  isPreviewMode?: boolean;
-  onPreviewBlockedAction?: (actionLabel: string) => void;
-  onPreviewNavigateSection?: (section: InstitutionNavSectionId) => void;
 }
 
 export function InstitutionDashboardHomeContent({
   dashboard,
-  isPreviewMode = false,
-  onPreviewBlockedAction,
-  onPreviewNavigateSection,
 }: InstitutionDashboardHomeContentProps) {
   const { institution, recentRequests, recentContributions } = dashboard;
   const greeting = getTimeBasedGreeting();
@@ -93,15 +85,9 @@ export function InstitutionDashboardHomeContent({
               YOUR INSTITUTION · A LITTLE FROM YOU
             </p>
             <span className="inline-flex items-center gap-1.5 rounded-full border border-[#B85F38]/30 bg-[#F2D9C9] px-3 py-1 text-xs font-semibold text-[#3A2016]">
-              {isPreviewMode ? (
-                <Eye className="h-3.5 w-3.5 text-[#B85F38]" aria-hidden="true" />
-              ) : (
-                <BadgeCheck className="h-3.5 w-3.5 text-[#B85F38]" aria-hidden="true" />
-              )}
+              <BadgeCheck className="h-3.5 w-3.5 text-[#B85F38]" aria-hidden="true" />
               <span>
-                {isPreviewMode
-                  ? 'Preview Mode · Verification Pending'
-                  : `Verified ${institution.institutionType === 'ORPHANAGE' ? 'Orphanage' : 'Old-Age Home'}`}
+                Verified {institution.institutionType === 'ORPHANAGE' ? 'Orphanage' : 'Old-Age Home'}
               </span>
             </span>
           </div>
@@ -120,149 +106,71 @@ export function InstitutionDashboardHomeContent({
 
       {/* FOUR HORIZONTAL QUICK ACTION CARDS */}
       <section aria-label="Quick actions" className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {isPreviewMode ? (
-          <button
-            type="button"
-            onClick={() => onPreviewBlockedAction?.('Create a Request')}
-            className="group flex cursor-pointer items-start gap-3.5 rounded-[22px] border border-[#E9B68F] bg-[#F2D9C9]/55 p-5 text-left shadow-[0_2px_10px_rgba(80,40,20,0.06)] transition-all duration-200 hover:-translate-y-0.5 hover:border-[#B85F38] hover:shadow-[0_10px_24px_rgba(58,32,22,0.10)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B85F38]"
-          >
-            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#B85F38] text-[#FCF4EE] transition-transform duration-200 group-hover:scale-105">
-              <PlusCircle className="h-5 w-5" aria-hidden="true" />
-            </span>
-            <div className="min-w-0">
-              <h2 className="font-display text-lg text-[#2B1A12]">
-                Create a Request
-              </h2>
-              <p className="mt-1 text-xs leading-relaxed text-[#6E5043]">
-                Publish food, clothing, or daily essential needs
-              </p>
-            </div>
-          </button>
-        ) : (
-          <Link
-            to={INSTITUTION_ROUTES.REQUEST_NEW}
-            className="group flex items-start gap-3.5 rounded-[22px] border border-[#E9B68F] bg-[#F2D9C9]/55 p-5 text-left shadow-[0_2px_10px_rgba(80,40,20,0.06)] transition-all duration-200 hover:-translate-y-0.5 hover:border-[#B85F38] hover:shadow-[0_10px_24px_rgba(58,32,22,0.10)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B85F38]"
-          >
-            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#B85F38] text-[#FCF4EE] transition-transform duration-200 group-hover:scale-105">
-              <PlusCircle className="h-5 w-5" aria-hidden="true" />
-            </span>
-            <div className="min-w-0">
-              <h2 className="font-display text-lg text-[#2B1A12]">
-                Create a Request
-              </h2>
-              <p className="mt-1 text-xs leading-relaxed text-[#6E5043]">
-                Publish food, clothing, or daily essential needs
-              </p>
-            </div>
-          </Link>
-        )}
+        <Link
+          to={INSTITUTION_ROUTES.REQUEST_NEW}
+          className="group flex items-start gap-3.5 rounded-[22px] border border-[#E9B68F] bg-[#F2D9C9]/55 p-5 text-left shadow-[0_2px_10px_rgba(80,40,20,0.06)] transition-all duration-200 hover:-translate-y-0.5 hover:border-[#B85F38] hover:shadow-[0_10px_24px_rgba(58,32,22,0.10)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B85F38]"
+        >
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#B85F38] text-[#FCF4EE] transition-transform duration-200 group-hover:scale-105">
+            <PlusCircle className="h-5 w-5" aria-hidden="true" />
+          </span>
+          <div className="min-w-0">
+            <h2 className="font-display text-lg text-[#2B1A12]">
+              Create a Request
+            </h2>
+            <p className="mt-1 text-xs leading-relaxed text-[#6E5043]">
+              Publish food, clothing, or daily essential needs
+            </p>
+          </div>
+        </Link>
 
-        {isPreviewMode ? (
-          <button
-            type="button"
-            onClick={() => onPreviewNavigateSection?.('requests')}
-            className="group flex cursor-pointer items-start gap-3.5 rounded-[22px] border border-[#EBD4C6] bg-[#FCF4EE] p-5 text-left shadow-[0_2px_10px_rgba(80,40,20,0.06)] transition-all duration-200 hover:-translate-y-0.5 hover:border-[#B85F38]/55 hover:shadow-[0_10px_24px_rgba(58,32,22,0.10)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B85F38]"
-          >
-            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#F2D9C9] text-[#3A2016] transition-transform duration-200 group-hover:scale-105">
-              <ClipboardList className="h-5 w-5 text-[#B85F38]" aria-hidden="true" />
-            </span>
-            <div className="min-w-0">
-              <h2 className="font-display text-lg text-[#2B1A12]">My Requests</h2>
-              <p className="mt-1 text-xs leading-relaxed text-[#8A6A5C]">
-                Monitor quantities, priorities, and request status
-              </p>
-            </div>
-          </button>
-        ) : (
-          <Link
-            to={INSTITUTION_ROUTES.REQUESTS}
-            className="group flex items-start gap-3.5 rounded-[22px] border border-[#EBD4C6] bg-[#FCF4EE] p-5 text-left shadow-[0_2px_10px_rgba(80,40,20,0.06)] transition-all duration-200 hover:-translate-y-0.5 hover:border-[#B85F38]/55 hover:shadow-[0_10px_24px_rgba(58,32,22,0.10)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B85F38]"
-          >
-            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#F2D9C9] text-[#3A2016] transition-transform duration-200 group-hover:scale-105">
-              <ClipboardList className="h-5 w-5 text-[#B85F38]" aria-hidden="true" />
-            </span>
-            <div className="min-w-0">
-              <h2 className="font-display text-lg text-[#2B1A12]">My Requests</h2>
-              <p className="mt-1 text-xs leading-relaxed text-[#8A6A5C]">
-                Monitor quantities, priorities, and request status
-              </p>
-            </div>
-          </Link>
-        )}
+        <Link
+          to={INSTITUTION_ROUTES.REQUESTS}
+          className="group flex items-start gap-3.5 rounded-[22px] border border-[#EBD4C6] bg-[#FCF4EE] p-5 text-left shadow-[0_2px_10px_rgba(80,40,20,0.06)] transition-all duration-200 hover:-translate-y-0.5 hover:border-[#B85F38]/55 hover:shadow-[0_10px_24px_rgba(58,32,22,0.10)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B85F38]"
+        >
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#F2D9C9] text-[#3A2016] transition-transform duration-200 group-hover:scale-105">
+            <ClipboardList className="h-5 w-5 text-[#B85F38]" aria-hidden="true" />
+          </span>
+          <div className="min-w-0">
+            <h2 className="font-display text-lg text-[#2B1A12]">My Requests</h2>
+            <p className="mt-1 text-xs leading-relaxed text-[#8A6A5C]">
+              Monitor quantities, priorities, and request status
+            </p>
+          </div>
+        </Link>
 
-        {isPreviewMode ? (
-          <button
-            type="button"
-            onClick={() => onPreviewNavigateSection?.('donations')}
-            className="group flex cursor-pointer items-start gap-3.5 rounded-[22px] border border-[#EBD4C6] bg-[#FCF4EE] p-5 text-left shadow-[0_2px_10px_rgba(80,40,20,0.06)] transition-all duration-200 hover:-translate-y-0.5 hover:border-[#B85F38]/55 hover:shadow-[0_10px_24px_rgba(58,32,22,0.10)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B85F38]"
-          >
-            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#F2D9C9] text-[#3A2016] transition-transform duration-200 group-hover:scale-105">
-              <Gift className="h-5 w-5 text-[#B85F38]" aria-hidden="true" />
-            </span>
-            <div className="min-w-0">
-              <h2 className="font-display text-lg text-[#2B1A12]">
-                Incoming Contributions
-              </h2>
-              <p className="mt-1 text-xs leading-relaxed text-[#8A6A5C]">
-                Review pledges and coordinate upcoming drop-offs
-              </p>
-            </div>
-          </button>
-        ) : (
-          <Link
-            to={INSTITUTION_ROUTES.DONATIONS}
-            className="group flex items-start gap-3.5 rounded-[22px] border border-[#EBD4C6] bg-[#FCF4EE] p-5 text-left shadow-[0_2px_10px_rgba(80,40,20,0.06)] transition-all duration-200 hover:-translate-y-0.5 hover:border-[#B85F38]/55 hover:shadow-[0_10px_24px_rgba(58,32,22,0.10)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B85F38]"
-          >
-            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#F2D9C9] text-[#3A2016] transition-transform duration-200 group-hover:scale-105">
-              <Gift className="h-5 w-5 text-[#B85F38]" aria-hidden="true" />
-            </span>
-            <div className="min-w-0">
-              <h2 className="font-display text-lg text-[#2B1A12]">
-                Incoming Contributions
-              </h2>
-              <p className="mt-1 text-xs leading-relaxed text-[#8A6A5C]">
-                Review pledges and coordinate upcoming drop-offs
-              </p>
-            </div>
-          </Link>
-        )}
+        <Link
+          to={INSTITUTION_ROUTES.DONATIONS}
+          className="group flex items-start gap-3.5 rounded-[22px] border border-[#EBD4C6] bg-[#FCF4EE] p-5 text-left shadow-[0_2px_10px_rgba(80,40,20,0.06)] transition-all duration-200 hover:-translate-y-0.5 hover:border-[#B85F38]/55 hover:shadow-[0_10px_24px_rgba(58,32,22,0.10)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B85F38]"
+        >
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#F2D9C9] text-[#3A2016] transition-transform duration-200 group-hover:scale-105">
+            <Gift className="h-5 w-5 text-[#B85F38]" aria-hidden="true" />
+          </span>
+          <div className="min-w-0">
+            <h2 className="font-display text-lg text-[#2B1A12]">
+              Incoming Contributions
+            </h2>
+            <p className="mt-1 text-xs leading-relaxed text-[#8A6A5C]">
+              Review pledges and coordinate upcoming drop-offs
+            </p>
+          </div>
+        </Link>
 
-        {isPreviewMode ? (
-          <button
-            type="button"
-            onClick={() => onPreviewNavigateSection?.('history')}
-            className="group flex cursor-pointer items-start gap-3.5 rounded-[22px] border border-[#EBD4C6] bg-[#FCF4EE] p-5 text-left shadow-[0_2px_10px_rgba(80,40,20,0.06)] transition-all duration-200 hover:-translate-y-0.5 hover:border-[#B85F38]/55 hover:shadow-[0_10px_24px_rgba(58,32,22,0.10)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B85F38]"
-          >
-            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#F2D9C9] text-[#3A2016] transition-transform duration-200 group-hover:scale-105">
-              <Clock className="h-5 w-5 text-[#B85F38]" aria-hidden="true" />
-            </span>
-            <div className="min-w-0">
-              <h2 className="font-display text-lg text-[#2B1A12]">
-                Fulfilment History
-              </h2>
-              <p className="mt-1 text-xs leading-relaxed text-[#8A6A5C]">
-                View fulfilled requests and completed receipts
-              </p>
-            </div>
-          </button>
-        ) : (
-          <Link
-            to={INSTITUTION_ROUTES.HISTORY}
-            className="group flex items-start gap-3.5 rounded-[22px] border border-[#EBD4C6] bg-[#FCF4EE] p-5 text-left shadow-[0_2px_10px_rgba(80,40,20,0.06)] transition-all duration-200 hover:-translate-y-0.5 hover:border-[#B85F38]/55 hover:shadow-[0_10px_24px_rgba(58,32,22,0.10)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B85F38]"
-          >
-            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#F2D9C9] text-[#3A2016] transition-transform duration-200 group-hover:scale-105">
-              <Clock className="h-5 w-5 text-[#B85F38]" aria-hidden="true" />
-            </span>
-            <div className="min-w-0">
-              <h2 className="font-display text-lg text-[#2B1A12]">
-                Fulfilment History
-              </h2>
-              <p className="mt-1 text-xs leading-relaxed text-[#8A6A5C]">
-                View fulfilled requests and completed receipts
-              </p>
-            </div>
-          </Link>
-        )}
+        <Link
+          to={INSTITUTION_ROUTES.HISTORY}
+          className="group flex items-start gap-3.5 rounded-[22px] border border-[#EBD4C6] bg-[#FCF4EE] p-5 text-left shadow-[0_2px_10px_rgba(80,40,20,0.06)] transition-all duration-200 hover:-translate-y-0.5 hover:border-[#B85F38]/55 hover:shadow-[0_10px_24px_rgba(58,32,22,0.10)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B85F38]"
+        >
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#F2D9C9] text-[#3A2016] transition-transform duration-200 group-hover:scale-105">
+            <Clock className="h-5 w-5 text-[#B85F38]" aria-hidden="true" />
+          </span>
+          <div className="min-w-0">
+            <h2 className="font-display text-lg text-[#2B1A12]">
+              Fulfilment History
+            </h2>
+            <p className="mt-1 text-xs leading-relaxed text-[#8A6A5C]">
+              View fulfilled requests and completed receipts
+            </p>
+          </div>
+        </Link>
       </section>
 
       {/* SPACIOUS TWO-COLUMN MAIN CONTENT */}
@@ -275,29 +183,16 @@ export function InstitutionDashboardHomeContent({
                 Your Active Needs
               </h2>
               <p className="mt-0.5 text-xs text-[#8A6A5C]">
-                {isPreviewMode
-                  ? 'Live requests created after approval will appear here.'
-                  : 'Open resource requests awaiting donor fulfilment.'}
+                Open resource requests awaiting donor fulfilment.
               </p>
             </div>
-            {isPreviewMode ? (
-              <button
-                type="button"
-                onClick={() => onPreviewNavigateSection?.('requests')}
-                className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-[#EBD4C6] bg-[#F6E8DF] px-3.5 py-1.5 text-xs font-semibold text-[#3A2016] transition-colors hover:bg-[#F2D9C9]"
-              >
-                Explore Requests
-                <ArrowRight className="h-3.5 w-3.5 text-[#B85F38]" aria-hidden="true" />
-              </button>
-            ) : (
-              <Link
-                to={INSTITUTION_ROUTES.REQUESTS}
-                className="inline-flex items-center gap-1 rounded-full border border-[#EBD4C6] bg-[#F6E8DF] px-3.5 py-1.5 text-xs font-semibold text-[#3A2016] transition-colors hover:bg-[#F2D9C9]"
-              >
-                Manage All
-                <ArrowRight className="h-3.5 w-3.5 text-[#B85F38]" aria-hidden="true" />
-              </Link>
-            )}
+            <Link
+              to={INSTITUTION_ROUTES.REQUESTS}
+              className="inline-flex items-center gap-1 rounded-full border border-[#EBD4C6] bg-[#F6E8DF] px-3.5 py-1.5 text-xs font-semibold text-[#3A2016] transition-colors hover:bg-[#F2D9C9]"
+            >
+              Manage All
+              <ArrowRight className="h-3.5 w-3.5 text-[#B85F38]" aria-hidden="true" />
+            </Link>
           </div>
 
           {recentRequests.length === 0 ? (
@@ -312,24 +207,13 @@ export function InstitutionDashboardHomeContent({
                   or essentials so verified donors can start contributing.
                 </p>
               </div>
-              {isPreviewMode ? (
-                <button
-                  type="button"
-                  onClick={() => onPreviewBlockedAction?.('Create a Request')}
-                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-[#3A2016] px-4 py-2 text-xs font-semibold text-[#FCF4EE] transition-colors hover:bg-[#B85F38]"
-                >
-                  <PlusCircle className="h-3.5 w-3.5" aria-hidden="true" />
-                  Create First Request
-                </button>
-              ) : (
-                <Link
-                  to={INSTITUTION_ROUTES.REQUEST_NEW}
-                  className="inline-flex items-center gap-1.5 rounded-full bg-[#3A2016] px-4 py-2 text-xs font-semibold text-[#FCF4EE] transition-colors hover:bg-[#B85F38]"
-                >
-                  <PlusCircle className="h-3.5 w-3.5" aria-hidden="true" />
-                  Create First Request
-                </Link>
-              )}
+              <Link
+                to={INSTITUTION_ROUTES.REQUEST_NEW}
+                className="inline-flex items-center gap-1.5 rounded-full bg-[#3A2016] px-4 py-2 text-xs font-semibold text-[#FCF4EE] transition-colors hover:bg-[#B85F38]"
+              >
+                <PlusCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                Create First Request
+              </Link>
             </div>
           ) : (
             <ul className="mt-5 space-y-4">
@@ -366,24 +250,13 @@ export function InstitutionDashboardHomeContent({
                         </span>
                       </div>
 
-                      {isPreviewMode ? (
-                        <button
-                          type="button"
-                          onClick={() => onPreviewNavigateSection?.('requests')}
-                          className="inline-flex cursor-pointer items-center gap-1 text-xs font-semibold text-[#B85F38] hover:text-[#3A2016]"
-                        >
-                          View details
-                          <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-                        </button>
-                      ) : (
-                        <Link
-                          to={`/institution/requests/${reqItem.id}`}
-                          className="inline-flex items-center gap-1 text-xs font-semibold text-[#B85F38] hover:text-[#3A2016]"
-                        >
-                          View details
-                          <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-                        </Link>
-                      )}
+                      <Link
+                        to={`/institution/requests/${reqItem.id}`}
+                        className="inline-flex items-center gap-1 text-xs font-semibold text-[#B85F38] hover:text-[#3A2016]"
+                      >
+                        View details
+                        <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                      </Link>
                     </div>
 
                     <h3 className="mt-2.5 font-display text-lg text-[#2B1A12]">
@@ -435,38 +308,25 @@ export function InstitutionDashboardHomeContent({
                 Incoming Contributions
               </h2>
               <p className="mt-0.5 text-xs text-[#8A6A5C]">
-                {isPreviewMode
-                  ? 'Verified donor commitments will appear here after approval.'
-                  : 'Recent commitments from donors and partner groups.'}
+                Recent commitments from donors and partner groups.
               </p>
             </div>
-            {isPreviewMode ? (
-              <button
-                type="button"
-                onClick={() => onPreviewNavigateSection?.('donations')}
-                className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-[#EBD4C6] bg-[#F6E8DF] px-3.5 py-1.5 text-xs font-semibold text-[#3A2016] transition-colors hover:bg-[#F2D9C9]"
+            <div className="flex flex-wrap items-center gap-2">
+              <Link
+                to={INSTITUTION_ROUTES.OFFERS}
+                className="inline-flex items-center gap-1 rounded-full border border-[#B85F38]/40 bg-[#F2D9C9] px-3.5 py-1.5 text-xs font-semibold text-[#3A2016] transition-colors hover:bg-[#E9B68F]"
+              >
+                Food Offers
+                <ArrowRight className="h-3.5 w-3.5 text-[#B85F38]" aria-hidden="true" />
+              </Link>
+              <Link
+                to={INSTITUTION_ROUTES.DONATIONS}
+                className="inline-flex items-center gap-1 rounded-full border border-[#EBD4C6] bg-[#F6E8DF] px-3.5 py-1.5 text-xs font-semibold text-[#3A2016] transition-colors hover:bg-[#F2D9C9]"
               >
                 View all
                 <ArrowRight className="h-3.5 w-3.5 text-[#B85F38]" aria-hidden="true" />
-              </button>
-            ) : (
-              <div className="flex flex-wrap items-center gap-2">
-                <Link
-                  to={INSTITUTION_ROUTES.OFFERS}
-                  className="inline-flex items-center gap-1 rounded-full border border-[#B85F38]/40 bg-[#F2D9C9] px-3.5 py-1.5 text-xs font-semibold text-[#3A2016] transition-colors hover:bg-[#E9B68F]"
-                >
-                  Food Offers
-                  <ArrowRight className="h-3.5 w-3.5 text-[#B85F38]" aria-hidden="true" />
-                </Link>
-                <Link
-                  to={INSTITUTION_ROUTES.DONATIONS}
-                  className="inline-flex items-center gap-1 rounded-full border border-[#EBD4C6] bg-[#F6E8DF] px-3.5 py-1.5 text-xs font-semibold text-[#3A2016] transition-colors hover:bg-[#F2D9C9]"
-                >
-                  View all
-                  <ArrowRight className="h-3.5 w-3.5 text-[#B85F38]" aria-hidden="true" />
-                </Link>
-              </div>
-            )}
+              </Link>
+            </div>
           </div>
 
           {recentContributions.length === 0 ? (
@@ -511,24 +371,13 @@ export function InstitutionDashboardHomeContent({
                     <span className="font-semibold text-[#2B1A12]">
                       {donation.quantity} {donation.unit}
                     </span>
-                    {isPreviewMode ? (
-                      <button
-                        type="button"
-                        onClick={() => onPreviewNavigateSection?.('donations')}
-                        className="inline-flex cursor-pointer items-center gap-1 font-semibold text-[#B85F38] hover:text-[#3A2016]"
-                      >
-                        Review
-                        <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-                      </button>
-                    ) : (
-                      <Link
-                        to={`/institution/donations/${donation.id}`}
-                        className="inline-flex items-center gap-1 font-semibold text-[#B85F38] hover:text-[#3A2016]"
-                      >
-                        Review
-                        <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-                      </Link>
-                    )}
+                    <Link
+                      to={`/institution/donations/${donation.id}`}
+                      className="inline-flex items-center gap-1 font-semibold text-[#B85F38] hover:text-[#3A2016]"
+                    >
+                      Review
+                      <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                    </Link>
                   </div>
                 </li>
               ))}

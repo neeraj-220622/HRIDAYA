@@ -42,6 +42,15 @@ export interface PendingRestaurantSignupAccount {
   password: string;
 }
 
+export interface RestaurantApplicationDocumentSummary {
+  documentId: string;
+  category: 'FSSAI_CERTIFICATE' | 'OWNER_IDENTITY_PROOF';
+  originalName: string;
+  mimeType: string;
+  sizeBytes: number;
+  fileAvailable: boolean;
+}
+
 export interface RestaurantApplicationSummary {
   id: string;
   userId: string;
@@ -66,6 +75,7 @@ export interface RestaurantApplicationSummary {
   submittedAt: string;
   rejectionReason?: string;
   correctionMessage?: string;
+  documents?: RestaurantApplicationDocumentSummary[];
 }
 
 export interface LoginRequest {

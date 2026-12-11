@@ -1,9 +1,14 @@
 import crypto from 'crypto';
-import fs from 'fs/promises';
 import path from 'path';
 import { NextFunction, Request, Response } from 'express';
 import multer from 'multer';
 import { env } from '../config/env';
+import {
+  deletePrivateBinary,
+  type PrivateStorageDriver,
+  resolveLocalPrivateFilePath,
+  savePrivateBinary,
+} from '../services/privateDocumentStorage.service';
 import { AppError } from './error.middleware';
 
 export const MAX_DOCUMENT_SIZE_BYTES = 5 * 1024 * 1024; // 5 MB
@@ -19,6 +24,8 @@ const ALLOWED_MIME_TYPES = new Set([
 export interface StoredPrivateDocument {
   documentId: string;
   storageKey: string;
+  storageDriver?: PrivateStorageDriver;
+  gridFsFileId?: string;
   originalName: string;
   mimeType: string;
   sizeBytes: number;
@@ -46,6 +53,32 @@ const upload = multer({
     callback(null, true);
   },
 });
+
+const rawSingleDocumentField = upload.single('file');
+
+export function uploadSingleRestaurantDocument(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): void {
+  rawSingleDocumentField(req, res, (err: unknown) => {
+    if (!err) {
+      next();
+      return;
+    }
+
+    if (err instanceof multer.MulterError) {
+      if (err.code === 'LIMIT_FILE_SIZE') {
+        next(new AppError('Document size must not exceed 5 MB.', 400));
+        return;
+      }
+      next(new AppError('Invalid file upload request.', 400));
+      return;
+    }
+
+    next(err);
+  });
+}
 
 const rawDocumentFields = upload.fields([
   { name: 'fssaiCertificate', maxCount: 1 },
@@ -122,9 +155,10 @@ function getUploadedFiles(req: Request): {
   };
 }
 
-async function persistPrivateFile(
+export async function persistRestaurantDocumentFile(
   file: Express.Multer.File,
-  docLabel: 'fssai' | 'identity'
+  docLabel: 'fssai' | 'identity',
+  ownerUserId?: string
 ): Promise<StoredPrivateDocument> {
   const ext = path.extname(file.originalname || '').toLowerCase();
   const mime = (file.mimetype || '').toLowerCase();
@@ -147,20 +181,31 @@ async function persistPrivateFile(
     );
   }
 
-  const restaurantsDir = path.join(env.UPLOAD_DIR, 'restaurants');
-  await fs.mkdir(restaurantsDir, { recursive: true });
-
   const documentId = `doc_${crypto.randomUUID()}`;
   const storageKey = `restaurants/${docLabel}-${crypto.randomUUID()}${ext}`;
-  const absolutePath = path.join(env.UPLOAD_DIR, storageKey);
+  const fallbackPath = path.join(env.UPLOAD_DIR, storageKey);
+  const originalName = path.basename(file.originalname || `${docLabel}${ext}`);
+  const normalizedMime = mime === 'image/jpg' ? 'image/jpeg' : mime;
 
-  await fs.writeFile(absolutePath, file.buffer, { mode: 0o600 });
+  const saved = await savePrivateBinary({
+    buffer: file.buffer,
+    storageKey,
+    originalFileName: originalName,
+    mimeType: normalizedMime,
+    sizeBytes: file.size,
+    entityType: 'RESTAURANT',
+    category: docLabel === 'fssai' ? 'FSSAI_CERTIFICATE' : 'OWNER_IDENTITY_PROOF',
+    ownerUserId,
+    localFallbackPath: fallbackPath,
+  });
 
   return {
     documentId,
-    storageKey,
-    originalName: path.basename(file.originalname || `${docLabel}${ext}`),
-    mimeType: mime,
+    storageKey: saved.storageKey,
+    storageDriver: saved.storageDriver,
+    ...(saved.gridFsFileId ? { gridFsFileId: saved.gridFsFileId } : {}),
+    originalName,
+    mimeType: normalizedMime,
     sizeBytes: file.size,
   };
 }
@@ -170,44 +215,62 @@ export async function validateAndStoreRestaurantDocuments(req: Request): Promise
   ownerIdentityProof: StoredPrivateDocument;
 }> {
   const { fssaiCertificate, ownerIdentityProof } = getUploadedFiles(req);
-  const storedKeys: string[] = [];
+  const ownerUserId = req.user?.id;
+  const storedRefs: Array<{ storageKey: string; gridFsFileId?: string }> = [];
 
   try {
-    const storedFssai = await persistPrivateFile(fssaiCertificate, 'fssai');
-    storedKeys.push(storedFssai.storageKey);
+    const storedFssai = await persistRestaurantDocumentFile(
+      fssaiCertificate,
+      'fssai',
+      ownerUserId
+    );
+    storedRefs.push({
+      storageKey: storedFssai.storageKey,
+      gridFsFileId: storedFssai.gridFsFileId,
+    });
 
-    const storedIdentity = await persistPrivateFile(ownerIdentityProof, 'identity');
-    storedKeys.push(storedIdentity.storageKey);
+    const storedIdentity = await persistRestaurantDocumentFile(
+      ownerIdentityProof,
+      'identity',
+      ownerUserId
+    );
+    storedRefs.push({
+      storageKey: storedIdentity.storageKey,
+      gridFsFileId: storedIdentity.gridFsFileId,
+    });
 
     return {
       fssaiCertificate: storedFssai,
       ownerIdentityProof: storedIdentity,
     };
   } catch (error) {
-    await deleteStoredDocumentFiles(storedKeys);
+    await deleteStoredDocumentFiles(storedRefs);
     throw error;
   }
 }
 
-export async function deleteStoredDocumentFiles(storageKeys: string[]): Promise<void> {
+export async function deleteStoredDocumentFiles(
+  refs: Array<string | { storageKey?: string | null; gridFsFileId?: string | null }>
+): Promise<void> {
   await Promise.all(
-    storageKeys.map(async (key) => {
-      if (!key) return;
-      const target = path.resolve(env.UPLOAD_DIR, key);
-      const base = path.resolve(env.UPLOAD_DIR);
-      if (!target.startsWith(base + path.sep)) {
-        return;
-      }
-      try {
-        await fs.unlink(target);
-      } catch {
-        // Ignore missing file during cleanup
-      }
+    refs.map(async (ref) => {
+      const normalized =
+        typeof ref === 'string' ? { storageKey: ref } : ref;
+      if (!normalized.storageKey && !normalized.gridFsFileId) return;
+      await deletePrivateBinary({
+        storageKey: normalized.storageKey,
+        gridFsFileId: normalized.gridFsFileId,
+        extraLocalRoots: [env.UPLOAD_DIR],
+      });
     })
   );
 }
 
 export function resolvePrivateDocumentPath(storageKey: string): string {
+  const existing = resolveLocalPrivateFilePath(storageKey, [env.UPLOAD_DIR]);
+  if (existing) {
+    return existing;
+  }
   const base = path.resolve(env.UPLOAD_DIR);
   const resolved = path.resolve(base, storageKey);
   if (!resolved.startsWith(base + path.sep)) {

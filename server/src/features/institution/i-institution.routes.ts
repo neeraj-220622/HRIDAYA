@@ -18,6 +18,7 @@ import {
   registerInstitution,
   removeDocument,
   requestMyInstitutionVisitReschedule,
+  reuploadDocument,
   updateMyInstitutionProfile,
   uploadDocument,
 } from './i-institution.controller';
@@ -44,6 +45,11 @@ router.post(
   '/documents/upload',
   authorizeRoles('INSTITUTION_REPRESENTATIVE'),
   uploadDocument
+);
+router.post(
+  '/documents/:documentId/reupload',
+  authorizeRoles('INSTITUTION_REPRESENTATIVE'),
+  reuploadDocument
 );
 router.get(
   '/documents/:documentId/content',

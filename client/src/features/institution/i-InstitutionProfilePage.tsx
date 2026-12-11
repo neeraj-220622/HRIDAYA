@@ -11,7 +11,6 @@ import {
   Eye,
   FileText,
   HelpCircle,
-  Lock,
   LogOut,
   MapPin,
   ShieldCheck,
@@ -45,15 +44,11 @@ type ProfileMenuSectionId =
 
 export interface InstitutionProfileContentProps {
   dashboard: InstitutionDashboardData;
-  isPreviewMode?: boolean;
-  onPreviewBlockedAction?: (actionLabel: string) => void;
   onProfileUpdated?: () => Promise<void>;
 }
 
 export function InstitutionProfileContent({
   dashboard,
-  isPreviewMode = false,
-  onPreviewBlockedAction,
   onProfileUpdated,
 }: InstitutionProfileContentProps) {
   const { logout } = useAuth();
@@ -99,11 +94,6 @@ export function InstitutionProfileContent({
   };
 
   const handleSaveProfile = async () => {
-    if (isPreviewMode) {
-      onPreviewBlockedAction?.('Update Institution Profile');
-      return;
-    }
-
     const parsedCapacity = editValues.residentCapacity.trim()
       ? Number(editValues.residentCapacity)
       : undefined;
@@ -216,7 +206,7 @@ export function InstitutionProfileContent({
             </div>
           )}
 
-          {isEditingProfile && !isPreviewMode ? (
+          {isEditingProfile ? (
             <div className="space-y-3 rounded-xl border border-[#B85F38]/40 bg-[#FCF4EE] p-4">
               <div className="flex items-center justify-between">
                 <p className="font-bold text-[#2B1A12]">Update Contact &amp; Care Details</p>
@@ -331,28 +321,16 @@ export function InstitutionProfileContent({
           ) : (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#EBD4C6] bg-[#F6E8DF]/70 px-3.5 py-2.5 text-[#6E5043]">
               <span>
-                {isPreviewMode
-                  ? 'Organization profile updates require approved institution status.'
-                  : 'Legal registration number and verified address remain locked; operational contacts can be updated.'}
+                Legal registration number and verified address remain locked; operational contacts can be updated.
               </span>
-              {isPreviewMode ? (
-                <button
-                  type="button"
-                  onClick={() => onPreviewBlockedAction?.('Update Institution Profile')}
-                  className="cursor-pointer rounded-full border border-[#B85F38]/40 bg-[#FCF4EE] px-3 py-1 font-semibold text-[#3A2016] hover:bg-[#F2D9C9]"
-                >
-                  Edit Profile
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={openProfileEditor}
-                  className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-[#B85F38]/40 bg-[#FCF4EE] px-3 py-1 font-semibold text-[#3A2016] hover:bg-[#F2D9C9]"
-                >
-                  <Edit3 className="h-3 w-3 text-[#B85F38]" aria-hidden="true" />
-                  Edit Contact Details
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={openProfileEditor}
+                className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-[#B85F38]/40 bg-[#FCF4EE] px-3 py-1 font-semibold text-[#3A2016] hover:bg-[#F2D9C9]"
+              >
+                <Edit3 className="h-3 w-3 text-[#B85F38]" aria-hidden="true" />
+                Edit Contact Details
+              </button>
             </div>
           )}
         </div>
@@ -550,11 +528,6 @@ export function InstitutionProfileContent({
                 <span className="inline-flex items-center gap-1 rounded-full border border-[#EBD4C6] bg-[#F6E8DF] px-3 py-0.5 text-[11px] font-semibold text-[#3A2016]">
                   Status: {institution.verificationStatus}
                 </span>
-                {isPreviewMode && (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-[#3A2016] px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#E9B68F]">
-                    PREVIEW
-                  </span>
-                )}
               </div>
 
               <h1 className="font-display text-3xl text-[#2B1A12] sm:text-4xl">
@@ -576,11 +549,6 @@ export function InstitutionProfileContent({
               <p className="mt-1 text-[11px] font-semibold text-[#8A6A5C] sm:text-xs">
                 Requests
               </p>
-              {isPreviewMode && (
-                <p className="mt-0.5 text-[9px] font-bold uppercase tracking-wider text-[#B85F38]">
-                  Awaiting Approval
-                </p>
-              )}
             </div>
 
             <div className="rounded-2xl border border-[#EBD4C6] bg-[#F6E8DF]/65 px-3 py-3.5 text-center">
@@ -590,11 +558,6 @@ export function InstitutionProfileContent({
               <p className="mt-1 text-[11px] font-semibold text-[#8A6A5C] sm:text-xs">
                 Contributions
               </p>
-              {isPreviewMode && (
-                <p className="mt-0.5 text-[9px] font-bold uppercase tracking-wider text-[#B85F38]">
-                  Awaiting Approval
-                </p>
-              )}
             </div>
 
             <div className="rounded-2xl border border-[#EBD4C6] bg-[#F6E8DF]/65 px-3 py-3.5 text-center">
@@ -604,11 +567,6 @@ export function InstitutionProfileContent({
               <p className="mt-1 text-[11px] font-semibold text-[#8A6A5C] sm:text-xs">
                 Fulfilled Requests
               </p>
-              {isPreviewMode && (
-                <p className="mt-0.5 text-[9px] font-bold uppercase tracking-wider text-[#B85F38]">
-                  Awaiting Approval
-                </p>
-              )}
             </div>
           </div>
         </Card>
@@ -672,9 +630,7 @@ export function InstitutionProfileContent({
                 Log out of HRIDAYA?
               </p>
               <p className="text-xs text-[#8A6A5C]">
-                {isPreviewMode
-                  ? 'Confirming will end your real signed-in session and return to Login.'
-                  : 'Your active institution session will be closed on this browser.'}
+                Your active institution session will be closed on this browser.
               </p>
               <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
                 <button
@@ -702,12 +658,6 @@ export function InstitutionProfileContent({
             >
               <LogOut className="h-4.5 w-4.5" aria-hidden="true" />
               <span>Log Out</span>
-              {isPreviewMode && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-[#FCF4EE]/15 px-2 py-0.5 text-[10px] font-semibold text-[#E9B68F]">
-                  <Lock className="h-3 w-3" aria-hidden="true" />
-                  Real Session
-                </span>
-              )}
             </button>
           )}
         </Card>

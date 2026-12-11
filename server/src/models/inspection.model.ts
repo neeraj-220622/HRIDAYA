@@ -68,8 +68,13 @@ export interface IInspectionAssignment {
   status: AssignmentStatus;
   rescheduleRequest?: {
     requestedDate?: string;
+    requestedTime?: string;
+    requestedByRole?: 'INSTITUTION_REPRESENTATIVE' | 'VERIFICATION_OFFICER';
     reason: string;
     requestedAt: Date;
+    status?: 'PENDING' | 'RESOLVED';
+    resolvedAt?: Date;
+    resolvedNote?: string;
   };
   startedAt?: Date;
   completedAt?: Date;
@@ -321,8 +326,19 @@ const inspectionAssignmentSchema = new Schema<IInspectionAssignment>(
     },
     rescheduleRequest: {
       requestedDate: { type: String, trim: true },
+      requestedTime: { type: String, trim: true },
+      requestedByRole: {
+        type: String,
+        enum: ['INSTITUTION_REPRESENTATIVE', 'VERIFICATION_OFFICER'],
+      },
       reason: { type: String, trim: true },
       requestedAt: { type: Date },
+      status: {
+        type: String,
+        enum: ['PENDING', 'RESOLVED'],
+      },
+      resolvedAt: { type: Date },
+      resolvedNote: { type: String, trim: true },
     },
     startedAt: { type: Date },
     completedAt: { type: Date },

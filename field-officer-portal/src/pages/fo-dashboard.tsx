@@ -42,9 +42,11 @@ export function OfficerDashboardPage() {
         (a) =>
           a.status === 'PENDING' ||
           a.status === 'SCHEDULED' ||
-          a.status === 'IN_PROGRESS'
+          a.status === 'IN_PROGRESS' ||
+          a.status === 'RESCHEDULE_REQUESTED'
       )
     : [];
+  const rescheduleRequests = data?.pendingRescheduleRequests ?? [];
 
   return (
     <OfficerShell activeSection="dashboard">
@@ -98,6 +100,71 @@ export function OfficerDashboardPage() {
                 </Link>
               </div>
             </section>
+
+            {/* Pending Visit Reschedule Requests */}
+            {rescheduleRequests.length > 0 && (
+              <section className="rounded-[26px] border border-[#C26A3F]/45 bg-[#FCF4EE]/95 p-6 shadow-[0_6px_22px_rgba(58,32,22,0.06)]">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <CalendarClock className="h-5 w-5 text-[#B85F38]" aria-hidden="true" />
+                    <h2 className="font-display text-2xl text-[#2B1A12]">
+                      Visit Reschedule Requests ({rescheduleRequests.length})
+                    </h2>
+                  </div>
+                  <Link
+                    to="/assignments"
+                    className="text-xs font-semibold text-[#B85F38] hover:underline"
+                  >
+                    Open Assignments
+                  </Link>
+                </div>
+                <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2">
+                  {rescheduleRequests.map((item) => {
+                    const req = item.rescheduleRequest;
+                    return (
+                      <Link
+                        key={item.id}
+                        to={`/assignments/${item.id}/visit`}
+                        className="block rounded-2xl border border-[#C26A3F]/40 bg-[#F2D9C9]/45 p-4 transition-colors hover:border-[#B85F38]"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <p className="text-sm font-bold text-[#2B1A12]">
+                            {item.institutionName}
+                          </p>
+                          <AssignmentStatusBadge status={item.status} />
+                        </div>
+                        <p className="mt-1 text-xs text-[#5F4336]">
+                          <strong>Current Visit:</strong>{' '}
+                          {item.scheduledDate
+                            ? new Date(item.scheduledDate).toLocaleDateString('en-IN')
+                            : 'Scheduled'}{' '}
+                          {item.scheduledTimeSlot ? `(${item.scheduledTimeSlot})` : ''}
+                        </p>
+                        {req && (
+                          <>
+                            <p className="mt-1 text-xs text-[#3A2016]">
+                              <strong>Requested:</strong>{' '}
+                              {req.requestedDate
+                                ? new Date(req.requestedDate).toLocaleDateString('en-IN')
+                                : 'Unspecified'}
+                              {req.requestedTime ? ` · ${req.requestedTime}` : ''} ·{' '}
+                              <span className="font-semibold">
+                                {req.requestedByRole === 'INSTITUTION_REPRESENTATIVE'
+                                  ? 'By Institution'
+                                  : 'By Field Officer'}
+                              </span>
+                            </p>
+                            <p className="mt-1 line-clamp-2 text-xs text-[#8A6A5C]">
+                              Reason: {req.reason}
+                            </p>
+                          </>
+                        )}
+                      </Link>
+                    );
+                  })}
+                </div>
+              </section>
+            )}
 
             {/* Work-Focused Two-Column Layout */}
             <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">

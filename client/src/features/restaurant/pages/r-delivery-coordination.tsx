@@ -21,7 +21,6 @@ export function RestaurantDeliveryCoordinationPage() {
   const navigate = useNavigate();
   const {
     basePath,
-    isPreviewMode,
     getDonationById,
     scheduleDelivery,
     isSchedulingDelivery,
@@ -224,21 +223,13 @@ export function RestaurantDeliveryCoordinationPage() {
               />
             </div>
 
-            <p className="text-[11px] text-[#8A6A5C]">
-              Demo Scheduling: Updates your local demo donation timeline until fulfilment APIs connect.
-            </p>
-
             <Button
               type="submit"
               variant="primary"
-              disabled={isSchedulingDelivery || isPreviewMode}
+              disabled={isSchedulingDelivery}
               className="w-full"
             >
-              {isPreviewMode
-                ? 'Confirm Schedule (Disabled in Demo Preview)'
-                : isSchedulingDelivery
-                  ? 'Saving Schedule...'
-                  : 'Confirm Schedule'}
+              {isSchedulingDelivery ? 'Saving Schedule...' : 'Confirm Schedule'}
             </Button>
           </form>
         </div>

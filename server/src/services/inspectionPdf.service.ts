@@ -112,9 +112,10 @@ export async function generateInspectionReportPdf(
       .font('Helvetica')
       .fontSize(8.5)
       .text(
-        `Submitted: ${new Date(report.submittedAt).toLocaleString('en-IN')}   |   Status: ${report.adminReviewStatus.replace(/_/g, ' ')}`,
+        `Submitted: ${new Date(report.submittedAt).toLocaleString('en-IN')}`,
         44,
-        74
+        74,
+        { lineBreak: false }
       );
 
     doc.y = 118;
@@ -311,7 +312,7 @@ export async function generateInspectionReportPdf(
       const secItems = allItems.filter((item) => sec.keys.includes(item.sectionKey));
       if (secItems.length === 0) continue;
 
-      ensureSpace(44);
+      ensureSpace(64);
       const secY = doc.y;
       doc.rect(44, secY, contentWidth, 20).fill(COLORS.deepBrown);
       doc
@@ -349,8 +350,10 @@ export async function generateInspectionReportPdf(
         if (item.remarks) obsParts.push(item.remarks);
         const obsText = obsParts.join(' | ') || '—';
 
-        const qH = doc.heightOfString(item.label, { width: colQ - 10, fontSize: 8.2 } as never);
-        const oH = doc.heightOfString(obsText, { width: colObs - 10, fontSize: 7.8 } as never);
+        doc.font('Helvetica').fontSize(8.2);
+        const qH = doc.heightOfString(item.label, { width: colQ - 10 });
+        doc.font('Helvetica').fontSize(7.8);
+        const oH = doc.heightOfString(obsText, { width: colObs - 10 });
         const rowH = Math.max(22, Math.max(qH, oH) + 10);
 
         ensureSpace(rowH + 4);
@@ -491,9 +494,14 @@ export async function generateInspectionReportPdf(
       );
 
     // 8. Watermark & Footer with Page X of Y on every page
+    // Zero bottom margin while drawing headers/footers on buffered pages so
+    // PDFKit does not emit extra blank pages when footerY sits near the bottom edge.
     const range = doc.bufferedPageRange();
     for (let i = range.start; i < range.start + range.count; i++) {
       doc.switchToPage(i);
+      const prevBottomMargin = doc.page.margins.bottom;
+      doc.page.margins.bottom = 0;
+
       drawWatermarkOnPage(doc);
 
       const footerY = doc.page.height - 34;
@@ -524,6 +532,8 @@ export async function generateInspectionReportPdf(
           align: 'right',
           lineBreak: false,
         });
+
+      doc.page.margins.bottom = prevBottomMargin;
     }
 
     doc.end();

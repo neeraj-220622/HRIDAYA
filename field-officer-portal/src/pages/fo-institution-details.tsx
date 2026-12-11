@@ -242,6 +242,11 @@ export function OfficerInstitutionDetailsPage() {
                           </p>
                           <p className="text-[11px] text-[#8A6A5C]">
                             Category: {doc.category} • {(doc.sizeBytes / 1024).toFixed(0)} KB
+                            {doc.fileAvailable === false && (
+                              <span className="ml-2 rounded-full border border-[#A8382A]/35 bg-[#A8382A]/10 px-2 py-0.5 text-[10px] font-bold text-[#A8382A]">
+                                Binary unavailable on server
+                              </span>
+                            )}
                           </p>
                         </div>
                       </div>
@@ -257,7 +262,7 @@ export function OfficerInstitutionDetailsPage() {
                         className="inline-flex items-center gap-1.5 rounded-full border border-[#EBD4C6] bg-[#FCF4EE] px-3.5 py-1.5 text-xs font-semibold text-[#3A2016] hover:bg-[#E9B68F]/45"
                       >
                         <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>Preview</span>
+                        <span>{doc.fileAvailable === false ? 'Check File' : 'Preview'}</span>
                       </button>
                     </div>
                   ))

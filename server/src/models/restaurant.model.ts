@@ -35,6 +35,8 @@ export type RestaurantApplicationStatus =
 export interface IPrivateDocumentMeta {
   documentId: string;
   storageKey: string;
+  storageDriver?: 'LOCAL_PRIVATE' | 'GRIDFS';
+  gridFsFileId?: string;
   originalName: string;
   mimeType: string;
   sizeBytes: number;
@@ -90,6 +92,12 @@ const privateDocumentMetaSchema = new Schema<IPrivateDocumentMeta>(
   {
     documentId: { type: String, required: true, trim: true },
     storageKey: { type: String, required: true, trim: true },
+    storageDriver: {
+      type: String,
+      enum: ['LOCAL_PRIVATE', 'GRIDFS'],
+      default: 'GRIDFS',
+    },
+    gridFsFileId: { type: String, trim: true },
     originalName: { type: String, required: true, trim: true },
     mimeType: { type: String, required: true, trim: true },
     sizeBytes: { type: Number, required: true, min: 1 },

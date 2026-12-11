@@ -129,6 +129,21 @@ export async function assignInstitutionOfficer(
   );
 }
 
+export async function reassignInspectionAssignment(
+  assignmentId: string,
+  payload: { officerId: string; scheduledAt: string }
+): Promise<AdminApiResult<{ id: string; status: string; officerName: string; scheduledAt: string }>> {
+  return executeAdminRequest(
+    `/api/admin/inspections/${assignmentId}/reassign`,
+    async () => {
+      const r = await api.patch<{
+        data: { inspection: { id: string; status: string; officerName: string; scheduledAt: string } };
+      }>(`/admin/inspections/${assignmentId}/reassign`, payload);
+      return r.data.data.inspection;
+    }
+  );
+}
+
 export async function fetchInstitutionInspectionReport(
   institutionId: string
 ): Promise<AdminApiResult<InspectionReportSummary | null>> {

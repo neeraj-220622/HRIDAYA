@@ -38,6 +38,7 @@ export interface SafeInstitutionDocumentDto {
   sizeBytes: number;
   uploadedAt: string;
   contentPath: string;
+  fileAvailable?: boolean;
 }
 
 export interface SafeInstitutionAddressDto {

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -15,14 +15,17 @@ import {
   MapPin,
   RefreshCw,
   ShieldCheck,
+  Upload,
   UserCheck,
   XCircle,
 } from 'lucide-react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../../context/AuthContext';
 import {
+  fetchMyRestaurantDocumentBlob,
   getMyRestaurantApplication,
   parseAuthServiceError,
+  reuploadRestaurantDocument,
 } from '../../../services/auth.service';
 import type {
   RestaurantApplicationStatus,
@@ -173,7 +176,10 @@ export function RestaurantApplicationStatusPage() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [docFeedback, setDocFeedback] = useState<string | null>(null);
+  const [reuploadingDocId, setReuploadingDocId] = useState<string | null>(null);
   const [selectedStage, setSelectedStage] = useState<number>(2);
+  const fileInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
   const isAnimatingRef = useRef(false);
   const animationTimerRef = useRef<number | null>(null);
 
@@ -236,6 +242,47 @@ export function RestaurantApplicationStatusPage() {
   useEffect(() => {
     void loadApplication(false);
   }, []);
+
+  const handleViewDocument = async (documentId: string) => {
+    setDocFeedback(null);
+    try {
+      const blob = await fetchMyRestaurantDocumentBlob(documentId);
+      const url = URL.createObjectURL(blob);
+      window.open(url, '_blank', 'noopener,noreferrer');
+      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch (err) {
+      const parsed = parseAuthServiceError(
+        err,
+        'Unable to open this verification document.'
+      );
+      setDocFeedback(parsed.message);
+    }
+  };
+
+  const handleReuploadFile = async (
+    documentId: string,
+    event: ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+
+    setReuploadingDocId(documentId);
+    setDocFeedback(null);
+    try {
+      const updated = await reuploadRestaurantDocument(documentId, file);
+      setApplication(updated);
+      setDocFeedback(`Uploaded "${file.name}" into shared storage.`);
+    } catch (err) {
+      const parsed = parseAuthServiceError(
+        err,
+        'Unable to upload replacement document.'
+      );
+      setDocFeedback(parsed.message);
+    } finally {
+      setReuploadingDocId(null);
+    }
+  };
 
   if (!loading && !error && !application) {
     return <Navigate to="/restaurant/onboarding" replace />;
@@ -490,45 +537,111 @@ export function RestaurantApplicationStatusPage() {
                       </span>
                     </div>
 
-                    <div className="mt-2.5 max-h-[126px] space-y-2 overflow-y-auto pr-1">
-                      <div className="flex items-center justify-between gap-3 rounded-2xl border border-[#EBD4C6] bg-[#F6E8DF]/55 px-3.5 py-2.5">
-                        <div className="flex min-w-0 items-center gap-2.5">
-                          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#FCF4EE] text-[#B85F38]">
-                            <FileText className="h-4 w-4" aria-hidden="true" />
-                          </span>
-                          <div className="min-w-0">
-                            <p className="truncate text-xs font-bold text-[#2B1A12]">
-                              FSSAI Certificate
-                            </p>
-                            <p className="truncate text-[11px] text-[#8A6A5C]">
-                              {application.fssaiCategory} • {application.fssaiNumber}
-                            </p>
-                          </div>
-                        </div>
-                        <span className="shrink-0 rounded-full border border-[#EBD4C6] bg-[#FCF4EE] px-2.5 py-1 text-[10px] font-semibold text-[#3A2016]">
-                          Submitted
-                        </span>
-                      </div>
+                    <div className="mt-2.5 space-y-2 pr-1">
+                      {(application.documents && application.documents.length > 0
+                        ? application.documents
+                        : [
+                            {
+                              documentId: 'fssai',
+                              category: 'FSSAI_CERTIFICATE' as const,
+                              originalName: 'FSSAI Certificate',
+                              mimeType: 'application/pdf',
+                              sizeBytes: 0,
+                              fileAvailable: true,
+                            },
+                            {
+                              documentId: 'identity',
+                              category: 'OWNER_IDENTITY_PROOF' as const,
+                              originalName: 'Owner Identity Proof',
+                              mimeType: 'image/png',
+                              sizeBytes: 0,
+                              fileAvailable: true,
+                            },
+                          ]
+                      ).map((doc) => {
+                        const isFssai = doc.category === 'FSSAI_CERTIFICATE';
+                        const hasRealId = doc.documentId.startsWith('doc_');
+                        const isBusy = reuploadingDocId === doc.documentId;
+                        return (
+                          <div
+                            key={doc.documentId}
+                            className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-[#EBD4C6] bg-[#F6E8DF]/55 px-3.5 py-2.5"
+                          >
+                            <div className="flex min-w-0 items-center gap-2.5">
+                              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#FCF4EE] text-[#B85F38]">
+                                {isFssai ? (
+                                  <FileText className="h-4 w-4" aria-hidden="true" />
+                                ) : (
+                                  <FileCheck2 className="h-4 w-4" aria-hidden="true" />
+                                )}
+                              </span>
+                              <div className="min-w-0">
+                                <p className="truncate text-xs font-bold text-[#2B1A12]">
+                                  {isFssai ? 'FSSAI Certificate' : 'Owner Identity Proof'}
+                                </p>
+                                <p className="truncate text-[11px] text-[#8A6A5C]">
+                                  {doc.originalName}
+                                  {isFssai ? ` • ${application.fssaiNumber}` : ''}
+                                </p>
+                              </div>
+                            </div>
 
-                      <div className="flex items-center justify-between gap-3 rounded-2xl border border-[#EBD4C6] bg-[#F6E8DF]/55 px-3.5 py-2.5">
-                        <div className="flex min-w-0 items-center gap-2.5">
-                          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#FCF4EE] text-[#B85F38]">
-                            <FileCheck2 className="h-4 w-4" aria-hidden="true" />
-                          </span>
-                          <div className="min-w-0">
-                            <p className="truncate text-xs font-bold text-[#2B1A12]">
-                              Owner Identity Proof
-                            </p>
-                            <p className="truncate text-[11px] text-[#8A6A5C]">
-                              Protected verification document on file
-                            </p>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {hasRealId && doc.fileAvailable && (
+                                <button
+                                  type="button"
+                                  onClick={() => void handleViewDocument(doc.documentId)}
+                                  className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-[#EBD4C6] bg-[#FCF4EE] px-2.5 py-1 text-[10px] font-semibold text-[#3A2016] hover:bg-[#F2D9C9]"
+                                >
+                                  <Eye className="h-3 w-3 text-[#B85F38]" aria-hidden="true" />
+                                  View
+                                </button>
+                              )}
+
+                              {hasRealId && (
+                                <>
+                                  <input
+                                    ref={(el) => {
+                                      fileInputRefs.current[doc.documentId] = el;
+                                    }}
+                                    type="file"
+                                    accept=".pdf,.jpg,.jpeg,.png"
+                                    className="hidden"
+                                    onChange={(e) =>
+                                      void handleReuploadFile(doc.documentId, e)
+                                    }
+                                  />
+                                  <button
+                                    type="button"
+                                    disabled={isBusy}
+                                    onClick={() =>
+                                      fileInputRefs.current[doc.documentId]?.click()
+                                    }
+                                    className={`inline-flex cursor-pointer items-center gap-1 rounded-full border px-2.5 py-1 text-[10px] font-semibold ${
+                                      doc.fileAvailable
+                                        ? 'border-[#EBD4C6] bg-[#FCF4EE] text-[#3A2016] hover:bg-[#F2D9C9]'
+                                        : 'border-[#A8382A]/40 bg-[#A8382A]/10 text-[#A8382A] hover:bg-[#A8382A]/15'
+                                    }`}
+                                  >
+                                    <Upload className="h-3 w-3" aria-hidden="true" />
+                                    {isBusy
+                                      ? 'Uploading...'
+                                      : doc.fileAvailable
+                                        ? 'Replace'
+                                        : 'Missing — Re-upload'}
+                                  </button>
+                                </>
+                              )}
+                            </div>
                           </div>
-                        </div>
-                        <span className="shrink-0 rounded-full border border-[#EBD4C6] bg-[#FCF4EE] px-2.5 py-1 text-[10px] font-semibold text-[#3A2016]">
-                          Submitted
-                        </span>
-                      </div>
+                        );
+                      })}
                     </div>
+                    {docFeedback && (
+                      <p className="mt-2 rounded-xl border border-[#EBD4C6] bg-[#FCF4EE] px-3 py-2 text-[11px] font-medium text-[#3A2016]">
+                        {docFeedback}
+                      </p>
+                    )}
                   </div>
                 </section>
 
@@ -749,32 +862,6 @@ export function RestaurantApplicationStatusPage() {
                   </div>
                 </section>
               </div>
-
-              {/* Developer-only Dashboard Preview (excluded from production builds) */}
-              {import.meta.env.DEV && (
-                <section
-                  aria-label="Developer dashboard preview"
-                  className="flex flex-col items-start justify-between gap-3 rounded-[20px] border border-dashed border-[#B85F38]/55 bg-[#FCF4EE]/90 px-5 py-3.5 sm:flex-row sm:items-center"
-                >
-                  <div>
-                    <p className="text-[11px] font-bold uppercase tracking-wider text-[#B85F38]">
-                      Development Preview Only
-                    </p>
-                    <p className="mt-0.5 text-xs text-[#8A6A5C]">
-                      Inspect the Restaurant dashboard UI with local demo data without
-                      modifying your application status.
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => navigate('/restaurant/preview')}
-                    className="inline-flex shrink-0 items-center gap-2 rounded-full border border-[#D9C0B0] bg-[#FCF4EE] px-4 py-2 text-xs font-semibold text-[#3A2016] transition-colors hover:bg-[#F6E8DF] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B85F38]"
-                  >
-                    <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Preview Restaurant Dashboard (Demo Only)</span>
-                  </button>
-                </section>
-              )}
             </div>
           )
         )}

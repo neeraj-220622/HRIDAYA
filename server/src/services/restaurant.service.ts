@@ -4,12 +4,18 @@ import { AppError } from '../middleware/error.middleware';
 import {
   StoredPrivateDocument,
   deleteStoredDocumentFiles,
-  resolvePrivateDocumentPath,
+  persistRestaurantDocumentFile,
 } from '../middleware/upload.middleware';
 import {
+  IPrivateDocumentMeta,
   Restaurant,
   RestaurantApplicationStatus,
 } from '../models/restaurant.model';
+import {
+  ResolvedPrivateBinary,
+  checkPrivateBinaryExists,
+  openPrivateBinaryForDelivery,
+} from './privateDocumentStorage.service';
 import { User } from '../models/user.model';
 import { SafeUserDto } from '../types/auth.types';
 import {
@@ -19,6 +25,15 @@ import {
 import { toSafeUser } from './auth.service';
 
 const BCRYPT_SALT_ROUNDS = 10;
+
+export interface SafeRestaurantDocumentItem {
+  documentId: string;
+  category: 'FSSAI_CERTIFICATE' | 'OWNER_IDENTITY_PROOF';
+  originalName: string;
+  mimeType: string;
+  sizeBytes: number;
+  fileAvailable: boolean;
+}
 
 export interface SafeRestaurantDto {
   id: string;
@@ -44,6 +59,7 @@ export interface SafeRestaurantDto {
   submittedAt: Date;
   rejectionReason?: string;
   correctionMessage?: string;
+  documents?: SafeRestaurantDocumentItem[];
 }
 
 interface RestaurantSummaryFields {
@@ -70,9 +86,16 @@ interface RestaurantSummaryFields {
   submittedAt: Date;
   rejectionReason?: string;
   correctionMessage?: string;
+  privateDocuments?: {
+    fssaiCertificate?: IPrivateDocumentMeta;
+    ownerIdentityProof?: IPrivateDocumentMeta;
+  };
 }
 
-export function toSafeRestaurant(doc: RestaurantSummaryFields): SafeRestaurantDto {
+export function toSafeRestaurant(
+  doc: RestaurantSummaryFields,
+  documents?: SafeRestaurantDocumentItem[]
+): SafeRestaurantDto {
   return {
     id: doc._id.toString(),
     userId: doc.userId.toString(),
@@ -97,7 +120,59 @@ export function toSafeRestaurant(doc: RestaurantSummaryFields): SafeRestaurantDt
     submittedAt: doc.submittedAt,
     ...(doc.rejectionReason ? { rejectionReason: doc.rejectionReason } : {}),
     ...(doc.correctionMessage ? { correctionMessage: doc.correctionMessage } : {}),
+    ...(documents ? { documents } : {}),
   };
+}
+
+async function resolveWithSelect<T>(
+  queryOrDoc: T | { select: (fields: string) => Promise<T> },
+  selectFields: string
+): Promise<T> {
+  if (
+    queryOrDoc &&
+    typeof queryOrDoc === 'object' &&
+    'select' in queryOrDoc &&
+    typeof queryOrDoc.select === 'function'
+  ) {
+    return queryOrDoc.select(selectFields);
+  }
+  return queryOrDoc as T;
+}
+
+async function buildRestaurantDocumentSummaries(
+  privateDocuments?: RestaurantSummaryFields['privateDocuments']
+): Promise<SafeRestaurantDocumentItem[]> {
+  const entries: Array<{
+    meta: IPrivateDocumentMeta;
+    category: 'FSSAI_CERTIFICATE' | 'OWNER_IDENTITY_PROOF';
+  }> = [];
+
+  if (privateDocuments?.fssaiCertificate) {
+    entries.push({
+      meta: privateDocuments.fssaiCertificate,
+      category: 'FSSAI_CERTIFICATE',
+    });
+  }
+  if (privateDocuments?.ownerIdentityProof) {
+    entries.push({
+      meta: privateDocuments.ownerIdentityProof,
+      category: 'OWNER_IDENTITY_PROOF',
+    });
+  }
+
+  return Promise.all(
+    entries.map(async ({ meta, category }) => ({
+      documentId: meta.documentId,
+      category,
+      originalName: meta.originalName,
+      mimeType: meta.mimeType,
+      sizeBytes: meta.sizeBytes,
+      fileAvailable: await checkPrivateBinaryExists({
+        gridFsFileId: meta.gridFsFileId,
+        storageKey: meta.storageKey,
+      }),
+    }))
+  );
 }
 
 function isMongoDuplicateKeyError(error: unknown): {
@@ -177,9 +252,15 @@ export async function registerTraditionalRestaurant(
     ownerIdentityProof: StoredPrivateDocument;
   }
 ): Promise<{ user: SafeUserDto; restaurant: SafeRestaurantDto }> {
-  const storageKeys = [
-    docs.fssaiCertificate.storageKey,
-    docs.ownerIdentityProof.storageKey,
+  const storageRefs = [
+    {
+      storageKey: docs.fssaiCertificate.storageKey,
+      gridFsFileId: docs.fssaiCertificate.gridFsFileId,
+    },
+    {
+      storageKey: docs.ownerIdentityProof.storageKey,
+      gridFsFileId: docs.ownerIdentityProof.gridFsFileId,
+    },
   ];
 
   try {
@@ -263,7 +344,7 @@ export async function registerTraditionalRestaurant(
 
     return await createPair();
   } catch (error) {
-    await deleteStoredDocumentFiles(storageKeys);
+    await deleteStoredDocumentFiles(storageRefs);
 
     const dup = isMongoDuplicateKeyError(error);
     if (dup.isDuplicate) {
@@ -289,9 +370,15 @@ export async function createGoogleRestaurantOnboarding(
     ownerIdentityProof: StoredPrivateDocument;
   }
 ): Promise<SafeRestaurantDto> {
-  const storageKeys = [
-    docs.fssaiCertificate.storageKey,
-    docs.ownerIdentityProof.storageKey,
+  const storageRefs = [
+    {
+      storageKey: docs.fssaiCertificate.storageKey,
+      gridFsFileId: docs.fssaiCertificate.gridFsFileId,
+    },
+    {
+      storageKey: docs.ownerIdentityProof.storageKey,
+      gridFsFileId: docs.ownerIdentityProof.gridFsFileId,
+    },
   ];
 
   try {
@@ -335,7 +422,7 @@ export async function createGoogleRestaurantOnboarding(
 
     return toSafeRestaurant(createdRestaurant);
   } catch (error) {
-    await deleteStoredDocumentFiles(storageKeys);
+    await deleteStoredDocumentFiles(storageRefs);
 
     const dup = isMongoDuplicateKeyError(error);
     if (dup.isDuplicate) {
@@ -364,19 +451,37 @@ export async function getMyRestaurantApplication(
     throw new AppError('Invalid authenticated user identifier', 401);
   }
 
-  const restaurant = await Restaurant.findOne({ userId });
-  return restaurant ? toSafeRestaurant(restaurant) : null;
+  const restaurant = await resolveWithSelect<RestaurantSummaryFields | null>(
+    Restaurant.findOne({ userId }) as unknown as RestaurantSummaryFields | null,
+    '+privateDocuments'
+  );
+  if (!restaurant) {
+    return null;
+  }
+
+  const documents = restaurant.privateDocuments
+    ? await buildRestaurantDocumentSummaries(restaurant.privateDocuments)
+    : undefined;
+
+  return toSafeRestaurant(restaurant, documents);
 }
 
 export async function getPrivateRestaurantDocumentForAdmin(
   restaurantId: string,
   documentId: string
-): Promise<{ absolutePath: string; mimeType: string; originalName: string }> {
+): Promise<{
+  binary: ResolvedPrivateBinary;
+  mimeType: string;
+  originalName: string;
+}> {
   if (!Types.ObjectId.isValid(restaurantId)) {
     throw new AppError('Invalid restaurant identifier', 400);
   }
 
-  const restaurant = await Restaurant.findById(restaurantId).select('+privateDocuments');
+  const restaurant = await resolveWithSelect<RestaurantSummaryFields | null>(
+    Restaurant.findById(restaurantId) as unknown as RestaurantSummaryFields | null,
+    '+privateDocuments'
+  );
   if (!restaurant || !restaurant.privateDocuments) {
     throw new AppError('Restaurant or document not found', 404);
   }
@@ -384,16 +489,166 @@ export async function getPrivateRestaurantDocumentForAdmin(
   const candidates = [
     restaurant.privateDocuments.fssaiCertificate,
     restaurant.privateDocuments.ownerIdentityProof,
-  ];
-  const matched = candidates.find((doc) => doc.documentId === documentId);
+  ].filter((doc): doc is IPrivateDocumentMeta => Boolean(doc));
 
+  const matched = candidates.find((doc) => doc.documentId === documentId);
   if (!matched) {
     throw new AppError('Requested verification document not found', 404);
   }
 
+  const binary = await openPrivateBinaryForDelivery({
+    gridFsFileId: matched.gridFsFileId,
+    storageKey: matched.storageKey,
+    originalFileName: matched.originalName,
+  });
+
   return {
-    absolutePath: resolvePrivateDocumentPath(matched.storageKey),
+    binary,
     mimeType: matched.mimeType,
     originalName: matched.originalName,
   };
+}
+
+export async function getPrivateRestaurantDocumentForOwner(
+  userId: string,
+  documentId: string
+): Promise<{
+  binary: ResolvedPrivateBinary;
+  mimeType: string;
+  originalName: string;
+}> {
+  if (!Types.ObjectId.isValid(userId)) {
+    throw new AppError('Invalid authenticated user identifier', 401);
+  }
+
+  const restaurant = await resolveWithSelect<RestaurantSummaryFields | null>(
+    Restaurant.findOne({ userId }) as unknown as RestaurantSummaryFields | null,
+    '+privateDocuments'
+  );
+  if (!restaurant || !restaurant.privateDocuments) {
+    throw new AppError('Restaurant or document not found', 404);
+  }
+
+  const candidates = [
+    restaurant.privateDocuments.fssaiCertificate,
+    restaurant.privateDocuments.ownerIdentityProof,
+  ].filter((doc): doc is IPrivateDocumentMeta => Boolean(doc));
+
+  const matched = candidates.find((doc) => doc.documentId === documentId);
+  if (!matched) {
+    throw new AppError('Requested verification document not found', 404);
+  }
+
+  const binary = await openPrivateBinaryForDelivery({
+    gridFsFileId: matched.gridFsFileId,
+    storageKey: matched.storageKey,
+    originalFileName: matched.originalName,
+  });
+
+  return {
+    binary,
+    mimeType: matched.mimeType,
+    originalName: matched.originalName,
+  };
+}
+
+export async function reuploadPrivateRestaurantDocument(
+  userId: string,
+  documentId: string,
+  file: Express.Multer.File
+): Promise<SafeRestaurantDto> {
+  if (!Types.ObjectId.isValid(userId)) {
+    throw new AppError('Invalid authenticated user identifier', 401);
+  }
+
+  const restaurant = await resolveWithSelect<
+    (RestaurantSummaryFields & { save?: () => Promise<unknown> }) | null
+  >(
+    Restaurant.findOne({ userId }) as unknown as
+      | (RestaurantSummaryFields & { save?: () => Promise<unknown> })
+      | null,
+    '+privateDocuments'
+  );
+
+  if (!restaurant || !restaurant.privateDocuments) {
+    throw new AppError('Restaurant application or document record not found', 404);
+  }
+
+  const isFssai =
+    restaurant.privateDocuments.fssaiCertificate?.documentId === documentId;
+  const isIdentity =
+    restaurant.privateDocuments.ownerIdentityProof?.documentId === documentId;
+
+  if (!isFssai && !isIdentity) {
+    throw new AppError('Requested verification document not found', 404);
+  }
+
+  const existingMeta = isFssai
+    ? restaurant.privateDocuments.fssaiCertificate!
+    : restaurant.privateDocuments.ownerIdentityProof!;
+  const slotField = isFssai ? 'fssaiCertificate' : 'ownerIdentityProof';
+  const docLabel = isFssai ? 'fssai' : 'identity';
+
+  const savedReplacement = await persistRestaurantDocumentFile(
+    file,
+    docLabel,
+    userId
+  );
+
+  const replacementMeta: IPrivateDocumentMeta = {
+    documentId: existingMeta.documentId,
+    storageKey: savedReplacement.storageKey,
+    storageDriver: savedReplacement.storageDriver,
+    ...(savedReplacement.gridFsFileId
+      ? { gridFsFileId: savedReplacement.gridFsFileId }
+      : {}),
+    originalName: savedReplacement.originalName,
+    mimeType: savedReplacement.mimeType,
+    sizeBytes: savedReplacement.sizeBytes,
+  };
+
+  try {
+    await Restaurant.updateOne(
+      { _id: restaurant._id },
+      {
+        $set: {
+          [`privateDocuments.${slotField}`]: replacementMeta,
+        },
+      }
+    );
+  } catch (err) {
+    await deleteStoredDocumentFiles([
+      {
+        storageKey: savedReplacement.storageKey,
+        gridFsFileId: savedReplacement.gridFsFileId,
+      },
+    ]).catch(() => undefined);
+    throw err;
+  }
+
+  if (existingMeta.storageKey || existingMeta.gridFsFileId) {
+    await deleteStoredDocumentFiles([
+      {
+        storageKey: existingMeta.storageKey,
+        gridFsFileId: existingMeta.gridFsFileId,
+      },
+    ]).catch(() => undefined);
+  }
+
+  const updatedRestaurant = await resolveWithSelect<RestaurantSummaryFields | null>(
+    Restaurant.findById(restaurant._id) as unknown as RestaurantSummaryFields | null,
+    '+privateDocuments'
+  );
+  const target = updatedRestaurant ?? {
+    ...restaurant,
+    privateDocuments: {
+      ...restaurant.privateDocuments,
+      [slotField]: replacementMeta,
+    },
+  };
+  const documents = target.privateDocuments
+    ? await buildRestaurantDocumentSummaries(target.privateDocuments)
+    : undefined;
+
+  return toSafeRestaurant(target, documents);
 }

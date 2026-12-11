@@ -23,6 +23,7 @@ import {
   submitInspectionVisitReport,
 } from '../services/fieldOfficer.service';
 import { generateInspectionReportPdf } from '../services/inspectionPdf.service';
+import { sendPrivateBinaryResponse } from '../services/privateDocumentStorage.service';
 import '../types/auth.types';
 import { asyncHandler } from '../utils/asyncHandler';
 import {
@@ -83,12 +84,11 @@ export const streamInstitutionDocument = asyncHandler(
       String(req.params.documentId),
       req.user!.id
     );
-    res.setHeader('Content-Type', doc.mimeType);
-    res.setHeader(
-      'Content-Disposition',
-      `inline; filename="${doc.originalName.replace(/"/g, '')}"`
-    );
-    res.sendFile(doc.absolutePath);
+    sendPrivateBinaryResponse(res, {
+      binary: doc.binary,
+      mimeType: doc.mimeType,
+      fileName: doc.originalName,
+    });
   }
 );
 
@@ -168,12 +168,11 @@ export const streamEvidenceFile = asyncHandler(async (req: Request, res: Respons
     String(req.params.evidenceId),
     req.user!.id
   );
-  res.setHeader('Content-Type', file.mimeType);
-  res.setHeader(
-    'Content-Disposition',
-    `inline; filename="${file.originalName.replace(/"/g, '')}"`
-  );
-  res.sendFile(file.absolutePath);
+  sendPrivateBinaryResponse(res, {
+    binary: file.binary,
+    mimeType: file.mimeType,
+    fileName: file.originalName,
+  });
 });
 
 export const submitReport = asyncHandler(async (req: Request, res: Response) => {

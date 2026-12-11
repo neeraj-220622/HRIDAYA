@@ -3,7 +3,6 @@ import { DonorDashboard, DonorOnboardingPage } from './features/donor/d-index';
 import { AdminVerificationPage } from './features/institution/i-AdminVerificationPage';
 import { InstitutionCreateNeedPage } from './features/institution/i-InstitutionCreateNeedPage';
 import { InstitutionDashboardPage } from './features/institution/i-InstitutionDashboardPage';
-import { InstitutionDashboardPreviewPage } from './features/institution/i-InstitutionDashboardPreviewPage';
 import { InstitutionDonationDetailPage } from './features/institution/i-InstitutionDonationDetailPage';
 import { InstitutionDonationsPage } from './features/institution/i-InstitutionDonationsPage';
 import { InstitutionEntryRedirect } from './features/institution/i-InstitutionEntryRedirect';
@@ -57,8 +56,8 @@ export default function App() {
           element={<InstitutionDashboardPage />}
         />
         <Route
-          path={INSTITUTION_ROUTES.DASHBOARD_PREVIEW}
-          element={<InstitutionDashboardPreviewPage />}
+          path="/institution/dashboard/preview"
+          element={<Navigate to={INSTITUTION_ROUTES.ENTRY} replace />}
         />
         <Route
           path={INSTITUTION_ROUTES.REQUESTS}
@@ -129,12 +128,10 @@ export default function App() {
           path="/restaurant/status"
           element={<RestaurantApplicationStatusPage />}
         />
-        {import.meta.env.DEV && (
-          <Route
-            path="/restaurant/preview/*"
-            element={<RestaurantRoutes previewMode />}
-          />
-        )}
+        <Route
+          path="/restaurant/preview/*"
+          element={<Navigate to="/restaurant" replace />}
+        />
         <Route path="/restaurant/*" element={<RestaurantRoutes />} />
         <Route
           path="/restaurant/dashboard"

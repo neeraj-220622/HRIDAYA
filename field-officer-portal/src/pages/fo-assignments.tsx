@@ -175,6 +175,40 @@ export function OfficerAssignmentsPage() {
                       {formatScheduledDateTime(item.scheduledDate, item.scheduledTimeSlot)}
                     </span>
                   </p>
+
+                  {item.rescheduleRequest && (
+                    <div
+                      className={`mt-2.5 rounded-xl border px-3 py-2 text-[11px] ${
+                        item.rescheduleRequest.status === 'RESOLVED'
+                          ? 'border-[#EBD4C6] bg-[#F6E8DF]/70 text-[#5F4336]'
+                          : 'border-[#C26A3F]/45 bg-[#F2D9C9]/65 text-[#3A2016]'
+                      }`}
+                    >
+                      <p className="font-bold">
+                        {item.rescheduleRequest.status === 'RESOLVED'
+                          ? 'Reschedule Resolved'
+                          : 'Reschedule Requested'}{' '}
+                        (
+                        {item.rescheduleRequest.requestedByRole ===
+                        'INSTITUTION_REPRESENTATIVE'
+                          ? 'Institution'
+                          : 'Field Officer'}
+                        )
+                      </p>
+                      <p className="mt-0.5">
+                        Requested:{' '}
+                        {item.rescheduleRequest.requestedDate
+                          ? new Date(
+                              item.rescheduleRequest.requestedDate
+                            ).toLocaleDateString('en-IN')
+                          : 'Unspecified'}
+                        {item.rescheduleRequest.requestedTime
+                          ? ` · ${item.rescheduleRequest.requestedTime}`
+                          : ''}{' '}
+                        — {item.rescheduleRequest.reason}
+                      </p>
+                    </div>
+                  )}
                 </div>
 
                 <div className="mt-4 flex flex-wrap gap-2 border-t border-[#EBD4C6] pt-3">

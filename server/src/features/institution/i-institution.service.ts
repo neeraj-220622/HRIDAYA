@@ -22,6 +22,7 @@ import {
   InstitutionDocumentModel,
 } from './i-institution-document.model';
 import {
+  checkPrivateInstitutionDocumentExists,
   deletePrivateInstitutionDocument,
   readPrivateInstitutionDocument,
   savePrivateInstitutionDocument,
@@ -67,6 +68,7 @@ interface StoredDocumentEntity {
   category: InstitutionDocumentCategory;
   originalFileName: string;
   storageKey?: string;
+  gridFsFileId?: string;
   mimeType: AllowedDocumentMimeType;
   sizeBytes: number;
   createdAt?: Date | string;
@@ -105,6 +107,7 @@ interface DtoFallback {
   declarationAccepted?: boolean;
   assignedOfficerName?: string | null;
   verificationTracking?: Partial<IInstitutionVerificationTracking>;
+  documentAvailabilityMap?: Map<string, boolean>;
 }
 
 async function resolveWithSelect<T>(
@@ -226,6 +229,7 @@ export function toSafeInstitutionDto(
   const storedDocuments: SafeInstitutionDocumentDto[] = Array.isArray(institution.documents)
     ? institution.documents.map((doc) => {
         const docId = doc.documentId.toString();
+        const available = fallback.documentAvailabilityMap?.get(docId);
         return {
           id: docId,
           category: doc.category,
@@ -234,6 +238,7 @@ export function toSafeInstitutionDto(
           sizeBytes: doc.sizeBytes,
           uploadedAt: toIsoString(doc.uploadedAt),
           contentPath: buildDocumentContentPath(docId),
+          ...(available !== undefined ? { fileAvailable: available } : {}),
         };
       })
     : (fallback.documents ?? []);
@@ -343,7 +348,10 @@ export async function uploadInstitutionDocument(
     buffer: file.buffer,
   });
 
-  const stored = await savePrivateInstitutionDocument(validated);
+  const stored = await savePrivateInstitutionDocument(validated, {
+    ownerUserId: representative.userId,
+    category,
+  });
 
   try {
     const createdDoc = (await InstitutionDocumentModel.create({
@@ -352,6 +360,7 @@ export async function uploadInstitutionDocument(
       originalFileName: validated.safeOriginalName,
       storageKey: stored.storageKey,
       storageDriver: stored.storageDriver,
+      ...(stored.gridFsFileId ? { gridFsFileId: stored.gridFsFileId } : {}),
       mimeType: validated.mimeType,
       sizeBytes: validated.sizeBytes,
       sha256: validated.sha256,
@@ -359,7 +368,10 @@ export async function uploadInstitutionDocument(
 
     return toSafeDocumentDto(createdDoc);
   } catch (error) {
-    await deletePrivateInstitutionDocument(stored.storageKey);
+    await deletePrivateInstitutionDocument({
+      storageKey: stored.storageKey,
+      gridFsFileId: stored.gridFsFileId,
+    });
     throw error;
   }
 }
@@ -379,7 +391,7 @@ export async function getInstitutionDocumentContent(
 
   const doc = await resolveWithSelect<StoredDocumentEntity>(
     InstitutionDocumentModel.findById(documentId),
-    '+storageKey ownerUserId institutionId category originalFileName mimeType sizeBytes'
+    '+storageKey +gridFsFileId ownerUserId institutionId category originalFileName mimeType sizeBytes'
   );
 
   if (!doc) {
@@ -426,11 +438,15 @@ export async function getInstitutionDocumentContent(
     }
   }
 
-  if (!doc.storageKey) {
+  if (!doc.storageKey && !doc.gridFsFileId) {
     throw new AppError('Document storage reference is unavailable', 500);
   }
 
-  const buffer = await readPrivateInstitutionDocument(doc.storageKey);
+  const buffer = await readPrivateInstitutionDocument({
+    storageKey: doc.storageKey,
+    gridFsFileId: doc.gridFsFileId,
+    originalFileName: doc.originalFileName,
+  });
 
   return {
     buffer,
@@ -451,7 +467,7 @@ export async function deleteInstitutionDocument(
 
   const doc = await resolveWithSelect<StoredDocumentEntity>(
     InstitutionDocumentModel.findById(documentId),
-    '+storageKey ownerUserId institutionId'
+    '+storageKey +gridFsFileId ownerUserId institutionId'
   );
 
   if (!doc) {
@@ -471,8 +487,11 @@ export async function deleteInstitutionDocument(
   }
 
   await InstitutionDocumentModel.deleteOne({ _id: new Types.ObjectId(documentId) });
-  if (doc.storageKey) {
-    await deletePrivateInstitutionDocument(doc.storageKey);
+  if (doc.storageKey || doc.gridFsFileId) {
+    await deletePrivateInstitutionDocument({
+      storageKey: doc.storageKey,
+      gridFsFileId: doc.gridFsFileId,
+    });
   }
 }
 
@@ -641,10 +660,154 @@ export async function getMyInstitutionApplication(
     institution
   );
 
+  const documentAvailabilityMap = new Map<string, boolean>();
+  if (mongoose.connection.readyState === 1 && Array.isArray(institution.documents)) {
+    await Promise.all(
+      institution.documents.map(async (doc) => {
+        const docId = doc.documentId.toString();
+        let storageKey = (
+          doc as IInstitutionAttachedDocument & { storageKey?: string }
+        ).storageKey;
+        let gridFsFileId: string | undefined;
+        if (Types.ObjectId.isValid(docId)) {
+          const rec = await InstitutionDocumentModel.findById(docId)
+            .select('+storageKey +gridFsFileId')
+            .lean();
+          storageKey = storageKey ?? rec?.storageKey;
+          gridFsFileId = rec?.gridFsFileId;
+        }
+        documentAvailabilityMap.set(
+          docId,
+          await checkPrivateInstitutionDocumentExists({
+            storageKey,
+            gridFsFileId,
+          })
+        );
+      })
+    );
+  }
+
   return toSafeInstitutionDto(institution, representative, {
     assignedOfficerName: hydratedTracking.assignedOfficerName,
     verificationTracking: hydratedTracking.tracking,
+    documentAvailabilityMap,
   });
+}
+
+export async function reuploadInstitutionDocument(
+  authenticatedUserId: string,
+  documentId: string,
+  input: {
+    originalFileName: string;
+    mimeType: string;
+    buffer: Buffer;
+  }
+): Promise<SafeInstitutionDocumentDto> {
+  const representative = await loadAuthorizedRepresentative(authenticatedUserId);
+  if (!Types.ObjectId.isValid(documentId)) {
+    throw new AppError('Invalid document identifier', 400);
+  }
+
+  const representativeObjectId = new Types.ObjectId(representative.userId);
+  const existingDoc = await resolveWithSelect<StoredDocumentEntity>(
+    InstitutionDocumentModel.findById(documentId),
+    '+storageKey +gridFsFileId ownerUserId institutionId category originalFileName mimeType sizeBytes sha256 storageDriver createdAt'
+  );
+
+  if (!existingDoc) {
+    throw new AppError('Document not found', 404);
+  }
+
+  const ownerMatches = existingDoc.ownerUserId.toString() === representative.userId;
+  const institution = (await Institution.findOne({
+    representatives: representativeObjectId,
+    isActive: true,
+    ...(existingDoc.institutionId ? { _id: existingDoc.institutionId } : {}),
+  })) as InstitutionRecord | null;
+
+  if (!ownerMatches && !institution) {
+    throw new AppError('You do not have permission to replace this document', 403);
+  }
+
+  const validated = validateUploadedDocumentBinary({
+    originalFileName: input.originalFileName,
+    declaredMimeType: input.mimeType,
+    buffer: input.buffer,
+  });
+
+  const savedFile = await savePrivateInstitutionDocument(validated, {
+    ownerUserId: representative.userId,
+    category: existingDoc.category,
+  });
+  const oldStorageKey = existingDoc.storageKey;
+  const oldGridFsFileId = existingDoc.gridFsFileId;
+
+  try {
+    const updateDocQuery = savedFile.gridFsFileId
+      ? {
+          $set: {
+            originalFileName: validated.safeOriginalName,
+            mimeType: validated.mimeType,
+            sizeBytes: validated.sizeBytes,
+            sha256: validated.sha256,
+            storageKey: savedFile.storageKey,
+            storageDriver: savedFile.storageDriver,
+            gridFsFileId: savedFile.gridFsFileId,
+          },
+        }
+      : {
+          $set: {
+            originalFileName: validated.safeOriginalName,
+            mimeType: validated.mimeType,
+            sizeBytes: validated.sizeBytes,
+            sha256: validated.sha256,
+            storageKey: savedFile.storageKey,
+            storageDriver: savedFile.storageDriver,
+          },
+          $unset: { gridFsFileId: 1 },
+        };
+
+    const updatedDoc = await InstitutionDocumentModel.findByIdAndUpdate(
+      existingDoc._id ? existingDoc._id.toString() : documentId,
+      updateDocQuery,
+      { new: true, runValidators: true }
+    );
+
+    const targetInstId = existingDoc.institutionId ?? (institution ? resolveEntityId(institution) : undefined);
+    if (targetInstId) {
+      await Institution.updateOne(
+        {
+          _id: new Types.ObjectId(targetInstId.toString()),
+          'documents.documentId': new Types.ObjectId(documentId),
+        },
+        {
+          $set: {
+            'documents.$.originalFileName': validated.safeOriginalName,
+            'documents.$.mimeType': validated.mimeType,
+            'documents.$.sizeBytes': validated.sizeBytes,
+            'documents.$.storageKey': savedFile.storageKey,
+            'documents.$.uploadedAt': new Date(),
+          },
+        }
+      );
+    }
+
+    if ((oldStorageKey && oldStorageKey !== savedFile.storageKey) || (oldGridFsFileId && oldGridFsFileId !== savedFile.gridFsFileId)) {
+      await deletePrivateInstitutionDocument({
+        storageKey: oldStorageKey,
+        gridFsFileId: oldGridFsFileId,
+      }).catch(() => undefined);
+    }
+
+    const dto = toSafeDocumentDto((updatedDoc ?? existingDoc) as unknown as StoredDocumentEntity);
+    return { ...dto, fileAvailable: true };
+  } catch (error) {
+    await deletePrivateInstitutionDocument({
+      storageKey: savedFile.storageKey,
+      gridFsFileId: savedFile.gridFsFileId,
+    }).catch(() => undefined);
+    throw error;
+  }
 }
 
 const ACTIVE_NEED_STATUSES = ['OPEN', 'ACTIVE', 'PUBLISHED', 'PARTIALLY_FULFILLED'];
@@ -1082,8 +1245,11 @@ export async function requestInstitutionVisitReschedule(
           status: 'RESCHEDULE_REQUESTED',
           rescheduleRequest: {
             requestedDate: input.preferredDate.toISOString(),
+            requestedTime: input.preferredTime,
+            requestedByRole: 'INSTITUTION_REPRESENTATIVE',
             reason: input.reason,
             requestedAt: now,
+            status: 'PENDING',
           },
         },
         $push: {

@@ -64,7 +64,6 @@ export function RestaurantCreateOfferPage() {
 
   const {
     basePath,
-    isPreviewMode,
     restaurant,
     matchingNeeds,
     createFoodOffer,
@@ -153,13 +152,6 @@ export function RestaurantCreateOfferPage() {
     event.preventDefault();
     if (isSubmitting) return;
     setErrorBanner(null);
-
-    if (isPreviewMode) {
-      setErrorBanner(
-        'Preview Mode cannot create real food offers. Sign in with an approved restaurant account.'
-      );
-      return;
-    }
 
     const numericQty = Number(quantity);
     if (!itemName.trim() || itemName.trim().length < 2) {

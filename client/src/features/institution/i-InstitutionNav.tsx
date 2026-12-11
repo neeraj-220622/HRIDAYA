@@ -63,13 +63,11 @@ export const INSTITUTION_NAV_ITEMS: ReadonlyArray<InstitutionNavItem> = [
 export interface InstitutionNavControlProps {
   activeSection?: InstitutionNavSectionId;
   onSelectSection?: (section: InstitutionNavSectionId) => void;
-  onPreviewCreateAction?: () => void;
 }
 
 export function InstitutionDesktopNav({
   activeSection,
   onSelectSection,
-  onPreviewCreateAction,
 }: InstitutionNavControlProps = {}) {
   const { pathname } = useLocation();
   const leftItems = INSTITUTION_NAV_ITEMS.slice(0, 2);
@@ -128,15 +126,15 @@ export function InstitutionDesktopNav({
       {leftItems.map(renderNavItem)}
 
       {onSelectSection ? (
-        <button
-          type="button"
-          onClick={() => onPreviewCreateAction?.()}
+        <Link
+          to={INSTITUTION_ROUTES.REQUEST_NEW}
           aria-label="Create Request"
           title="Create Request"
+          aria-current={isCreateActive ? 'page' : undefined}
           className={createButtonClass}
         >
           <Plus className="h-5 w-5 text-white" strokeWidth={2.5} aria-hidden="true" />
-        </button>
+        </Link>
       ) : (
         <Link
           to={INSTITUTION_ROUTES.REQUEST_NEW}
@@ -157,7 +155,6 @@ export function InstitutionDesktopNav({
 export function InstitutionMobileBottomNav({
   activeSection,
   onSelectSection,
-  onPreviewCreateAction,
 }: InstitutionNavControlProps = {}) {
   const { pathname } = useLocation();
   const leftItems = INSTITUTION_NAV_ITEMS.slice(0, 2);
@@ -226,25 +223,14 @@ export function InstitutionMobileBottomNav({
         {leftItems.map(renderMobileItem)}
 
         <div className="flex items-center justify-center py-1">
-          {onSelectSection ? (
-            <button
-              type="button"
-              onClick={() => onPreviewCreateAction?.()}
-              aria-label="Create Request"
-              className={mobileCreateButtonClass}
-            >
-              <Plus className="h-6 w-6 text-white" strokeWidth={2.5} aria-hidden="true" />
-            </button>
-          ) : (
-            <Link
-              to={INSTITUTION_ROUTES.REQUEST_NEW}
-              aria-label="Create Request"
-              aria-current={isCreateActive ? 'page' : undefined}
-              className={mobileCreateButtonClass}
-            >
-              <Plus className="h-6 w-6 text-white" strokeWidth={2.5} aria-hidden="true" />
-            </Link>
-          )}
+          <Link
+            to={INSTITUTION_ROUTES.REQUEST_NEW}
+            aria-label="Create Request"
+            aria-current={isCreateActive ? 'page' : undefined}
+            className={mobileCreateButtonClass}
+          >
+            <Plus className="h-6 w-6 text-white" strokeWidth={2.5} aria-hidden="true" />
+          </Link>
         </div>
 
         {rightItems.map(renderMobileItem)}

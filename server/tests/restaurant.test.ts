@@ -372,21 +372,30 @@ describe('Approval protection & Admin-only document access', () => {
       expiresIn: '1d',
     });
 
-    mock.method(User, 'findById', () => ({
-      select: async () => ({
-        _id: userId,
-        role: 'RESTAURANT_REPRESENTATIVE' as UserRole,
-        isActive: true,
-      }),
-    }));
-    mock.method(Restaurant, 'findOne', () => ({
-      select: async () => ({ applicationStatus: 'SUBMITTED' }),
-    }));
+    for (const statusValue of [
+      'SUBMITTED',
+      'PENDING_REVIEW',
+      'UNDER_REVIEW',
+      'CORRECTION_REQUIRED',
+      'REJECTED',
+    ]) {
+      mock.restoreAll();
+      mock.method(User, 'findById', () => ({
+        select: async () => ({
+          _id: userId,
+          role: 'RESTAURANT_REPRESENTATIVE' as UserRole,
+          isActive: true,
+        }),
+      }));
+      mock.method(Restaurant, 'findOne', () => ({
+        select: async () => ({ applicationStatus: statusValue }),
+      }));
 
-    const blockedRes = await fetch(`${baseUrl}/api/restaurants/dashboard-access`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    assert.equal(blockedRes.status, 403);
+      const blockedRes = await fetch(`${baseUrl}/api/restaurants/dashboard-access`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      assert.equal(blockedRes.status, 403);
+    }
 
     mock.restoreAll();
 
@@ -405,6 +414,47 @@ describe('Approval protection & Admin-only document access', () => {
       headers: { Authorization: `Bearer ${token}` },
     });
     assert.equal(allowedRes.status, 200);
+
+    // Non-approved restaurants can still check /api/restaurants/me status page data
+    mock.restoreAll();
+    mock.method(User, 'findById', () => ({
+      select: async () => ({
+        _id: userId,
+        role: 'RESTAURANT_REPRESENTATIVE' as UserRole,
+        isActive: true,
+      }),
+    }));
+    mock.method(Restaurant, 'findOne', () => ({
+      select: async () => ({
+        _id: new Types.ObjectId(),
+        userId,
+        restaurantName: 'Pending Kitchen',
+        businessType: 'Restaurant',
+        ownerName: 'Asha',
+        ownerFullName: 'Asha',
+        mobileNumber: '9876543210',
+        doorNumber: '12',
+        street: 'MG Road',
+        city: 'Kochi',
+        district: 'Ernakulam',
+        state: 'Kerala',
+        pinCode: '682001',
+        numberOfOutlets: 1,
+        fssaiNumber: '12345678901234',
+        fssaiCategory: 'State Licence',
+        applicationStatus: 'REJECTED',
+        rejectionReason: 'Incomplete FSSAI scan',
+        submittedAt: new Date(),
+      }),
+    }));
+    const meRes = await fetch(`${baseUrl}/api/restaurants/me`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const meBody = (await meRes.json()) as {
+      data?: { restaurant?: { applicationStatus?: string; rejectionReason?: string } };
+    };
+    assert.equal(meRes.status, 200);
+    assert.equal(meBody.data?.restaurant?.applicationStatus, 'REJECTED');
   });
 
   test('blocks non-admin user from accessing verification documents (403)', async () => {

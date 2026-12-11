@@ -23,6 +23,7 @@ const TONE_MAP: Record<string, string> = {
   NEEDS_IMPROVEMENT: 'border-[#C26A3F]/50 bg-[#F2D9C9] text-[#B85F38]',
   RECOMMEND_REINSPECTION: 'border-[#C26A3F]/50 bg-[#F2D9C9] text-[#A8382A]',
   SCHEDULED: 'border-[#B85F38]/40 bg-[#F2D9C9] text-[#3A2016]',
+  RESCHEDULE_REQUESTED: 'border-[#C26A3F]/55 bg-[#F2D9C9] text-[#8E2A1E]',
   IN_PROGRESS: 'border-[#B85F38]/40 bg-[#F2D9C9] text-[#3A2016]',
   IN_TRANSIT: 'border-[#B85F38]/40 bg-[#F2D9C9] text-[#3A2016]',
   IN_REVIEW: 'border-[#B85F38]/40 bg-[#F2D9C9] text-[#3A2016]',
@@ -60,5 +61,40 @@ export function StatusBadge({
     >
       {display}
     </span>
+  );
+}
+
+export function DecisionWatermark({
+  status,
+  compact = false,
+}: {
+  status?: string;
+  compact?: boolean;
+}) {
+  const normalized = status?.toUpperCase();
+  if (normalized !== 'APPROVED' && normalized !== 'REJECTED') {
+    return null;
+  }
+
+  const isApproved = normalized === 'APPROVED';
+  return (
+    <div
+      aria-hidden="true"
+      className="pointer-events-none absolute inset-0 z-0 flex items-center justify-center overflow-hidden select-none"
+    >
+      <span
+        className={`-rotate-18 rounded-xl border-4 font-display font-bold uppercase tracking-[0.22em] ${
+          compact
+            ? 'px-3 py-0.5 text-xl opacity-[0.11]'
+            : 'px-6 py-2 text-3xl opacity-[0.10] sm:text-5xl'
+        } ${
+          isApproved
+            ? 'border-emerald-700 text-emerald-800'
+            : 'border-[#A8382A] text-[#A8382A]'
+        }`}
+      >
+        {normalized}
+      </span>
+    </div>
   );
 }

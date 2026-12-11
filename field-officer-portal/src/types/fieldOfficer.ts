@@ -34,6 +34,17 @@ export interface OfficerUser {
   role: string;
 }
 
+export interface RescheduleRequestDetail {
+  requestedByRole?: 'INSTITUTION_REPRESENTATIVE' | 'VERIFICATION_OFFICER';
+  requestedDate?: string;
+  requestedTime?: string;
+  reason: string;
+  requestedAt: string;
+  status?: 'PENDING' | 'RESOLVED';
+  resolvedAt?: string;
+  resolvedNote?: string;
+}
+
 export interface DashboardData {
   officer: OfficerUser;
   stats: {
@@ -43,6 +54,7 @@ export interface DashboardData {
     completedReports: number;
   };
   todaysSchedule: AssignmentSummary[];
+  pendingRescheduleRequests?: AssignmentSummary[];
   recentAssignments: AssignmentSummary[];
   recentReports: Array<{
     id: string;
@@ -66,6 +78,7 @@ export interface AssignmentSummary {
   scheduledDate: string;
   scheduledTimeSlot: string;
   status: AssignmentStatus;
+  rescheduleRequest?: RescheduleRequestDetail;
   activeVisitId?: string | null;
 }
 
@@ -76,6 +89,7 @@ export interface SubmittedDocumentRef {
   mimeType: string;
   sizeBytes: number;
   uploadedAt?: string;
+  fileAvailable?: boolean;
 }
 
 export interface InstitutionDetail {
@@ -118,11 +132,7 @@ export interface AssignmentDetailResponse {
     status: AssignmentStatus;
     startedAt?: string;
     completedAt?: string;
-    rescheduleRequest?: {
-      requestedDate?: string;
-      reason: string;
-      requestedAt: string;
-    };
+    rescheduleRequest?: RescheduleRequestDetail;
   };
   institution: InstitutionDetail;
   visitId: string | null;
