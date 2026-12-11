@@ -3,17 +3,22 @@ import {
   AlertCircle,
   ArrowLeft,
   Building2,
+  Clock,
   HandHeart,
+  Layers,
   MapPin,
   Sparkles,
   Users,
 } from 'lucide-react';
 import { Button } from '../../components/common/Button';
+import { CardRefreshButton } from '../../components/common/CardRefreshButton';
 import { Input } from '../../components/common/Input';
+import { formatDonorDistance } from './d-donor.service';
 import type {
   DonationContributionType,
   DonorCommunityPreview,
   DonorNeedPreview,
+  DonorNeedRequestItemPreview,
   SubmitDonationDraft,
 } from './d-donor.types';
 import { UrgencyBadge } from './d-status-badge';
@@ -25,6 +30,7 @@ export interface NeedDetailPanelProps {
   initialCommunityId?: string;
   embedded?: boolean;
   onBack?: () => void;
+  onRefreshNeed?: (needId: string) => Promise<void>;
   onSubmitDonation: (draft: SubmitDonationDraft) => Promise<boolean>;
 }
 
@@ -35,6 +41,7 @@ export function NeedDetailPanel({
   initialCommunityId,
   embedded = false,
   onBack,
+  onRefreshNeed,
   onSubmitDonation,
 }: NeedDetailPanelProps) {
   const communitySelectId = useId();
@@ -43,6 +50,22 @@ export function NeedDetailPanel({
     initialCommunityId &&
       activeCommunities.some((c) => c.id === initialCommunityId)
   );
+
+  const needItems: DonorNeedRequestItemPreview[] = Array.isArray(need.items)
+    ? need.items
+    : [];
+  const defaultOpenItem =
+    needItems.find((item) => item.availableQuantity > 0) ?? needItems[0] ?? null;
+  const [selectedItemId, setSelectedItemId] = useState<string>(
+    defaultOpenItem?.id ?? ''
+  );
+
+  const selectedItem =
+    needItems.find((item) => item.id === selectedItemId) ?? defaultOpenItem;
+  const activeMaxQuantity = selectedItem
+    ? selectedItem.availableQuantity
+    : need.remainingQuantity;
+  const activeUnit = selectedItem ? selectedItem.unit : need.unit;
 
   const [contributionType, setContributionType] =
     useState<DonationContributionType>(
@@ -54,7 +77,7 @@ export function NeedDetailPanel({
       : activeCommunities[0]?.id ?? ''
   );
   const [quantityInput, setQuantityInput] = useState<string>(
-    String(Math.min(10, Math.max(1, need.remainingQuantity)))
+    String(Math.min(10, Math.max(1, activeMaxQuantity)))
   );
   const [note, setNote] = useState<string>('');
   const [quantityError, setQuantityError] = useState<string | undefined>();
@@ -67,14 +90,20 @@ export function NeedDetailPanel({
   );
 
   useEffect(() => {
-    setQuantityInput(String(Math.min(10, Math.max(1, need.remainingQuantity))));
+    const firstOpen =
+      (Array.isArray(need.items) ? need.items : []).find(
+        (it) => it.availableQuantity > 0
+      ) ?? need.items?.[0];
+    setSelectedItemId(firstOpen?.id ?? '');
+    const maxQ = firstOpen ? firstOpen.availableQuantity : need.remainingQuantity;
+    setQuantityInput(String(Math.min(10, Math.max(1, maxQ))));
     setQuantityError(undefined);
     setFormError(null);
     submitKeyRef.current =
       typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
         ? crypto.randomUUID()
         : `${Date.now()}`;
-  }, [need.id, need.remainingQuantity]);
+  }, [need.id, need.remainingQuantity, need.items]);
 
   const selectedCommunity = activeCommunities.find(
     (c) => c.id === selectedCommunityId
@@ -82,8 +111,8 @@ export function NeedDetailPanel({
 
   const presetQuantities = Array.from(
     new Set(
-      [5, 10, 25, need.remainingQuantity].filter(
-        (q) => q >= 1 && q <= need.remainingQuantity
+      [5, 10, 25, activeMaxQuantity].filter(
+        (q) => q >= 1 && q <= activeMaxQuantity
       )
     )
   ).slice(0, 4);
@@ -101,9 +130,9 @@ export function NeedDetailPanel({
       setQuantityError('Quantity must be a whole number of at least 1.');
       return;
     }
-    if (parsedQuantity > need.remainingQuantity) {
+    if (parsedQuantity > activeMaxQuantity) {
       setQuantityError(
-        `Cannot exceed remaining need of ${need.remainingQuantity} ${need.unit}.`
+        `Cannot exceed remaining need of ${activeMaxQuantity} ${activeUnit}.`
       );
       return;
     }
@@ -121,6 +150,7 @@ export function NeedDetailPanel({
       const ok = await onSubmitDonation({
         donationKind: 'NEED_FULFILMENT',
         needId: need.id,
+        ...(selectedItem ? { needItemId: selectedItem.id, unit: selectedItem.unit } : {}),
         quantity: parsedQuantity,
         contributionType,
         communityId:
@@ -157,16 +187,25 @@ export function NeedDetailPanel({
       )}
 
       <div className="rounded-[24px] border border-[#EBD4C6] bg-[#FCF4EE] p-5 shadow-[0_6px_22px_rgba(80,40,20,0.08)] sm:p-6">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="rounded-full bg-[#F2D9C9] px-3 py-1 text-[11px] font-semibold text-[#3A2016]">
-            {need.category}
-          </span>
-          <UrgencyBadge urgency={need.urgency} />
-          {need.occasionTag && (
-            <span className="inline-flex items-center gap-1 rounded-full border border-[#B85F38]/35 bg-[#F6E8DF] px-2.5 py-0.5 text-[11px] font-semibold text-[#B85F38]">
-              <Sparkles className="h-3 w-3" aria-hidden="true" />
-              {need.occasionTag}
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="rounded-full bg-[#F2D9C9] px-3 py-1 text-[11px] font-semibold text-[#3A2016]">
+              {need.category}
             </span>
+            <UrgencyBadge urgency={need.urgency} />
+            {need.occasionTag && (
+              <span className="inline-flex items-center gap-1 rounded-full border border-[#B85F38]/35 bg-[#F6E8DF] px-2.5 py-0.5 text-[11px] font-semibold text-[#B85F38]">
+                <Sparkles className="h-3 w-3" aria-hidden="true" />
+                {need.occasionTag}
+              </span>
+            )}
+          </div>
+          {onRefreshNeed && (
+            <CardRefreshButton
+              compact
+              onRefresh={() => onRefreshNeed(need.id)}
+              title="Refresh latest request quantities and items"
+            />
           )}
         </div>
 
@@ -182,22 +221,119 @@ export function NeedDetailPanel({
           </span>
           <span className="inline-flex items-center gap-1">
             <MapPin className="h-3.5 w-3.5 text-[#B85F38]" aria-hidden="true" />
-            {need.area}, {need.city}
-            {typeof need.distanceKm === 'number' ? ` · ${need.distanceKm} km` : ''}
+            {need.area}, {need.city} ·{' '}
+            {formatDonorDistance(need.distanceKm, need.distanceLabel)}
           </span>
+          {need.requiredByDate && (
+            <span className="inline-flex items-center gap-1 text-[#6F5044]">
+              <Clock className="h-3.5 w-3.5 text-[#B85F38]" aria-hidden="true" />
+              Needed by{' '}
+              {new Date(need.requiredByDate).toLocaleString('en-IN', {
+                timeZone: 'Asia/Kolkata',
+                day: '2-digit',
+                month: 'short',
+                hour: '2-digit',
+                minute: '2-digit',
+              })}{' '}
+              IST
+            </span>
+          )}
         </div>
 
         <p className="mt-3 text-xs leading-relaxed text-[#2B1A12]/80 sm:text-sm">
           {need.description}
         </p>
 
+        {needItems.length > 0 && (
+          <div className="mt-4 space-y-2">
+            <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#8A6A5C]">
+              <Layers className="h-3.5 w-3.5 text-[#B85F38]" aria-hidden="true" />
+              Select an item to contribute ({needItems.length})
+            </p>
+            <div className="space-y-2">
+              {needItems.map((item) => {
+                const isSelected = selectedItem?.id === item.id;
+                const progressPct =
+                  item.quantityRequired > 0
+                    ? Math.min(
+                        100,
+                        Math.round(
+                          (item.fulfilledQuantity / item.quantityRequired) * 100
+                        )
+                      )
+                    : 0;
+                const itemClosed =
+                  item.availableQuantity <= 0 ||
+                  ['FULFILLED', 'CLOSED', 'EXPIRED'].includes(item.status);
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    disabled={itemClosed}
+                    onClick={() => {
+                      setSelectedItemId(item.id);
+                      setQuantityInput(
+                        String(Math.min(10, Math.max(1, item.availableQuantity)))
+                      );
+                      setQuantityError(undefined);
+                    }}
+                    className={`w-full rounded-2xl border p-3 text-left transition-all ${
+                      itemClosed
+                        ? 'cursor-not-allowed border-[#EBD4C6] bg-[#F6E8DF]/50 opacity-65'
+                        : isSelected
+                          ? 'cursor-pointer border-[#B85F38] bg-[#FFF8F1] ring-2 ring-[#B85F38]/20'
+                          : 'cursor-pointer border-[#EBD4C6] bg-[#FCF4EE] hover:border-[#B85F38]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <p className="text-xs font-bold text-[#2B1A12]">
+                          {item.itemName}{' '}
+                          <span className="font-medium text-[#8A6A5C]">
+                            ({item.category})
+                          </span>
+                        </p>
+                        {item.description && (
+                          <p className="mt-0.5 text-[11px] text-[#8A6A5C]">
+                            {item.description}
+                          </p>
+                        )}
+                      </div>
+                      <span className="shrink-0 text-xs font-bold text-[#B85F38]">
+                        {item.availableQuantity} {item.unit} left
+                      </span>
+                    </div>
+                    <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[#F2D9C9]">
+                      <div
+                        className="h-full rounded-full bg-[#B85F38]"
+                        style={{ width: `${progressPct}%` }}
+                      />
+                    </div>
+                    <div className="mt-1 flex justify-between text-[10px] text-[#8A6A5C]">
+                      <span>
+                        Fulfilled: {item.fulfilledQuantity} · Reserved:{' '}
+                        {item.reservedQuantity}
+                      </span>
+                      <span>
+                        Target: {item.quantityRequired} {item.unit} ({item.status})
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
         <div className="mt-4 grid grid-cols-2 gap-3 rounded-2xl border border-[#EBD4C6] bg-[#F6E8DF] p-3.5">
           <div>
-            <p className="text-[11px] font-semibold text-[#8A6A5C]">Required</p>
+            <p className="text-[11px] font-semibold text-[#8A6A5C]">
+              {selectedItem ? `Target (${selectedItem.itemName})` : 'Required'}
+            </p>
             <p className="mt-0.5 font-display text-xl text-[#3A2016]">
-              {need.requiredQuantity}{' '}
+              {selectedItem ? selectedItem.quantityRequired : need.requiredQuantity}{' '}
               <span className="font-sans text-xs font-medium text-[#8A6A5C]">
-                {need.unit}
+                {activeUnit}
               </span>
             </p>
           </div>
@@ -206,9 +342,9 @@ export function NeedDetailPanel({
               Remaining Open
             </p>
             <p className="mt-0.5 font-display text-xl text-[#B85F38]">
-              {need.remainingQuantity}{' '}
+              {activeMaxQuantity}{' '}
               <span className="font-sans text-xs font-medium text-[#8A6A5C]">
-                {need.unit}
+                {activeUnit}
               </span>
             </p>
           </div>
@@ -285,7 +421,7 @@ export function NeedDetailPanel({
               <div className="mt-1.5 flex flex-wrap gap-2">
                 {presetQuantities.map((preset) => {
                   const isSelected = Number(quantityInput) === preset;
-                  const isMax = preset === need.remainingQuantity;
+                  const isMax = preset === activeMaxQuantity;
                   return (
                     <button
                       key={preset}
@@ -300,7 +436,7 @@ export function NeedDetailPanel({
                           : 'border-[#EBD4C6] bg-[#F6E8DF] text-[#3A2016] hover:border-[#B85F38]'
                       }`}
                     >
-                      {isMax && preset > 10 ? `Fulfil All (${preset})` : `+${preset} ${need.unit}`}
+                      {isMax && preset > 10 ? `Fulfil All (${preset})` : `+${preset} ${activeUnit}`}
                     </button>
                   );
                 })}
@@ -309,10 +445,10 @@ export function NeedDetailPanel({
           )}
 
           <Input
-            label={`Quantity (${need.unit}, max ${need.remainingQuantity})`}
+            label={`Quantity (${activeUnit}, max ${activeMaxQuantity})`}
             type="number"
             min={1}
-            max={need.remainingQuantity}
+            max={activeMaxQuantity}
             step={1}
             value={quantityInput}
             error={quantityError}
@@ -354,14 +490,16 @@ export function NeedDetailPanel({
           <Button
             type="submit"
             variant="primary"
-            disabled={need.remainingQuantity <= 0 || isSubmitting}
+            disabled={activeMaxQuantity <= 0 || need.status === 'EXPIRED' || isSubmitting}
             className="w-full"
           >
-            {need.remainingQuantity <= 0
-              ? 'Need Already Fulfilled'
-              : isSubmitting
-                ? 'Submitting Donation...'
-                : 'Submit & Coordinate Delivery →'}
+            {need.status === 'EXPIRED'
+              ? 'Request Expired'
+              : activeMaxQuantity <= 0
+                ? 'Already Fulfilled'
+                : isSubmitting
+                  ? 'Submitting Donation...'
+                  : 'Submit & Coordinate Delivery →'}
           </Button>
         </form>
       </div>

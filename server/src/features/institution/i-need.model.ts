@@ -32,9 +32,25 @@ export const NEED_STATUSES = [
   'ACTIVE',
   'PARTIALLY_FULFILLED',
   'FULFILLED',
+  'EXPIRED',
   'CLOSED',
 ] as const;
 export type NeedStatus = (typeof NEED_STATUSES)[number];
+
+export interface INeedRequestItem {
+  _id?: Types.ObjectId;
+  itemName: string;
+  category: NeedCategory;
+  description?: string;
+  quantityRequired: number;
+  reservedQuantity: number;
+  fulfilledQuantity: number;
+  remainingQuantity: number;
+  unit: NeedUnit;
+  status: NeedStatus;
+  createdAt?: Date;
+  updatedAt?: Date;
+}
 
 export interface INeed {
   institutionId: Types.ObjectId;
@@ -51,7 +67,11 @@ export interface INeed {
   unit: NeedUnit;
   urgency: NeedUrgency;
   status: NeedStatus;
+  isMultiItem?: boolean;
+  items?: INeedRequestItem[];
   requiredByDate: Date;
+  deadlineTimezone?: string;
+  expiredAt?: Date | null;
   closedAt?: Date | null;
   closedByUserId?: Types.ObjectId | null;
   closeReason?: string | null;
@@ -60,6 +80,64 @@ export interface INeed {
 }
 
 export type NeedDocument = HydratedDocument<INeed>;
+
+const needRequestItemSchema = new Schema<INeedRequestItem>(
+  {
+    itemName: {
+      type: String,
+      required: [true, 'Item name is required'],
+      trim: true,
+      minlength: [2, 'Item name must be at least 2 characters'],
+      maxlength: [120, 'Item name cannot exceed 120 characters'],
+    },
+    category: {
+      type: String,
+      enum: NEED_CATEGORIES,
+      required: [true, 'Item category is required'],
+    },
+    description: {
+      type: String,
+      trim: true,
+      maxlength: [600, 'Item description cannot exceed 600 characters'],
+      default: '',
+    },
+    quantityRequired: {
+      type: Number,
+      required: true,
+      min: [1, 'Item required quantity must be at least 1'],
+      max: [100000, 'Item required quantity cannot exceed 100,000'],
+    },
+    reservedQuantity: {
+      type: Number,
+      required: true,
+      default: 0,
+      min: [0, 'Reserved quantity cannot be negative'],
+    },
+    fulfilledQuantity: {
+      type: Number,
+      required: true,
+      default: 0,
+      min: [0, 'Fulfilled quantity cannot be negative'],
+    },
+    remainingQuantity: {
+      type: Number,
+      required: true,
+      min: [0, 'Remaining quantity cannot be negative'],
+    },
+    unit: {
+      type: String,
+      enum: NEED_UNITS,
+      required: [true, 'Item unit is required'],
+    },
+    status: {
+      type: String,
+      enum: NEED_STATUSES,
+      required: true,
+      default: 'ACTIVE',
+    },
+  },
+  { timestamps: true }
+);
 
 const needSchema = new Schema<INeed>(
   {
@@ -164,6 +242,23 @@ const needSchema = new Schema<INeed>(
       type: Date,
       required: [true, 'Required-by date is required'],
     },
+    deadlineTimezone: {
+      type: String,
+      trim: true,
+      default: 'Asia/Kolkata',
+    },
+    isMultiItem: {
+      type: Boolean,
+      default: false,
+    },
+    items: {
+      type: [needRequestItemSchema],
+      default: [],
+    },
+    expiredAt: {
+      type: Date,
+      default: null,
+    },
     closedAt: {
       type: Date,
       default: null,
@@ -187,8 +282,48 @@ const needSchema = new Schema<INeed>(
 );
 
 needSchema.index({ institutionId: 1, status: 1, createdAt: -1 });
+needSchema.index({ status: 1, requiredByDate: 1 });
 
 needSchema.pre('validate', function enforceQuantityInvariant() {
+  if (Array.isArray(this.items) && this.items.length > 0) {
+    let totalRequired = 0;
+    let totalFulfilled = 0;
+    let totalReserved = 0;
+
+    for (const item of this.items) {
+      const fulfilled =
+        typeof item.fulfilledQuantity === 'number' ? item.fulfilledQuantity : 0;
+      const reserved =
+        typeof item.reservedQuantity === 'number' ? item.reservedQuantity : 0;
+
+      if (fulfilled + reserved > item.quantityRequired) {
+        this.invalidate(
+          'items',
+          `Item "${item.itemName}" required quantity cannot be less than fulfilled and reserved quantity`
+        );
+        return;
+      }
+
+      item.remainingQuantity = Math.max(
+        0,
+        Number((item.quantityRequired - fulfilled).toFixed(2))
+      );
+      totalRequired += item.quantityRequired;
+      totalFulfilled += fulfilled;
+      totalReserved += reserved;
+    }
+
+    this.isMultiItem = this.items.length > 1;
+    this.quantityRequired = Number(totalRequired.toFixed(2));
+    this.fulfilledQuantity = Number(totalFulfilled.toFixed(2));
+    this.reservedQuantity = Number(totalReserved.toFixed(2));
+    this.remainingQuantity = Math.max(
+      0,
+      Number((totalRequired - totalFulfilled).toFixed(2))
+    );
+    return;
+  }
+
   const fulfilled =
     typeof this.fulfilledQuantity === 'number' ? this.fulfilledQuantity : 0;
   const reserved =

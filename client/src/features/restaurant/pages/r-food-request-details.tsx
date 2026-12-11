@@ -6,6 +6,7 @@ import { FoodRequestIllustration } from '../components/r-illustrations';
 import { RestaurantShell } from '../components/r-shell';
 import { RestaurantUrgencyBadge } from '../components/r-status-badge';
 import { useRestaurant } from '../data/r-restaurant-context';
+import { formatRestaurantDistance } from '../data/r-service';
 
 export function RestaurantFoodRequestDetailsPage() {
   const { requestId } = useParams<{ requestId: string }>();
@@ -97,7 +98,8 @@ export function RestaurantFoodRequestDetailsPage() {
                 to={`${basePath}/institutions/${request.institutionId}`}
                 className="mt-1 inline-block text-xs font-semibold text-[#B85F38] hover:underline"
               >
-                {request.institutionName} • {request.distanceKm.toFixed(1)} km away
+                {request.institutionName} •{' '}
+                {formatRestaurantDistance(request.distanceKm, request.distanceLabel)}
               </Link>
             </div>
             <RestaurantUrgencyBadge urgency={request.urgency} />

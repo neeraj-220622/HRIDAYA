@@ -1,3 +1,5 @@
+import type { SafePickupCoordinationDto } from '../../services/pickupCoordination.service';
+
 export const DONATION_KINDS = ['NEED_FULFILMENT', 'DIRECT_OFFER'] as const;
 export type DonationKind = (typeof DONATION_KINDS)[number];
 
@@ -41,6 +43,7 @@ export interface SafeContributionDto {
   donationKind: DonationKind;
   institutionId: string;
   needId: string | null;
+  needItemId: string | null;
   needTitle: string;
   itemName: string;
   category: string | null;
@@ -57,6 +60,7 @@ export interface SafeContributionDto {
   rejectedAt: string | null;
   rejectionReason: string | null;
   pickupDetails: SafePickupDetailsDto | null;
+  pickupCoordination: SafePickupCoordinationDto | null;
   deliveredAt: string | null;
   receivedQuantity: number | null;
   receiptConfirmedAt: string | null;
@@ -121,25 +125,74 @@ export interface ConfirmReceiptInput {
 
 export interface InstitutionHistoryEventDto {
   id: string;
+  requestId: string | null;
+  itemId?: string | null;
+  itemName?: string | null;
+  contributionId?: string | null;
+  offerId?: string | null;
+  actorId?: string | null;
+  actorName?: string | null;
+  fromStatus?: string | null;
+  toStatus?: string | null;
   eventType:
     | 'INSTITUTION_SUBMITTED'
     | 'INSTITUTION_VERIFIED'
     | 'NEED_CREATED'
     | 'NEED_FULFILLED'
+    | 'NEED_EXPIRED'
     | 'NEED_CLOSED'
+    | 'CONTRIBUTION_SUBMITTED'
     | 'CONTRIBUTION_ACCEPTED'
     | 'CONTRIBUTION_REJECTED'
+    | 'PICKUP_PROPOSED'
+    | 'PICKUP_ACCEPTED'
+    | 'PICKUP_REJECTED'
     | 'CONTRIBUTION_DELIVERED'
-    | 'RECEIPT_CONFIRMED';
+    | 'RECEIPT_CONFIRMED'
+    | 'FOOD_OFFER_ACCEPTED'
+    | 'FOOD_OFFER_CANCELLED'
+    | 'FOOD_OFFER_RECEIPT_CONFIRMED';
   title: string;
   description: string;
   occurredAt: string;
   referenceId: string;
-  referenceType: 'INSTITUTION' | 'NEED' | 'CONTRIBUTION';
+  referenceType: 'INSTITUTION' | 'NEED' | 'CONTRIBUTION' | 'FOOD_OFFER';
+}
+
+export type RequestHistoryClassification = 'ACTIVE' | 'INACTIVE' | 'DIRECT';
+
+export interface InstitutionRequestHistoryGroupDto {
+  requestId: string;
+  title: string;
+  category: string;
+  status: string;
+  classification: RequestHistoryClassification;
+  isActive: boolean;
+  isMultiItem: boolean;
+  createdAt: string | null;
+  requiredByDate: string | null;
+  closedAt: string | null;
+  expiredAt: string | null;
+  closeReason: string | null;
+  itemsSummary: Array<{
+    id: string;
+    itemName: string;
+    category: string;
+    quantityRequired: number;
+    fulfilledQuantity: number;
+    reservedQuantity: number;
+    unit: string;
+    status: string;
+  }>;
+  events: InstitutionHistoryEventDto[];
 }
 
 export interface InstitutionHistoryResponseDto {
   completedNeeds: LinkedNeedSnapshotDto[];
   finalizedContributions: SafeContributionDto[];
   timeline: InstitutionHistoryEventDto[];
+  activeRequestHistories: InstitutionRequestHistoryGroupDto[];
+  inactiveRequestHistories: InstitutionRequestHistoryGroupDto[];
+  directOfferHistory: InstitutionRequestHistoryGroupDto | null;
+  requestHistories: InstitutionRequestHistoryGroupDto[];
 }

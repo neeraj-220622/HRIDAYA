@@ -12,12 +12,25 @@ import type {
   CreateDonationInput,
   CreateDriveInput,
   CreateOccasionInput,
+  DonorLocationInput,
+  DonorLocationQueryInput,
   DonorOnboardingInput,
   ListCommunitiesQueryInput,
   ListNeedsQueryInput,
   ScheduleDeliveryInput,
   UpdateMembershipInput,
 } from './d-donor.validator';
+import {
+  calculateHaversineDistanceKm,
+  formatDistanceLabel,
+  isValidCoordinates,
+  normalizeCoordinates,
+  type Coordinates,
+} from '../../services/location.service';
+import { expireOverdueNeeds } from '../../services/needExpiry.service';
+import { serializePickupCoordination } from '../../services/pickupCoordination.service';
+import { notifyInstitutionRepresentatives } from '../notifications/notification.service';
+import type { IPickupCoordination } from '../../models/pickupCoordination.subschema';
 import {
   readDonationPhotoBuffer,
   removeDonationPhotoFile,
@@ -48,6 +61,17 @@ function serializeOnboardingProfile(doc: DonorProfileDocument | null) {
     return { resolved: false, skipped: false, profile: undefined };
   }
 
+  const hasCoords = isValidCoordinates(doc.latitude, doc.longitude);
+  const location =
+    hasCoords || doc.city || doc.locationLabel
+      ? {
+          city: doc.city ?? undefined,
+          locationLabel: doc.locationLabel ?? undefined,
+          latitude: hasCoords ? doc.latitude : undefined,
+          longitude: hasCoords ? doc.longitude : undefined,
+        }
+      : undefined;
+
   const profile =
     doc.onboardingCompleted && doc.dob && doc.phone && doc.aadhaarLast4 && doc.address
       ? {
@@ -66,6 +90,7 @@ function serializeOnboardingProfile(doc: DonorProfileDocument | null) {
     resolved: doc.onboardingCompleted || doc.onboardingSkipped,
     skipped: doc.onboardingSkipped && !doc.onboardingCompleted,
     profile,
+    ...(location ? { location } : {}),
   };
 }
 
@@ -84,9 +109,53 @@ interface ApprovedInstitutionSummary {
   };
   location?: {
     area?: string;
+    latitude?: number;
+    longitude?: number;
   };
   verificationStatus: string;
   isActive: boolean;
+}
+
+async function resolveDonorCoordinates(
+  userId?: string,
+  queryCoords?: DonorLocationQueryInput,
+  requesterRole?: string
+): Promise<Coordinates | null> {
+  const fromQuery = normalizeCoordinates(queryCoords?.lat, queryCoords?.lng);
+  if (fromQuery) {
+    return fromQuery;
+  }
+
+  if (!userId || !Types.ObjectId.isValid(userId)) {
+    return null;
+  }
+
+  if (
+    requesterRole !== 'COMMUNITY_REPRESENTATIVE' &&
+    typeof DonorProfile.findOne === 'function'
+  ) {
+    const profile = await DonorProfile.findOne({ userId });
+    const fromProfile = normalizeCoordinates(
+      profile?.latitude,
+      profile?.longitude
+    );
+    if (fromProfile) {
+      return fromProfile;
+    }
+  }
+
+  if (typeof User.findById === 'function') {
+    const user = await User.findById(userId);
+    const fromUser = normalizeCoordinates(
+      user?.location?.latitude,
+      user?.location?.longitude
+    );
+    if (fromUser) {
+      return fromUser;
+    }
+  }
+
+  return null;
 }
 
 function getUnallocatedNeedQuantity(doc: {
@@ -104,9 +173,20 @@ function getUnallocatedNeedQuantity(doc: {
   );
 }
 
+function isNeedExpiredAt(doc: {
+  status?: string;
+  requiredByDate?: Date | string;
+}): boolean {
+  if (doc.status === 'EXPIRED') return true;
+  if (!doc.requiredByDate) return false;
+  const dt = new Date(doc.requiredByDate);
+  return !Number.isNaN(dt.getTime()) && dt.getTime() <= Date.now();
+}
+
 function serializeNeed(
   doc: NeedDocument,
-  institution?: ApprovedInstitutionSummary
+  institution?: ApprovedInstitutionSummary,
+  donorCoords?: Coordinates | null
 ) {
   const instCity =
     institution?.address?.district?.trim() ||
@@ -117,9 +197,54 @@ function serializeNeed(
     institution?.address?.district?.trim() ||
     institution?.address?.city?.trim() ||
     'Community Area';
-  const unallocated = getUnallocatedNeedQuantity(doc);
-  const donorNeedStatus =
-    unallocated === 0 || doc.status === 'FULFILLED' || doc.status === 'CLOSED'
+
+  const distanceKm = calculateHaversineDistanceKm(
+    donorCoords,
+    institution?.location
+  );
+  const distanceLabel = formatDistanceLabel(distanceKm);
+
+  const items = Array.isArray(doc.items)
+    ? doc.items.map((item) => {
+        const fulfilled =
+          typeof item.fulfilledQuantity === 'number'
+            ? item.fulfilledQuantity
+            : 0;
+        const reserved =
+          typeof item.reservedQuantity === 'number' ? item.reservedQuantity : 0;
+        const available = getUnallocatedNeedQuantity(item);
+        return {
+          id: item._id ? item._id.toString() : doc._id.toString(),
+          itemName: item.itemName,
+          category: item.category,
+          description: item.description ?? '',
+          quantityRequired: item.quantityRequired,
+          reservedQuantity: reserved,
+          fulfilledQuantity: fulfilled,
+          remainingQuantity: Math.max(
+            0,
+            Number((item.quantityRequired - fulfilled).toFixed(2))
+          ),
+          availableQuantity: available,
+          unit: item.unit,
+          status: item.status,
+          createdAt: item.createdAt,
+          updatedAt: item.updatedAt,
+        };
+      })
+    : [];
+
+  const unallocated =
+    items.length > 0
+      ? Number(
+          items.reduce((sum, item) => sum + item.availableQuantity, 0).toFixed(2)
+        )
+      : getUnallocatedNeedQuantity(doc);
+
+  const expired = isNeedExpiredAt(doc);
+  const donorNeedStatus = expired
+    ? 'EXPIRED'
+    : unallocated === 0 || doc.status === 'FULFILLED' || doc.status === 'CLOSED'
       ? 'FULFILLED'
       : 'OPEN';
 
@@ -132,12 +257,17 @@ function serializeNeed(
     institutionType: institution?.institutionType ?? 'ORPHANAGE',
     city: instCity,
     area: instArea,
-    distanceKm: 2.5,
+    distanceKm,
+    distanceLabel,
     description: doc.description,
     urgency: doc.urgency,
     unit: doc.unit,
     requiredQuantity: doc.quantityRequired,
     remainingQuantity: unallocated,
+    isMultiItem: Boolean(doc.isMultiItem || items.length > 1),
+    items,
+    requiredByDate: doc.requiredByDate,
+    deadlineTimezone: doc.deadlineTimezone ?? 'Asia/Kolkata',
     status: donorNeedStatus,
     occasionTag:
       doc.category === 'CELEBRATE_WITH_PURPOSE'
@@ -227,11 +357,15 @@ function serializeDonation(doc: DonationDocument) {
         })
       : undefined);
 
+  const normalizedStatus =
+    doc.status === 'IN_TRANSIT' ? 'PICKUP_ARRANGED' : doc.status;
+
   return {
     id: doc._id.toString(),
     donationKind: doc.donationKind ?? 'NEED_FULFILMENT',
     donorId: doc.donorId.toString(),
     needId: doc.needId ? doc.needId.toString() : '',
+    needItemId: doc.needItemId ? doc.needItemId.toString() : undefined,
     needTitle: doc.needTitle,
     itemName: doc.itemName ?? doc.needTitle,
     category: doc.category,
@@ -246,7 +380,7 @@ function serializeDonation(doc: DonationDocument) {
     actualDonorName: effectiveDonorName,
     communityId: doc.communityId?.toString(),
     communityName: doc.communityName ?? undefined,
-    status: doc.status,
+    status: normalizedStatus,
     method: doc.method,
     preferredDeliveryMethod: doc.preferredDeliveryMethod ?? undefined,
     scheduledDateLabel: doc.scheduledDateLabel,
@@ -260,6 +394,12 @@ function serializeDonation(doc: DonationDocument) {
     photoUrl: doc.photoDocument?.storageKey
       ? `/api/donations/${doc._id.toString()}/photo`
       : undefined,
+    pickupCoordination: serializePickupCoordination(
+      'donation',
+      doc._id.toString(),
+      normalizedStatus,
+      doc.pickupCoordination
+    ),
     createdAt: doc.createdAt,
     updatedAt: doc.updatedAt,
   };
@@ -308,6 +448,7 @@ export async function saveOnboardingProfile(
     .update(input.aadhaarNumber)
     .digest('hex');
 
+  const coords = normalizeCoordinates(input.latitude, input.longitude);
   const doc = await DonorProfile.findOneAndUpdate(
     { userId },
     {
@@ -323,6 +464,11 @@ export async function saveOnboardingProfile(
         documentSizeBytes: input.documentSizeBytes,
         documentFileSizeLabel: formatFileSize(input.documentSizeBytes),
         address: input.address,
+        ...(input.city ? { city: input.city } : {}),
+        ...(input.locationLabel ? { locationLabel: input.locationLabel } : {}),
+        ...(coords
+          ? { latitude: coords.latitude, longitude: coords.longitude }
+          : {}),
         onboardingCompleted: true,
         onboardingSkipped: false,
         submittedAtLabel: formatTodayLabel(),
@@ -331,7 +477,68 @@ export async function saveOnboardingProfile(
     { upsert: true, new: true, runValidators: true }
   );
 
+  if (coords && typeof User.findByIdAndUpdate === 'function') {
+    await User.findByIdAndUpdate(userId, {
+      $set: {
+        location: {
+          area: input.locationLabel ?? input.city ?? undefined,
+          latitude: coords.latitude,
+          longitude: coords.longitude,
+        },
+      },
+    });
+  }
+
   return serializeOnboardingProfile(doc);
+}
+
+export async function updateDonorLocation(
+  userId: string,
+  input: DonorLocationInput
+) {
+  const user = await resolveAuthenticatedDonor(userId);
+  const coords = normalizeCoordinates(input.latitude, input.longitude);
+  if (!coords) {
+    throw new AppError('Valid latitude and longitude coordinates are required', 400);
+  }
+
+  const profile = await DonorProfile.findOneAndUpdate(
+    { userId },
+    {
+      $set: {
+        latitude: coords.latitude,
+        longitude: coords.longitude,
+        ...(input.city ? { city: input.city } : {}),
+        ...(input.locationLabel ? { locationLabel: input.locationLabel } : {}),
+      },
+      $setOnInsert: {
+        userId: new Types.ObjectId(userId),
+        name: user.name,
+        onboardingCompleted: false,
+        onboardingSkipped: false,
+      },
+    },
+    { upsert: true, new: true, runValidators: true }
+  );
+
+  if (typeof User.findByIdAndUpdate === 'function') {
+    await User.findByIdAndUpdate(userId, {
+      $set: {
+        location: {
+          area: input.locationLabel ?? input.city ?? undefined,
+          latitude: coords.latitude,
+          longitude: coords.longitude,
+        },
+      },
+    });
+  }
+
+  return {
+    latitude: coords.latitude,
+    longitude: coords.longitude,
+    city: profile?.city ?? input.city ?? null,
+    locationLabel: profile?.locationLabel ?? input.locationLabel ?? null,
+  };
 }
 
 export async function skipOnboardingForDonor(userId: string) {
@@ -358,12 +565,17 @@ export async function skipOnboardingForDonor(userId: string) {
 
 export async function getDonorWorkspaceData(
   userId: string,
-  requesterRole?: string
+  requesterRole?: string,
+  queryCoords?: DonorLocationQueryInput
 ) {
   const isCommunityRep = requesterRole === 'COMMUNITY_REPRESENTATIVE';
+  if (mongoose.connection.readyState === 1) {
+    await expireOverdueNeeds().catch(() => undefined);
+  }
 
   const [
     onboardingDoc,
+    donorCoords,
     institutionDocs,
     communityDocs,
     driveDocs,
@@ -371,6 +583,7 @@ export async function getDonorWorkspaceData(
     occasionDocs,
   ] = await Promise.all([
     isCommunityRep ? Promise.resolve(null) : DonorProfile.findOne({ userId }),
+    resolveDonorCoordinates(userId, queryCoords, requesterRole),
     Institution.find({ verificationStatus: 'APPROVED', isActive: true }).sort({
       createdAt: 1,
     }),
@@ -400,7 +613,7 @@ export async function getDonorWorkspaceData(
         }).sort({ createdAt: -1 })
       : [];
   const needsDocs = rawNeedsDocs.filter(
-    (doc) => getUnallocatedNeedQuantity(doc) > 0
+    (doc) => !isNeedExpiredAt(doc) && getUnallocatedNeedQuantity(doc) > 0
   );
 
   const drivesByCommunity = new Map<string, number>();
@@ -419,19 +632,32 @@ export async function getDonorWorkspaceData(
     };
   });
 
-  const institutions = institutionDocs.map((inst) => ({
-    id: inst._id.toString(),
-    name: inst.name,
-    institutionType: inst.institutionType,
-    area: inst.location?.area ?? inst.address.district ?? inst.address.city,
-    city: inst.address.district ?? inst.address.city,
-    residentLabel:
-      inst.institutionType === 'ORPHANAGE' ? 'Children care' : 'Senior care',
-    needsSummary: needsDocs
-      .filter((n) => n.institutionId.toString() === inst._id.toString())
-      .map((n) => n.category),
-    verified: inst.verificationStatus === 'APPROVED',
-  }));
+  const institutions = institutionDocs.map((inst) => {
+    const summary = inst as unknown as ApprovedInstitutionSummary;
+    const distanceKm = calculateHaversineDistanceKm(donorCoords, summary.location);
+    return {
+      id: inst._id.toString(),
+      name: inst.name,
+      institutionType: inst.institutionType,
+      area: inst.location?.area ?? inst.address.district ?? inst.address.city,
+      city: inst.address.district ?? inst.address.city,
+      distanceKm,
+      distanceLabel: formatDistanceLabel(distanceKm),
+      location:
+        isValidCoordinates(summary.location?.latitude, summary.location?.longitude)
+          ? {
+              latitude: summary.location!.latitude,
+              longitude: summary.location!.longitude,
+            }
+          : null,
+      residentLabel:
+        inst.institutionType === 'ORPHANAGE' ? 'Children care' : 'Senior care',
+      needsSummary: needsDocs
+        .filter((n) => n.institutionId.toString() === inst._id.toString())
+        .map((n) => n.category),
+      verified: inst.verificationStatus === 'APPROVED',
+    };
+  });
 
   const activeCommunityIds = new Set(
     communityDocs.map((c) => c._id.toString())
@@ -444,8 +670,9 @@ export async function getDonorWorkspaceData(
     onboarding: isCommunityRep
       ? { resolved: true, skipped: false, profile: undefined }
       : serializeOnboardingProfile(onboardingDoc),
+    donorLocation: donorCoords,
     needs: needsDocs.map((doc) =>
-      serializeNeed(doc, instMap.get(doc.institutionId.toString()))
+      serializeNeed(doc, instMap.get(doc.institutionId.toString()), donorCoords)
     ),
     institutions,
     communities,
@@ -455,7 +682,19 @@ export async function getDonorWorkspaceData(
   };
 }
 
-export async function listDonorNeeds(filters: ListNeedsQueryInput = {}) {
+export async function listDonorNeeds(
+  filters: ListNeedsQueryInput = {},
+  userId?: string
+) {
+  if (mongoose.connection.readyState === 1) {
+    await expireOverdueNeeds().catch(() => undefined);
+  }
+
+  const donorCoords = await resolveDonorCoordinates(userId, {
+    lat: filters.lat,
+    lng: filters.lng,
+  });
+
   const instFilter: Record<string, unknown> = {
     verificationStatus: 'APPROVED',
     isActive: true,
@@ -496,8 +735,10 @@ export async function listDonorNeeds(filters: ListNeedsQueryInput = {}) {
 
   const docs = await NeedModel.find(query).sort({ createdAt: -1 });
   let results = docs
-    .filter((doc) => getUnallocatedNeedQuantity(doc) > 0)
-    .map((doc) => serializeNeed(doc, instMap.get(doc.institutionId.toString())));
+    .filter((doc) => !isNeedExpiredAt(doc) && getUnallocatedNeedQuantity(doc) > 0)
+    .map((doc) =>
+      serializeNeed(doc, instMap.get(doc.institutionId.toString()), donorCoords)
+    );
 
   if (filters.city) {
     const cityRegex = new RegExp(`^${escapeRegex(filters.city)}$`, 'i');
@@ -513,16 +754,31 @@ export async function listDonorNeeds(filters: ListNeedsQueryInput = {}) {
         pattern.test(item.city) ||
         pattern.test(item.area) ||
         pattern.test(item.category) ||
-        pattern.test(item.description)
+        pattern.test(item.description) ||
+        (Array.isArray(item.items) &&
+          item.items.some(
+            (sub) =>
+              pattern.test(sub.itemName) ||
+              pattern.test(sub.category) ||
+              pattern.test(sub.description)
+          ))
     );
   }
 
   return results;
 }
 
-export async function getNeedById(needId: string) {
+export async function getNeedById(
+  needId: string,
+  userId?: string,
+  queryCoords?: DonorLocationQueryInput
+) {
   if (!Types.ObjectId.isValid(needId)) {
     throw new AppError('Invalid need identifier', 400);
+  }
+
+  if (mongoose.connection.readyState === 1) {
+    await expireOverdueNeeds().catch(() => undefined);
   }
 
   const need = await NeedModel.findById(needId);
@@ -539,9 +795,12 @@ export async function getNeedById(needId: string) {
     throw new AppError('Need not found', 404);
   }
 
+  const donorCoords = await resolveDonorCoordinates(userId, queryCoords);
+
   return serializeNeed(
     need,
-    institution as unknown as ApprovedInstitutionSummary
+    institution as unknown as ApprovedInstitutionSummary,
+    donorCoords
   );
 }
 
@@ -837,6 +1096,14 @@ export async function createDonation(
         throw new AppError('Need not found', 404);
       }
 
+      if (isNeedExpiredAt(need)) {
+        throw new AppError(
+          'This need request has expired and can no longer accept contributions',
+          409,
+          'NEED_EXPIRED'
+        );
+      }
+
       if (need.status === 'CLOSED' || need.status === 'FULFILLED') {
         throw new AppError(
           `This need has already been ${need.status.toLowerCase()}`,
@@ -866,14 +1133,69 @@ export async function createDonation(
         );
       }
 
-      const unallocatedRemaining = getUnallocatedNeedQuantity(need);
+      const needItems = Array.isArray(need.items) ? need.items : [];
+      const targetItem =
+        needItems.length > 0
+          ? input.needItemId
+            ? needItems.find((it) => it._id?.toString() === input.needItemId)
+            : needItems.length === 1
+              ? needItems[0]
+              : undefined
+          : undefined;
+
+      if (needItems.length > 0) {
+        if (!targetItem) {
+          throw new AppError(
+            input.needItemId
+              ? 'Requested item was not found inside this institution request'
+              : 'Please select an individual item inside this multi-item request',
+            input.needItemId ? 404 : 400
+          );
+        }
+        if (
+          targetItem.status === 'CLOSED' ||
+          targetItem.status === 'FULFILLED' ||
+          targetItem.status === 'EXPIRED'
+        ) {
+          throw new AppError(
+            `This item (${targetItem.itemName}) is ${targetItem.status.toLowerCase()} and no longer accepting contributions`,
+            409
+          );
+        }
+        if (input.unit && input.unit !== targetItem.unit) {
+          throw new AppError(
+            `Contribution unit (${input.unit}) does not match item unit (${targetItem.unit})`,
+            400
+          );
+        }
+      } else if (input.needItemId && input.needItemId !== need._id.toString()) {
+        throw new AppError(
+          'Requested item was not found inside this institution request',
+          404
+        );
+      }
+
+      const targetUnit = targetItem ? targetItem.unit : need.unit;
+      const targetItemName = targetItem
+        ? targetItem.itemName
+        : (need.itemName ?? need.title);
+      const targetCategory = targetItem ? targetItem.category : need.category;
+
+      const unallocatedRemaining = targetItem
+        ? getUnallocatedNeedQuantity(targetItem)
+        : getUnallocatedNeedQuantity(need);
       if (unallocatedRemaining === 0) {
-        throw new AppError('This need has already been fully allocated', 409);
+        throw new AppError(
+          targetItem
+            ? `${targetItem.itemName} has already been fully allocated`
+            : 'This need has already been fully allocated',
+          409
+        );
       }
 
       if (input.quantity > unallocatedRemaining) {
         throw new AppError(
-          `Requested quantity exceeds remaining need (${unallocatedRemaining} ${need.unit})`,
+          `Requested quantity exceeds remaining need (${unallocatedRemaining} ${targetUnit})`,
           409
         );
       }
@@ -890,14 +1212,15 @@ export async function createDonation(
             donorName,
             actualDonorName: donorName,
             needId: need._id,
+            needItemId: targetItem?._id ?? null,
             needTitle: need.title,
-            itemName: need.itemName ?? need.title,
-            category: need.category,
+            itemName: targetItemName,
+            category: targetCategory,
             institutionId: need.institutionId,
             institutionName: institution.name,
             institutionAddress,
             quantity: input.quantity,
-            unit: need.unit,
+            unit: targetUnit,
             sourceType: input.contributionType,
             contributionType: input.contributionType,
             communityId: verifiedCommunity?._id ?? null,
@@ -922,7 +1245,7 @@ export async function createDonation(
                 $each: [
                   {
                     actorName: donorName,
-                    summary: `Contributed ${input.quantity} ${need.unit} toward ${need.title}`,
+                    summary: `Contributed ${input.quantity} ${targetUnit} of ${targetItemName} toward ${need.title}`,
                     timestampLabel: formatTodayLabel(),
                   },
                 ],
@@ -933,6 +1256,18 @@ export async function createDonation(
           { session }
         );
       }
+
+      await notifyInstitutionRepresentatives(need.institutionId, (uid) => ({
+        eventKey: `donation-submitted-${createdDonation._id.toString()}-${uid}`,
+        eventType: 'CONTRIBUTION_SUBMITTED',
+        toastType: 'INFO',
+        title: 'New donor contribution received',
+        message: `${donorName} pledged ${input.quantity} ${targetUnit} of ${targetItemName} toward ${need.title}.`,
+        relatedRequestId: need._id,
+        relatedItemId: targetItem?._id ?? null,
+        relatedContributionId: createdDonation._id,
+        destinationPath: `/institution/donations/${createdDonation._id.toString()}`,
+      }));
 
       return {
         donation: serializeDonation(createdDonation),
@@ -1026,15 +1361,58 @@ export async function scheduleDonationDelivery(
     donation.status === 'DELIVERED' ||
     donation.status === 'RECEIPT_CONFIRMED' ||
     donation.status === 'RECEIVED' ||
-    donation.status === 'CANCELLED'
+    donation.status === 'CANCELLED' ||
+    ['PICKUP_IN_PROGRESS', 'PICKED_UP', 'DELIVERED', 'COMPLETED'].includes(
+      donation.pickupCoordination?.status ?? ''
+    )
   ) {
     throw new AppError(
-      'Delivery schedule cannot be modified for completed or closed donations',
+      'Delivery schedule cannot be modified after handover has started or contribution is closed',
       409
     );
   }
 
   const parsedDate = new Date(input.scheduledDate);
+  const prevCoord = donation.pickupCoordination;
+  const hadConfirmed = Boolean(
+    prevCoord?.confirmedDetails ||
+      prevCoord?.status === 'CONFIRMED' ||
+      prevCoord?.status === 'ACCEPTED'
+  );
+  const nextVersion = (prevCoord?.currentVersion ?? 0) + 1;
+  const now = new Date();
+  const supersededHistory = (prevCoord?.history ?? []).map((entry) =>
+    entry.responseStatus === 'PENDING'
+      ? { ...entry, responseStatus: 'SUPERSEDED' as const }
+      : entry
+  );
+  const proposal = {
+    proposalVersion: nextVersion,
+    method: input.method,
+    scheduledDate: input.scheduledDate,
+    scheduledTimeSlot: input.scheduledTimeSlot,
+    pickupLocation: donation.institutionAddress || 'Institution campus',
+    instructions: donation.pickupDetails?.notes ?? null,
+    proposedByUserId: new Types.ObjectId(userId),
+    proposedByRole: 'DONOR' as const,
+    proposedAt: now,
+    respondedByUserId: null,
+    respondedByRole: null,
+    respondedAt: null,
+    responseStatus: 'PENDING' as const,
+    rejectionReason: null,
+  };
+  const nextCoord: IPickupCoordination = {
+    status: hadConfirmed ? 'RESCHEDULE_REQUESTED' : 'PROPOSED',
+    currentVersion: nextVersion,
+    activeProposal: proposal,
+    confirmedDetails: null,
+    history: [...supersededHistory, proposal],
+    pickedUpAt: prevCoord?.pickedUpAt ?? null,
+    deliveredAt: prevCoord?.deliveredAt ?? null,
+    completedAt: prevCoord?.completedAt ?? null,
+  };
+
   donation.method = input.method;
   donation.scheduledDateLabel = input.scheduledDate;
   donation.scheduledTimeSlot = input.scheduledTimeSlot;
@@ -1046,8 +1424,20 @@ export async function scheduleDonationDelivery(
     timeWindow: input.scheduledTimeSlot,
     notes: donation.pickupDetails?.notes ?? null,
   };
-  donation.status = 'PICKUP_ARRANGED';
+  donation.pickupCoordination = nextCoord;
   await donation.save();
+
+  await notifyInstitutionRepresentatives(donation.institutionId, (uid) => ({
+    eventKey: `pickup-prop-donation-${donation._id.toString()}-v${nextVersion}-${uid}`,
+    eventType: hadConfirmed ? 'PICKUP_UPDATED' : 'PICKUP_PROPOSED',
+    toastType: 'INFO',
+    title: hadConfirmed
+      ? 'Pickup schedule updated by donor'
+      : 'Donor proposed pickup schedule',
+    message: `Donor proposed ${input.scheduledDate} (${input.scheduledTimeSlot}) for ${donation.itemName ?? donation.needTitle}.`,
+    relatedContributionId: donation._id,
+    destinationPath: `/institution/donations/${donation._id.toString()}`,
+  }));
 
   return serializeDonation(donation);
 }

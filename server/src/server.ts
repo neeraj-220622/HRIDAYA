@@ -3,9 +3,11 @@ import { env } from './config/env';
 import { connectDatabase, disconnectDatabase } from './config/database';
 import { ensureInstitutionIndexes } from './features/institution/i-contribution.service';
 import { ensureFoodOfferIndexes } from './features/restaurant/r-food-offer.service';
+import { startNeedExpiryScheduler } from './services/needExpiry.service';
 import { createApp } from './app';
 
 let server: http.Server | null = null;
+let expirySchedulerHandle: { stop: () => void } | null = null;
 
 async function startServer(): Promise<void> {
   try {
@@ -14,6 +16,7 @@ async function startServer(): Promise<void> {
     await ensureFoodOfferIndexes();
 
     const app = createApp();
+    expirySchedulerHandle = startNeedExpiryScheduler(60_000);
     server = app.listen(env.PORT, () => {
       console.log(
         `[Server] HRIDAYA backend listening on http://localhost:${env.PORT} (${env.NODE_ENV})`
@@ -28,6 +31,10 @@ async function startServer(): Promise<void> {
 
 async function shutdown(signal: string): Promise<void> {
   console.log(`[Server] Received ${signal}. Shutting down gracefully...`);
+  if (expirySchedulerHandle) {
+    expirySchedulerHandle.stop();
+    expirySchedulerHandle = null;
+  }
   if (server) {
     await new Promise<void>((resolve) => {
       server?.close(() => resolve());

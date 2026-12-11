@@ -1,7 +1,9 @@
 import mongoose, { Types } from 'mongoose';
 import { AppError } from '../../middleware/error.middleware';
+import { expireOverdueNeeds } from '../../services/needExpiry.service';
 import { requireApprovedInstitutionContext } from './i-institution.service';
 import {
+  type INeedRequestItem,
   NeedCategory,
   NeedModel,
   NeedStatus,
@@ -17,6 +19,7 @@ import type {
   NeedContributionItemDto,
   NeedListCountsDto,
   SafeNeedDto,
+  SafeNeedRequestItemDto,
   UpdateNeedInput,
 } from './i-need.types';
 
@@ -37,7 +40,11 @@ interface StoredNeedEntity {
   unit: NeedUnit;
   urgency: NeedUrgency;
   status: NeedStatus;
+  isMultiItem?: boolean;
+  items?: INeedRequestItem[];
   requiredByDate: Date | string;
+  deadlineTimezone?: string;
+  expiredAt?: Date | string | null;
   closedAt?: Date | string | null;
   closedByUserId?: Types.ObjectId | string | null;
   closeReason?: string | null;
@@ -78,7 +85,73 @@ function resolveNeedId(record: { _id?: { toString(): string }; id?: string }): s
   return record._id ? record._id.toString() : '';
 }
 
-function toSafeNeedDto(need: StoredNeedEntity): SafeNeedDto {
+function mapNeedItems(need: StoredNeedEntity): SafeNeedRequestItemDto[] {
+  const rawItems = Array.isArray(need.items) && need.items.length > 0 ? need.items : null;
+  if (!rawItems) {
+    const reserved = typeof need.reservedQuantity === 'number' ? need.reservedQuantity : 0;
+    const available = Math.max(
+      0,
+      Number((need.quantityRequired - need.fulfilledQuantity - reserved).toFixed(2))
+    );
+    return [
+      {
+        id: resolveNeedId(need),
+        itemName: need.itemName,
+        category: need.category,
+        description: need.description,
+        quantityRequired: need.quantityRequired,
+        reservedQuantity: reserved,
+        fulfilledQuantity: need.fulfilledQuantity,
+        remainingQuantity: need.remainingQuantity,
+        availableQuantity: available,
+        unit: need.unit,
+        status: need.status,
+        createdAt: toIsoString(need.createdAt),
+        updatedAt: toIsoString(need.updatedAt),
+      },
+    ];
+  }
+
+  return rawItems.map((item) => {
+    const reserved = typeof item.reservedQuantity === 'number' ? item.reservedQuantity : 0;
+    const fulfilled = typeof item.fulfilledQuantity === 'number' ? item.fulfilledQuantity : 0;
+    const remaining = Math.max(
+      0,
+      Number((item.quantityRequired - fulfilled).toFixed(2))
+    );
+    const available = Math.max(
+      0,
+      Number((item.quantityRequired - fulfilled - reserved).toFixed(2))
+    );
+    return {
+      id: item._id ? item._id.toString() : resolveNeedId(need),
+      itemName: item.itemName,
+      category: item.category,
+      description: item.description ?? '',
+      quantityRequired: item.quantityRequired,
+      reservedQuantity: reserved,
+      fulfilledQuantity: fulfilled,
+      remainingQuantity: remaining,
+      availableQuantity: available,
+      unit: item.unit,
+      status: item.status,
+      createdAt: toIsoString(item.createdAt ?? need.createdAt),
+      updatedAt: toIsoString(item.updatedAt ?? need.updatedAt),
+    };
+  });
+}
+
+export function toSafeNeedDto(need: StoredNeedEntity): SafeNeedDto {
+  const items = mapNeedItems(need);
+  const reserved =
+    typeof need.reservedQuantity === 'number'
+      ? need.reservedQuantity
+      : items.reduce((sum, it) => sum + it.reservedQuantity, 0);
+  const available = Math.max(
+    0,
+    Number((need.quantityRequired - need.fulfilledQuantity - reserved).toFixed(2))
+  );
+
   return {
     id: resolveNeedId(need),
     institutionId: need.institutionId.toString(),
@@ -88,12 +161,18 @@ function toSafeNeedDto(need: StoredNeedEntity): SafeNeedDto {
     description: need.description,
     additionalDetails: need.additionalDetails ?? '',
     quantityRequired: need.quantityRequired,
+    reservedQuantity: Number(reserved.toFixed(2)),
     fulfilledQuantity: need.fulfilledQuantity,
     remainingQuantity: need.remainingQuantity,
+    availableQuantity: available,
     unit: need.unit,
     urgency: need.urgency,
     status: need.status,
+    isMultiItem: Boolean(need.isMultiItem || items.length > 1),
+    items,
     requiredByDate: toIsoString(need.requiredByDate),
+    deadlineTimezone: need.deadlineTimezone ?? 'Asia/Kolkata',
+    expiredAt: toNullableIsoString(need.expiredAt),
     closedAt: toNullableIsoString(need.closedAt),
     closeReason: need.closeReason ?? null,
     createdAt: toIsoString(need.createdAt),
@@ -155,11 +234,13 @@ async function queryNeedContributions(
   const rawDocs = await donationsCol
     .find({ needId: needObjectId, institutionId: institutionObjectId })
     .sort({ createdAt: -1 })
-    .limit(20)
+    .limit(50)
     .toArray();
 
   const contributions: NeedContributionItemDto[] = rawDocs.map((doc) => ({
     id: doc._id ? String(doc._id) : '',
+    needItemId: doc.needItemId ? String(doc.needItemId) : null,
+    itemName: typeof doc.itemName === 'string' ? doc.itemName : null,
     donorName:
       typeof doc.donorName === 'string' && doc.donorName.trim()
         ? doc.donorName
@@ -179,6 +260,7 @@ async function queryNeedContributions(
 function computeNeedCounts(needs: ReadonlyArray<StoredNeedEntity>): NeedListCountsDto {
   let active = 0;
   let fulfilled = 0;
+  let expired = 0;
   let closed = 0;
 
   for (const item of needs) {
@@ -186,6 +268,8 @@ function computeNeedCounts(needs: ReadonlyArray<StoredNeedEntity>): NeedListCoun
       active += 1;
     } else if (item.status === 'FULFILLED') {
       fulfilled += 1;
+    } else if (item.status === 'EXPIRED') {
+      expired += 1;
     } else if (item.status === 'CLOSED') {
       closed += 1;
     }
@@ -195,6 +279,7 @@ function computeNeedCounts(needs: ReadonlyArray<StoredNeedEntity>): NeedListCoun
     all: needs.length,
     active,
     fulfilled,
+    ...(expired > 0 ? { expired } : {}),
     closed,
   };
 }
@@ -203,8 +288,13 @@ function matchesFilter(
   need: StoredNeedEntity,
   filter: ListNeedsFilterInput
 ): boolean {
-  if (filter.category && need.category !== filter.category) {
-    return false;
+  if (filter.category) {
+    const items = Array.isArray(need.items) ? need.items : [];
+    const matchesTop = need.category === filter.category;
+    const matchesItem = items.some((it) => it.category === filter.category);
+    if (!matchesTop && !matchesItem) {
+      return false;
+    }
   }
   if (filter.urgency && need.urgency !== filter.urgency) {
     return false;
@@ -226,21 +316,64 @@ export async function createInstitutionNeed(
 ): Promise<SafeNeedDto> {
   const ctx = await requireApprovedInstitutionContext(authenticatedUserId);
 
+  const rawItems =
+    Array.isArray(input.items) && input.items.length > 0
+      ? input.items
+      : [
+          {
+            itemName: input.itemName!,
+            category: input.category!,
+            description: input.description,
+            quantityRequired: input.quantityRequired!,
+            unit: input.unit!,
+          },
+        ];
+
+  const normalizedItems = rawItems.map((item) => ({
+    _id: new Types.ObjectId(),
+    itemName: item.itemName,
+    category: item.category,
+    description: item.description ?? '',
+    quantityRequired: item.quantityRequired,
+    reservedQuantity: 0,
+    fulfilledQuantity: 0,
+    remainingQuantity: item.quantityRequired,
+    unit: item.unit,
+    status: 'ACTIVE' as const,
+  }));
+
+  const isMultiItem = normalizedItems.length > 1;
+  const primaryCategory = input.category ?? normalizedItems[0].category;
+  const primaryUnit = input.unit ?? normalizedItems[0].unit;
+  const summaryItemName = isMultiItem
+    ? `${normalizedItems[0].itemName} (+${normalizedItems.length - 1} more)`
+    : normalizedItems[0].itemName;
+  const totalRequired = Number(
+    normalizedItems
+      .reduce((sum, item) => sum + item.quantityRequired, 0)
+      .toFixed(2)
+  );
+
   const created = (await NeedModel.create({
     institutionId: ctx.institutionObjectId,
     createdByUserId: ctx.representativeObjectId,
     title: input.title,
-    category: input.category,
-    itemName: input.itemName,
+    category: primaryCategory,
+    itemName: summaryItemName,
     description: input.description,
     additionalDetails: input.additionalDetails ?? '',
-    quantityRequired: input.quantityRequired,
+    quantityRequired: totalRequired,
     fulfilledQuantity: 0,
-    remainingQuantity: input.quantityRequired,
-    unit: input.unit,
+    reservedQuantity: 0,
+    remainingQuantity: totalRequired,
+    unit: primaryUnit,
     urgency: input.urgency,
     status: 'ACTIVE',
+    isMultiItem,
+    items: normalizedItems,
     requiredByDate: input.requiredByDate,
+    deadlineTimezone: 'Asia/Kolkata',
+    expiredAt: null,
   })) as unknown as StoredNeedEntity;
 
   return toSafeNeedDto(created);
@@ -251,6 +384,9 @@ export async function listInstitutionNeeds(
   filter: ListNeedsFilterInput = {}
 ): Promise<InstitutionNeedListResponseDto> {
   const ctx = await requireApprovedInstitutionContext(authenticatedUserId);
+  if (mongoose.connection.readyState === 1) {
+    await expireOverdueNeeds().catch(() => undefined);
+  }
 
   const allNeeds = await resolveSortedNeeds(
     NeedModel.find({ institutionId: ctx.institutionObjectId })
@@ -270,6 +406,9 @@ export async function getInstitutionNeedById(
   needId: string
 ): Promise<InstitutionNeedDetailResponseDto> {
   const ctx = await requireApprovedInstitutionContext(authenticatedUserId);
+  if (mongoose.connection.readyState === 1) {
+    await expireOverdueNeeds().catch(() => undefined);
+  }
   const need = await loadOwnedNeedOrThrow(needId, ctx.institutionId);
 
   const contributionData = await queryNeedContributions(
@@ -292,7 +431,11 @@ export async function updateInstitutionNeed(
   const ctx = await requireApprovedInstitutionContext(authenticatedUserId);
   const need = await loadOwnedNeedOrThrow(needId, ctx.institutionId);
 
-  if (need.status === 'FULFILLED' || need.status === 'CLOSED') {
+  if (
+    need.status === 'FULFILLED' ||
+    need.status === 'CLOSED' ||
+    need.status === 'EXPIRED'
+  ) {
     throw new AppError(
       `Cannot edit a requirement while its status is ${need.status}`,
       409,
@@ -300,62 +443,211 @@ export async function updateInstitutionNeed(
     );
   }
 
-  if (
-    need.fulfilledQuantity > 0 &&
-    ((input.category !== undefined && input.category !== need.category) ||
-      (input.itemName !== undefined && input.itemName !== need.itemName) ||
-      (input.unit !== undefined && input.unit !== need.unit))
-  ) {
-    throw new AppError(
-      'Category, item name, and unit cannot be changed after donor contributions have started',
-      409,
-      'NEED_PARTIALLY_FULFILLED_LOCKED'
+  if (Array.isArray(input.items) && input.items.length > 0) {
+    const existingById = new Map<string, INeedRequestItem>();
+    for (const item of need.items ?? []) {
+      if (item._id) {
+        existingById.set(item._id.toString(), item);
+      }
+    }
+
+    const nextItems: INeedRequestItem[] = input.items.map((incoming) => {
+      const existingItem = incoming.itemId
+        ? existingById.get(incoming.itemId)
+        : undefined;
+
+      if (existingItem) {
+        const fulfilled = existingItem.fulfilledQuantity ?? 0;
+        const reserved = existingItem.reservedQuantity ?? 0;
+
+        if (
+          fulfilled > 0 &&
+          (incoming.category !== existingItem.category ||
+            incoming.itemName !== existingItem.itemName ||
+            incoming.unit !== existingItem.unit)
+        ) {
+          throw new AppError(
+            `Category, item name, and unit for "${existingItem.itemName}" cannot be changed after donor contributions have started`,
+            409,
+            'NEED_PARTIALLY_FULFILLED_LOCKED'
+          );
+        }
+
+        if (incoming.quantityRequired < fulfilled) {
+          throw new AppError(
+            `Required quantity for "${incoming.itemName}" (${incoming.quantityRequired}) cannot be less than already fulfilled quantity (${fulfilled})`,
+            400,
+            'QUANTITY_BELOW_FULFILLED'
+          );
+        }
+        if (incoming.quantityRequired < fulfilled + reserved) {
+          throw new AppError(
+            `Required quantity for "${incoming.itemName}" (${incoming.quantityRequired}) cannot be less than fulfilled plus accepted quantity (${fulfilled + reserved})`,
+            400,
+            'QUANTITY_BELOW_RESERVED'
+          );
+        }
+
+        const remaining = Math.max(
+          0,
+          Number((incoming.quantityRequired - fulfilled).toFixed(2))
+        );
+        const itemStatus: NeedStatus =
+          remaining === 0
+            ? 'FULFILLED'
+            : fulfilled > 0
+              ? 'PARTIALLY_FULFILLED'
+              : 'ACTIVE';
+
+        return {
+          _id: existingItem._id,
+          itemName: incoming.itemName,
+          category: incoming.category,
+          description: incoming.description ?? '',
+          quantityRequired: incoming.quantityRequired,
+          reservedQuantity: reserved,
+          fulfilledQuantity: fulfilled,
+          remainingQuantity: remaining,
+          unit: incoming.unit,
+          status: itemStatus,
+        };
+      }
+
+      return {
+        _id: new Types.ObjectId(),
+        itemName: incoming.itemName,
+        category: incoming.category,
+        description: incoming.description ?? '',
+        quantityRequired: incoming.quantityRequired,
+        reservedQuantity: 0,
+        fulfilledQuantity: 0,
+        remainingQuantity: incoming.quantityRequired,
+        unit: incoming.unit,
+        status: 'ACTIVE',
+      };
+    });
+
+    // Guard against removing an existing item that already has fulfilled/reserved qty
+    const retainedIds = new Set(
+      input.items.map((i) => i.itemId).filter((v): v is string => Boolean(v))
     );
-  }
+    for (const oldItem of need.items ?? []) {
+      const oldId = oldItem._id?.toString();
+      if (
+        oldId &&
+        !retainedIds.has(oldId) &&
+        ((oldItem.fulfilledQuantity ?? 0) > 0 || (oldItem.reservedQuantity ?? 0) > 0)
+      ) {
+        throw new AppError(
+          `Cannot remove "${oldItem.itemName}" because it has active or fulfilled contributions`,
+          409,
+          'NEED_PARTIALLY_FULFILLED_LOCKED'
+        );
+      }
+    }
 
-  const nextQuantityRequired =
-    input.quantityRequired !== undefined ? input.quantityRequired : need.quantityRequired;
-  const currentReserved =
-    typeof need.reservedQuantity === 'number' ? need.reservedQuantity : 0;
-
-  if (nextQuantityRequired < need.fulfilledQuantity) {
-    throw new AppError(
-      `Required quantity (${nextQuantityRequired}) cannot be less than already fulfilled quantity (${need.fulfilledQuantity})`,
-      400,
-      'QUANTITY_BELOW_FULFILLED'
+    need.items = nextItems;
+    need.isMultiItem = nextItems.length > 1;
+    need.category = input.category ?? nextItems[0].category;
+    need.unit = input.unit ?? nextItems[0].unit;
+    need.itemName = need.isMultiItem
+      ? `${nextItems[0].itemName} (+${nextItems.length - 1} more)`
+      : nextItems[0].itemName;
+    need.quantityRequired = Number(
+      nextItems.reduce((sum, it) => sum + it.quantityRequired, 0).toFixed(2)
     );
-  }
-
-  if (nextQuantityRequired < need.fulfilledQuantity + currentReserved) {
-    throw new AppError(
-      `Required quantity (${nextQuantityRequired}) cannot be less than fulfilled plus accepted quantity (${need.fulfilledQuantity + currentReserved})`,
-      400,
-      'QUANTITY_BELOW_RESERVED'
+    need.fulfilledQuantity = Number(
+      nextItems.reduce((sum, it) => sum + (it.fulfilledQuantity ?? 0), 0).toFixed(2)
     );
-  }
-
-  const nextRemainingQuantity = Math.max(
-    0,
-    Number((nextQuantityRequired - need.fulfilledQuantity).toFixed(2))
-  );
-
-  let nextStatus: NeedStatus = need.status;
-  if (nextRemainingQuantity === 0) {
-    nextStatus = 'FULFILLED';
-  } else if (need.fulfilledQuantity > 0) {
-    nextStatus = 'PARTIALLY_FULFILLED';
+    need.reservedQuantity = Number(
+      nextItems.reduce((sum, it) => sum + (it.reservedQuantity ?? 0), 0).toFixed(2)
+    );
+    need.remainingQuantity = Math.max(
+      0,
+      Number((need.quantityRequired - need.fulfilledQuantity).toFixed(2))
+    );
+    need.status = nextItems.every((it) => it.status === 'FULFILLED')
+      ? 'FULFILLED'
+      : nextItems.some((it) => (it.fulfilledQuantity ?? 0) > 0 || it.status === 'FULFILLED')
+        ? 'PARTIALLY_FULFILLED'
+        : 'ACTIVE';
   } else {
-    nextStatus = 'ACTIVE';
+    if (
+      need.fulfilledQuantity > 0 &&
+      ((input.category !== undefined && input.category !== need.category) ||
+        (input.itemName !== undefined && input.itemName !== need.itemName) ||
+        (input.unit !== undefined && input.unit !== need.unit))
+    ) {
+      throw new AppError(
+        'Category, item name, and unit cannot be changed after donor contributions have started',
+        409,
+        'NEED_PARTIALLY_FULFILLED_LOCKED'
+      );
+    }
+
+    const nextQuantityRequired =
+      input.quantityRequired !== undefined
+        ? input.quantityRequired
+        : need.quantityRequired;
+    const currentReserved =
+      typeof need.reservedQuantity === 'number' ? need.reservedQuantity : 0;
+
+    if (nextQuantityRequired < need.fulfilledQuantity) {
+      throw new AppError(
+        `Required quantity (${nextQuantityRequired}) cannot be less than already fulfilled quantity (${need.fulfilledQuantity})`,
+        400,
+        'QUANTITY_BELOW_FULFILLED'
+      );
+    }
+
+    if (nextQuantityRequired < need.fulfilledQuantity + currentReserved) {
+      throw new AppError(
+        `Required quantity (${nextQuantityRequired}) cannot be less than fulfilled plus accepted quantity (${need.fulfilledQuantity + currentReserved})`,
+        400,
+        'QUANTITY_BELOW_RESERVED'
+      );
+    }
+
+    const nextRemainingQuantity = Math.max(
+      0,
+      Number((nextQuantityRequired - need.fulfilledQuantity).toFixed(2))
+    );
+
+    let nextStatus: NeedStatus = need.status;
+    if (nextRemainingQuantity === 0) {
+      nextStatus = 'FULFILLED';
+    } else if (need.fulfilledQuantity > 0) {
+      nextStatus = 'PARTIALLY_FULFILLED';
+    } else {
+      nextStatus = 'ACTIVE';
+    }
+
+    if (input.category !== undefined) {
+      need.category = input.category;
+    }
+    if (input.itemName !== undefined) {
+      need.itemName = input.itemName;
+    }
+    if (input.unit !== undefined) {
+      need.unit = input.unit;
+    }
+
+    need.quantityRequired = nextQuantityRequired;
+    need.remainingQuantity = nextRemainingQuantity;
+    need.status = nextStatus;
+
+    if (Array.isArray(need.items) && need.items.length === 1) {
+      need.items[0].itemName = need.itemName;
+      need.items[0].category = need.category;
+      need.items[0].unit = need.unit;
+      need.items[0].quantityRequired = nextQuantityRequired;
+      need.items[0].remainingQuantity = nextRemainingQuantity;
+      need.items[0].status = nextStatus;
+    }
   }
 
   if (input.title !== undefined) {
     need.title = input.title;
-  }
-  if (input.category !== undefined) {
-    need.category = input.category;
-  }
-  if (input.itemName !== undefined) {
-    need.itemName = input.itemName;
   }
   if (input.description !== undefined) {
     need.description = input.description;
@@ -363,19 +655,12 @@ export async function updateInstitutionNeed(
   if (input.additionalDetails !== undefined) {
     need.additionalDetails = input.additionalDetails;
   }
-  if (input.unit !== undefined) {
-    need.unit = input.unit;
-  }
   if (input.urgency !== undefined) {
     need.urgency = input.urgency;
   }
   if (input.requiredByDate !== undefined) {
     need.requiredByDate = input.requiredByDate;
   }
-
-  need.quantityRequired = nextQuantityRequired;
-  need.remainingQuantity = nextRemainingQuantity;
-  need.status = nextStatus;
 
   if (typeof need.save === 'function') {
     await need.save();
@@ -412,6 +697,14 @@ export async function closeInstitutionNeed(
   need.closedAt = new Date();
   need.closedByUserId = ctx.representativeObjectId;
   need.closeReason = input.reason?.trim() || null;
+
+  if (Array.isArray(need.items)) {
+    for (const item of need.items) {
+      if (item.status !== 'FULFILLED') {
+        item.status = 'CLOSED';
+      }
+    }
+  }
 
   if (typeof need.save === 'function') {
     await need.save();

@@ -121,6 +121,14 @@ export const restaurantDetailsSchema = z.object({
     .trim()
     .regex(PIN_CODE_REGEX, 'Please provide a valid 6-digit Indian PIN code'),
   mapLocation: optionalTrimmedString,
+  latitude: z.preprocess(
+    (val) => (val === undefined || val === null || val === '' ? undefined : Number(val)),
+    z.number().min(-90).max(90).optional()
+  ),
+  longitude: z.preprocess(
+    (val) => (val === undefined || val === null || val === '' ? undefined : Number(val)),
+    z.number().min(-180).max(180).optional()
+  ),
 
   fssaiNumber: z
     .string({ required_error: 'FSSAI registration / licence number is required' })

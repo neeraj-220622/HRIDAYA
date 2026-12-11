@@ -11,6 +11,7 @@ import {
 import { Link } from 'react-router-dom';
 import { Button } from '../../components/common/Button';
 import { Card } from '../../components/common/Card';
+import { CardRefreshButton } from '../../components/common/CardRefreshButton';
 import { useAuth } from '../../context/AuthContext';
 import { InstitutionDashboardLayout } from './i-InstitutionDashboardLayout';
 import {
@@ -21,7 +22,7 @@ import {
 } from './i-NeedStatusBadge';
 import { parseInstitutionServiceError } from './i-institution.service';
 import { INSTITUTION_ROUTES } from './i-institution.routes';
-import { fetchInstitutionNeeds } from './i-need.service';
+import { fetchInstitutionNeedById, fetchInstitutionNeeds } from './i-need.service';
 import {
   formatNeedDate,
   type InstitutionNeed,
@@ -36,6 +37,7 @@ const FILTER_TABS: ReadonlyArray<{
 }> = [
   { id: 'OPEN_GROUP', label: 'Active', countKey: 'active' },
   { id: 'FULFILLED', label: 'Fulfilled', countKey: 'fulfilled' },
+  { id: 'EXPIRED', label: 'Expired', countKey: 'expired' },
   { id: 'CLOSED', label: 'Closed', countKey: 'closed' },
   { id: 'ALL', label: 'All Requests', countKey: 'all' },
 ];
@@ -151,7 +153,7 @@ function NeedsListContent() {
                       : 'bg-[#FCF4EE] text-[#8A6A5C]'
                   }`}
                 >
-                  {counts[tab.countKey]}
+                  {counts[tab.countKey] ?? 0}
                 </span>
               </button>
             );
@@ -192,9 +194,11 @@ function NeedsListContent() {
                   ? 'No active requirements right now'
                   : activeTab === 'FULFILLED'
                     ? 'No fulfilled requirements yet'
-                    : activeTab === 'CLOSED'
-                      ? 'No closed requirements'
-                      : 'No requirements published yet'}
+                    : activeTab === 'EXPIRED'
+                      ? 'No expired requirements'
+                      : activeTab === 'CLOSED'
+                        ? 'No closed requirements'
+                        : 'No requirements published yet'}
               </h2>
               <p className="max-w-xl text-xs leading-relaxed text-[#8A6A5C] sm:text-sm">
                 {activeTab === 'OPEN_GROUP' || activeTab === 'ALL'
@@ -232,7 +236,21 @@ function NeedsListContent() {
                     <NeedCategoryPill category={need.category} />
                     <NeedUrgencyBadge urgency={need.urgency} />
                   </div>
-                  <NeedStatusBadge status={need.status} />
+                  <div className="flex items-center gap-2">
+                    <CardRefreshButton
+                      compact
+                      onRefresh={async () => {
+                        const detail = await fetchInstitutionNeedById(need.id);
+                        setNeeds((prev) =>
+                          prev.map((item) =>
+                            item.id === need.id ? detail.need : item
+                          )
+                        );
+                      }}
+                      title="Refresh request progress"
+                    />
+                    <NeedStatusBadge status={need.status} />
+                  </div>
                 </div>
 
                 <div>
@@ -243,7 +261,11 @@ function NeedsListContent() {
                     {need.title}
                   </Link>
                   <p className="mt-1 text-xs font-semibold text-[#8A6A5C]">
-                    Item: {need.itemName}
+                    {need.items && need.items.length > 1
+                      ? `${need.items.length} requested items: ${need.items
+                          .map((it) => it.itemName)
+                          .join(', ')}`
+                      : `Item: ${need.itemName}`}
                   </p>
                 </div>
 

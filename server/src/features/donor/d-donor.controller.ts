@@ -28,12 +28,15 @@ import {
   scheduleDrivePickup,
   skipOnboardingForDonor,
   updateCommunityMemberStatus,
+  updateDonorLocation,
 } from './d-donor.service';
 import {
   createCommunitySchema,
   createDonationSchema,
   createDriveSchema,
   createOccasionSchema,
+  donorLocationQuerySchema,
+  donorLocationSchema,
   donorOnboardingSchema,
   driveInventorySchema,
   drivePickupSchema,
@@ -52,14 +55,28 @@ function requireDonorId(req: Request): string {
 
 export const getWorkspace = asyncHandler(
   async (req: Request, res: Response): Promise<void> => {
+    const locationQuery = donorLocationQuerySchema.parse(req.query);
     const data = await getDonorWorkspaceData(
       requireDonorId(req),
-      req.user?.role
+      req.user?.role,
+      locationQuery
     );
     res.status(200).json({
       success: true,
       message: 'Donor workspace loaded successfully',
       data,
+    });
+  }
+);
+
+export const patchDonorLocation = asyncHandler(
+  async (req: Request, res: Response): Promise<void> => {
+    const input = donorLocationSchema.parse(req.body);
+    const location = await updateDonorLocation(requireDonorId(req), input);
+    res.status(200).json({
+      success: true,
+      message: 'Donor location updated successfully',
+      data: location,
     });
   }
 );
@@ -101,7 +118,7 @@ export const skipOnboarding = asyncHandler(
 export const getNeeds = asyncHandler(
   async (req: Request, res: Response): Promise<void> => {
     const query = listNeedsQuerySchema.parse(req.query);
-    const needs = await listDonorNeeds(query);
+    const needs = await listDonorNeeds(query, req.user?.id);
     res.status(200).json({
       success: true,
       message: 'Needs fetched successfully',
@@ -112,7 +129,12 @@ export const getNeeds = asyncHandler(
 
 export const getNeedByIdController = asyncHandler(
   async (req: Request, res: Response): Promise<void> => {
-    const need = await getNeedById(String(req.params.id));
+    const locationQuery = donorLocationQuerySchema.parse(req.query);
+    const need = await getNeedById(
+      String(req.params.id),
+      req.user?.id,
+      locationQuery
+    );
     res.status(200).json({
       success: true,
       message: 'Need fetched successfully',

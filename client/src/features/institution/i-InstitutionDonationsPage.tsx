@@ -275,7 +275,10 @@ function ContributionsListContent() {
                     <ContributionKindBadge kind={item.donationKind} />
                     <ContributionSourceBadge sourceType={item.sourceType} />
                   </div>
-                  <ContributionStatusBadge status={item.status} />
+                  <ContributionStatusBadge
+                    status={item.status}
+                    pickupCoordination={item.pickupCoordination}
+                  />
                 </div>
 
                 <div>

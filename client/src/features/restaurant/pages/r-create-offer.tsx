@@ -200,7 +200,9 @@ export function RestaurantCreateOfferPage() {
 
     setIsSubmitting(true);
     try {
-      const selectedNeed = matchingNeeds.find((n) => n.id === targetNeedId);
+      const selectedNeed = matchingNeeds.find(
+        (n) => (n.targetNeedItemId || n.id) === targetNeedId || n.id === targetNeedId
+      );
       const { offer, deduplicated } = await createFoodOffer({
         itemName: itemName.trim(),
         foodCategory,
@@ -216,7 +218,10 @@ export function RestaurantCreateOfferPage() {
         pickupAddress: pickupAddress.trim(),
         pickupWindowLabel: pickupWindowLabel.trim() || undefined,
         preferredDeliveryMethod,
-        targetNeedId: selectedNeed ? selectedNeed.id : undefined,
+        targetNeedId: selectedNeed ? selectedNeed.targetNeedId || selectedNeed.id : undefined,
+        ...(selectedNeed?.targetNeedItemId
+          ? { targetNeedItemId: selectedNeed.targetNeedItemId }
+          : {}),
         targetInstitutionId: selectedNeed ? selectedNeed.institutionId : undefined,
         saveAsDraft,
         photoFile,
@@ -511,8 +516,12 @@ export function RestaurantCreateOfferPage() {
               >
                 <option value="">Open to All Verified Institutions</option>
                 {matchingNeeds.map((need) => (
-                  <option key={need.id} value={need.id}>
-                    {need.institutionName} — {need.title} ({need.unallocatedRemaining}{' '}
+                  <option
+                    key={need.itemId || need.id}
+                    value={need.targetNeedItemId || need.id}
+                  >
+                    {need.institutionName} — {need.title}
+                    {need.itemName ? ` (${need.itemName})` : ''} ({need.unallocatedRemaining}{' '}
                     {need.unit})
                   </option>
                 ))}

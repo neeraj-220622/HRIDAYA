@@ -16,6 +16,7 @@ import {
   getWorkspace,
   joinCommunity,
   patchCommunityMember,
+  patchDonorLocation,
   patchDriveComplete,
   patchDriveInventory,
   patchDrivePickup,
@@ -41,6 +42,7 @@ router.use(authenticate);
 
 // Scoped workspace snapshot & community-representative supported routes
 router.get('/workspace', donorOrCommunityRep, getWorkspace);
+router.patch('/location', donorOrCommunityRep, patchDonorLocation);
 
 // Individual Donor Aadhaar KYC onboarding — strictly DONOR only
 router.get('/onboarding', donorOnly, getOnboarding);

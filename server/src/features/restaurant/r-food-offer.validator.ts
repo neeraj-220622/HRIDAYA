@@ -87,6 +87,7 @@ export const createFoodOfferSchema = z
       .optional()
       .default('INSTITUTION_PICKUP'),
     targetNeedId: objectIdStringSchema.optional(),
+    targetNeedItemId: objectIdStringSchema.optional(),
     targetInstitutionId: objectIdStringSchema.optional(),
     saveAsDraft: z.preprocess(parseBooleanInput, z.boolean().optional()).default(false),
     idempotencyKey: z.string().trim().min(4).max(120).optional(),
@@ -118,6 +119,7 @@ export const updateFoodOfferSchema = z
     pickupWindowLabel: z.string().trim().max(160).optional(),
     preferredDeliveryMethod: z.enum(FOOD_DELIVERY_METHODS).optional(),
     targetNeedId: objectIdStringSchema.nullable().optional(),
+    targetNeedItemId: objectIdStringSchema.nullable().optional(),
     targetInstitutionId: objectIdStringSchema.nullable().optional(),
     publish: z.preprocess(parseBooleanInput, z.boolean().optional()),
   })
@@ -128,6 +130,7 @@ export type UpdateFoodOfferInput = z.infer<typeof updateFoodOfferSchema>;
 export const submitOfferToNeedSchema = z
   .object({
     targetNeedId: objectIdStringSchema.optional(),
+    targetNeedItemId: objectIdStringSchema.optional(),
     targetInstitutionId: objectIdStringSchema.optional(),
   })
   .strict()

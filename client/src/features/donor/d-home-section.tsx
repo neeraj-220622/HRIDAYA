@@ -8,6 +8,7 @@ import {
   MapPin,
   Users,
 } from 'lucide-react';
+import { formatDonorDistance } from './d-donor.service';
 import type {
   DonorNeedPreview,
   SpecialOccasionRequestPreview,
@@ -177,10 +178,8 @@ export function DonorHomeSection({
                   </p>
                   <p className="inline-flex items-center gap-1 text-xs text-[#8A6A5C]">
                     <MapPin className="h-3 w-3 text-[#B85F38]" aria-hidden="true" />
-                    {need.area}, {need.city}
-                    {typeof need.distanceKm === 'number'
-                      ? ` · ${need.distanceKm} km away`
-                      : ''}
+                    {need.area}, {need.city} ·{' '}
+                    {formatDonorDistance(need.distanceKm, need.distanceLabel)}
                   </p>
                 </div>
                 <ChevronRight

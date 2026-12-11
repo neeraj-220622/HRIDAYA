@@ -14,6 +14,7 @@ import {
   createDriveApi,
   createOccasionApi,
   fetchCommunityDetailsApi,
+  fetchNeedByIdApi,
   getDonorApiErrorMessage,
   getDonorOnboardingState,
   joinCommunityApi,
@@ -22,6 +23,7 @@ import {
   scheduleDrivePickupApi,
   submitDonationApi,
   updateCommunityMemberApi,
+  updateDonorLocationApi,
 } from './d-donor.service';
 import type {
   CommunityDrivePreview,
@@ -69,6 +71,10 @@ export function DonorDashboard() {
   const [occasionRequests, setOccasionRequests] = useState<
     SpecialOccasionRequestPreview[]
   >([]);
+  const [donorLocation, setDonorLocation] = useState<{
+    latitude: number;
+    longitude: number;
+  } | null>(null);
   const [isLoadingData, setIsLoadingData] = useState(true);
   const [hasLoadedWorkspace, setHasLoadedWorkspace] = useState(false);
   const [workspaceError, setWorkspaceError] = useState<string | null>(null);
@@ -114,6 +120,9 @@ export function DonorDashboard() {
       setDrives(snapshot.drives);
       setDonations(snapshot.donations);
       setOccasionRequests(snapshot.occasionRequests);
+      if (snapshot.donorLocation) {
+        setDonorLocation(snapshot.donorLocation);
+      }
       setHasLoadedWorkspace(true);
     } catch (error: unknown) {
       setWorkspaceError(
@@ -412,6 +421,46 @@ export function DonorDashboard() {
     }
   };
 
+  const handleRefreshSingleNeed = useCallback(
+    async (needId: string) => {
+      const fresh = await fetchNeedByIdApi(
+        needId,
+        donorLocation
+          ? { lat: donorLocation.latitude, lng: donorLocation.longitude }
+          : undefined
+      );
+      setNeeds((prev) => prev.map((n) => (n.id === needId ? fresh : n)));
+    },
+    [donorLocation]
+  );
+
+  const handleRequestLocation = useCallback(async () => {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setWorkspaceError('Browser geolocation is unavailable in this environment.');
+      return;
+    }
+
+    const position = await new Promise<GeolocationPosition>((resolve, reject) => {
+      navigator.geolocation.getCurrentPosition(resolve, reject, {
+        enableHighAccuracy: true,
+        timeout: 10000,
+      });
+    });
+
+    const coords = {
+      latitude: position.coords.latitude,
+      longitude: position.coords.longitude,
+    };
+    await updateDonorLocationApi(coords);
+    setDonorLocation(coords);
+    const snapshot = await loadDonorWorkspaceSnapshot(user?.id, {
+      lat: coords.latitude,
+      lng: coords.longitude,
+    });
+    setNeeds(snapshot.needs);
+    setInstitutions(snapshot.institutions);
+  }, [user?.id]);
+
   return (
     <div className="relative flex min-h-screen flex-col overflow-x-hidden bg-[#F6E8DF] pb-16 text-[#2B1A12] md:pb-0">
       <DonorBackgroundBubbles />
@@ -517,10 +566,13 @@ export function DonorDashboard() {
               <NeedsBrowser
                 needs={needs}
                 donorName={donorDisplayName}
+                donorLocation={donorLocation}
                 activeCommunities={activeCommunities}
                 selectedNeed={selectedNeed}
                 initialCommunityId={preselectedCommunityId}
                 onSelectNeed={(need) => setSelectedNeedId(need ? need.id : null)}
+                onRefreshNeed={handleRefreshSingleNeed}
+                onRequestLocation={handleRequestLocation}
                 onSubmitDonation={handleSubmitDonation}
               />
             )}
@@ -583,6 +635,11 @@ export function DonorDashboard() {
                 onSelectDonation={setSelectedDonationId}
                 onScheduleDelivery={handleScheduleDelivery}
                 onConfirmReceipt={handleConfirmReceipt}
+                onDonationUpdated={(updated) =>
+                  setDonations((prev) =>
+                    prev.map((d) => (d.id === updated.id ? updated : d))
+                  )
+                }
               />
             )}
 

@@ -1,3 +1,5 @@
+import type { SafePickupCoordinationDto } from '../../types/pickup';
+
 export type DonorWorkspaceTab =
   | 'home'
   | 'explore'
@@ -68,9 +70,25 @@ export interface VerifiedInstitutionPreview {
   area: string;
   city: string;
   residentLabel: string;
-  distanceKm?: number;
+  distanceKm?: number | null;
+  distanceLabel?: string;
+  location?: { latitude: number; longitude: number } | null;
   needsSummary: string[];
   verified: boolean;
+}
+
+export interface DonorNeedRequestItemPreview {
+  id: string;
+  itemName: string;
+  category: string;
+  description: string;
+  quantityRequired: number;
+  reservedQuantity: number;
+  fulfilledQuantity: number;
+  remainingQuantity: number;
+  availableQuantity: number;
+  unit: string;
+  status: string;
 }
 
 export interface DonorNeedPreview {
@@ -82,13 +100,18 @@ export interface DonorNeedPreview {
   institutionType: InstitutionType;
   city: string;
   area: string;
-  distanceKm?: number;
+  distanceKm?: number | null;
+  distanceLabel?: string;
   description: string;
   urgency: NeedUrgency;
   unit: string;
   requiredQuantity: number;
   remainingQuantity: number;
-  status?: 'OPEN' | 'FULFILLED';
+  isMultiItem?: boolean;
+  items?: DonorNeedRequestItemPreview[];
+  requiredByDate?: string;
+  deadlineTimezone?: string;
+  status?: 'OPEN' | 'FULFILLED' | 'EXPIRED';
   occasionTag?: string;
   occasionType?: string;
 }
@@ -148,6 +171,7 @@ export interface DonorDonationPreview {
   donationKind?: DonationKind;
   donorId?: string;
   needId: string;
+  needItemId?: string;
   needTitle: string;
   itemName?: string;
   category: string;
@@ -174,6 +198,7 @@ export interface DonorDonationPreview {
   note?: string;
   hasPhoto?: boolean;
   photoUrl?: string;
+  pickupCoordination?: SafePickupCoordinationDto;
 }
 
 export interface OccasionScheduleItem {
@@ -202,6 +227,8 @@ export type SubmitDonationDraft =
   | {
       donationKind?: 'NEED_FULFILMENT';
       needId: string;
+      needItemId?: string;
+      unit?: string;
       quantity: number;
       contributionType: DonationContributionType;
       communityId?: string;

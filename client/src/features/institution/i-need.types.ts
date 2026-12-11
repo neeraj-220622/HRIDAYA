@@ -32,11 +32,33 @@ export const NEED_STATUSES = [
   'ACTIVE',
   'PARTIALLY_FULFILLED',
   'FULFILLED',
+  'EXPIRED',
   'CLOSED',
 ] as const;
 export type NeedStatus = (typeof NEED_STATUSES)[number];
 
-export type NeedTabFilter = 'ALL' | 'OPEN_GROUP' | 'FULFILLED' | 'CLOSED';
+export type NeedTabFilter =
+  | 'ALL'
+  | 'OPEN_GROUP'
+  | 'FULFILLED'
+  | 'EXPIRED'
+  | 'CLOSED';
+
+export interface NeedRequestItem {
+  id: string;
+  itemName: string;
+  category: NeedCategory;
+  description: string;
+  quantityRequired: number;
+  reservedQuantity: number;
+  fulfilledQuantity: number;
+  remainingQuantity: number;
+  availableQuantity: number;
+  unit: NeedUnit;
+  status: NeedStatus;
+  createdAt: string;
+  updatedAt: string;
+}
 
 export interface InstitutionNeed {
   id: string;
@@ -47,12 +69,18 @@ export interface InstitutionNeed {
   description: string;
   additionalDetails: string;
   quantityRequired: number;
+  reservedQuantity?: number;
   fulfilledQuantity: number;
   remainingQuantity: number;
+  availableQuantity?: number;
   unit: NeedUnit;
   urgency: NeedUrgency;
   status: NeedStatus;
+  isMultiItem?: boolean;
+  items?: NeedRequestItem[];
   requiredByDate: string;
+  deadlineTimezone?: string;
+  expiredAt?: string | null;
   closedAt: string | null;
   closeReason: string | null;
   createdAt: string;
@@ -63,6 +91,7 @@ export interface NeedListCounts {
   all: number;
   active: number;
   fulfilled: number;
+  expired?: number;
   closed: number;
 }
 
@@ -73,6 +102,8 @@ export interface InstitutionNeedListData {
 
 export interface NeedContributionItem {
   id: string;
+  needItemId?: string | null;
+  itemName?: string | null;
   donorName: string;
   quantity: number;
   unit: string;
@@ -86,16 +117,27 @@ export interface InstitutionNeedDetailData {
   contributionSummaryAvailable: boolean;
 }
 
-export interface CreateNeedPayload {
-  title: string;
-  category: NeedCategory;
+export interface CreateNeedItemPayload {
+  itemId?: string;
   itemName: string;
-  description: string;
-  additionalDetails?: string;
+  category: NeedCategory;
+  description?: string;
   quantityRequired: number;
   unit: NeedUnit;
+}
+
+export interface CreateNeedPayload {
+  title: string;
+  category?: NeedCategory;
+  itemName?: string;
+  description: string;
+  additionalDetails?: string;
+  quantityRequired?: number;
+  unit?: NeedUnit;
+  items?: CreateNeedItemPayload[];
   urgency: NeedUrgency;
   requiredByDate: string;
+  requiredByTime?: string;
 }
 
 export type UpdateNeedPayload = Partial<CreateNeedPayload>;
@@ -151,6 +193,10 @@ export const NEED_STATUS_META: Record<
   FULFILLED: {
     label: 'Fulfilled',
     badgeClass: 'border-[#3A7D56]/35 bg-[#E7F3EC] text-[#225839]',
+  },
+  EXPIRED: {
+    label: 'Expired',
+    badgeClass: 'border-amber-300 bg-amber-50 text-amber-900',
   },
   CLOSED: {
     label: 'Closed',

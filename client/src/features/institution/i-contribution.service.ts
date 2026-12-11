@@ -6,6 +6,7 @@ import type {
   InstitutionContributionDetailData,
   InstitutionContributionListData,
   InstitutionHistoryData,
+  InstitutionRequestHistoryGroup,
 } from './i-contribution.types';
 
 interface ApiEnvelope<T> {
@@ -150,4 +151,21 @@ export async function fetchInstitutionHistory(): Promise<InstitutionHistoryData>
   }
 
   return body.data;
+}
+
+export async function fetchInstitutionRequestHistory(
+  needId: string
+): Promise<InstitutionRequestHistoryGroup> {
+  const response = await api.get<
+    ApiEnvelope<{ requestHistory: InstitutionRequestHistoryGroup }>
+  >(`/institutions/needs/${needId}/history`);
+  const body = response.data;
+
+  if (!body?.success || !body.data?.requestHistory) {
+    throw new Error(
+      body?.message || 'Unexpected response while loading request history.'
+    );
+  }
+
+  return body.data.requestHistory;
 }

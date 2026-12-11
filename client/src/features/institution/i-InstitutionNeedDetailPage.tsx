@@ -15,6 +15,7 @@ import {
 import { Link, useLocation, useParams } from 'react-router-dom';
 import { Button } from '../../components/common/Button';
 import { Card } from '../../components/common/Card';
+import { CardRefreshButton } from '../../components/common/CardRefreshButton';
 import { useAuth } from '../../context/AuthContext';
 import { InstitutionDashboardLayout } from './i-InstitutionDashboardLayout';
 import { NeedForm } from './i-NeedForm';
@@ -214,6 +215,10 @@ function NeedDetailContent({
           <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
           Back to My Requests
         </Link>
+        <CardRefreshButton
+          onRefresh={loadDetail}
+          title="Refresh latest request item progress and contributions"
+        />
       </div>
 
       {bannerMessage && (
@@ -391,6 +396,66 @@ function NeedDetailContent({
                 </div>
               </div>
 
+              {need.items && need.items.length > 0 && (
+                <div className="space-y-3 rounded-2xl border border-[#EBD4C6] bg-[#F6E8DF]/50 p-5">
+                  <h2 className="font-display text-lg text-[#2B1A12]">
+                    Requested Items Breakdown ({need.items.length})
+                  </h2>
+                  <div className="space-y-2.5">
+                    {need.items.map((item) => {
+                      const pct =
+                        item.quantityRequired > 0
+                          ? Math.min(
+                              100,
+                              Math.round(
+                                (item.fulfilledQuantity / item.quantityRequired) * 100
+                              )
+                            )
+                          : 0;
+                      return (
+                        <div
+                          key={item.id}
+                          className="rounded-xl border border-[#EBD4C6] bg-[#FCF4EE] p-3.5 text-xs"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="font-bold text-[#2B1A12]">
+                              {item.itemName}{' '}
+                              <span className="font-medium text-[#8A6A5C]">
+                                ({item.category})
+                              </span>
+                            </span>
+                            <NeedStatusBadge status={item.status} />
+                          </div>
+                          {item.description && (
+                            <p className="mt-1 text-[11px] text-[#8A6A5C]">
+                              {item.description}
+                            </p>
+                          )}
+                          <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[#F2D9C9]">
+                            <div
+                              className="h-full rounded-full bg-[#B85F38]"
+                              style={{ width: `${pct}%` }}
+                            />
+                          </div>
+                          <div className="mt-1.5 flex flex-wrap justify-between gap-2 text-[11px] text-[#6E5043]">
+                            <span>
+                              Fulfilled: <strong>{item.fulfilledQuantity}</strong> · Reserved:{' '}
+                              <strong>{item.reservedQuantity}</strong> · Open:{' '}
+                              <strong className="text-[#B85F38]">
+                                {item.availableQuantity}
+                              </strong>
+                            </span>
+                            <span>
+                              Target: {item.quantityRequired} {item.unit} ({pct}%)
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
               <div className="space-y-3">
                 <h2 className="font-display text-lg text-[#2B1A12]">
                   Description &amp; Notes
@@ -421,10 +486,17 @@ function NeedDetailContent({
                 <div className="flex items-center justify-between gap-2 border-b border-[#EBD4C6] pb-2.5">
                   <span className="inline-flex items-center gap-1.5 text-[#8A6A5C]">
                     <Calendar className="h-3.5 w-3.5 text-[#B85F38]" aria-hidden="true" />
-                    Required By
+                    Required By (IST)
                   </span>
                   <span className="font-semibold text-[#2B1A12]">
-                    {formatNeedDate(need.requiredByDate)}
+                    {new Intl.DateTimeFormat('en-IN', {
+                      timeZone: 'Asia/Kolkata',
+                      day: '2-digit',
+                      month: 'short',
+                      year: 'numeric',
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    }).format(new Date(need.requiredByDate))}
                   </span>
                 </div>
 
@@ -498,7 +570,10 @@ function NeedDetailContent({
                         className="flex items-center justify-between gap-3 rounded-xl border border-[#EBD4C6] bg-[#FCF4EE] p-3 text-xs"
                       >
                         <div>
-                          <p className="font-semibold text-[#2B1A12]">{item.donorName}</p>
+                          <p className="font-semibold text-[#2B1A12]">
+                            {item.donorName}
+                            {item.itemName ? ` · ${item.itemName}` : ''}
+                          </p>
                           <p className="text-[#8A6A5C]">
                             {item.quantity} {item.unit} · {formatNeedDate(item.createdAt)}
                           </p>

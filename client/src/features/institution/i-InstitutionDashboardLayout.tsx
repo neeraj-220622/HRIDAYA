@@ -8,6 +8,7 @@ import {
 import { Link, Navigate, useLocation } from 'react-router-dom';
 import { Button } from '../../components/common/Button';
 import { Card } from '../../components/common/Card';
+import { NotificationBell } from '../../components/notifications/NotificationBell';
 import {
   InstitutionDesktopNav,
   InstitutionMobileBottomNav,
@@ -115,8 +116,9 @@ export function InstitutionDashboardChrome({
             />
           </div>
 
-          {/* RIGHT: Institution Name + Avatar + Profile Access (Logout removed from header) */}
+          {/* RIGHT: Notification Bell + Institution Name + Avatar + Profile Access */}
           <div className="flex items-center gap-2 justify-self-end">
+            <NotificationBell />
             {onSelectSection ? (
               <button
                 type="button"

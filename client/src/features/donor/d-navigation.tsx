@@ -8,6 +8,7 @@ import {
   Users,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { NotificationBell } from '../../components/notifications/NotificationBell';
 import type { AuthUser } from '../../types/auth';
 import type { DonorWorkspaceTab } from './d-donor.types';
 
@@ -135,6 +136,7 @@ export function DonorNavigation({
           </nav>
 
           <div className="flex items-center gap-2.5">
+            {user && <NotificationBell />}
             {user ? (
               <button
                 type="button"

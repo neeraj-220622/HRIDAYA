@@ -1,5 +1,6 @@
 import { Types } from 'mongoose';
 import { z, ZodError } from 'zod';
+import { getIstDateString, parseIstDeadline } from '../../utils/istTime';
 import {
   NEED_CATEGORIES,
   NEED_UNITS,
@@ -16,71 +17,82 @@ const FORBIDDEN_NEED_CLIENT_FIELDS = [
   'institutionId',
   'createdByUserId',
   'fulfilledQuantity',
+  'reservedQuantity',
   'remainingQuantity',
   'status',
   'approvalStatus',
   'verificationStatus',
+  'expiredAt',
   'closedAt',
   'closedByUserId',
   'createdAt',
   'updatedAt',
 ] as const;
 
-const ISO_DATE_ONLY_REGEX = /^\d{4}-\d{2}-\d{2}$/;
+const TIME_24H_REGEX = /^([01]\d|2[0-3]):([0-5]\d)$/;
 
-function getUtcTodayStart(): Date {
-  const now = new Date();
-  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+function getMaxDeadlineDate(): Date {
+  const maxDate = new Date();
+  maxDate.setUTCFullYear(maxDate.getUTCFullYear() + 2);
+  return maxDate;
 }
 
-function getMaxRequiredByDate(): Date {
-  const today = getUtcTodayStart();
-  return new Date(Date.UTC(today.getUTCFullYear() + 2, today.getUTCMonth(), today.getUTCDate()));
-}
-
-function parseRequiredByDate(raw: unknown, ctx: z.RefinementCtx): Date {
-  if (typeof raw !== 'string' || !raw.trim()) {
-    ctx.addIssue({
+function validateAndParseDeadline(
+  rawDate: unknown,
+  rawTime?: string,
+  ctx?: z.RefinementCtx
+): Date {
+  if (typeof rawDate !== 'string' || !rawDate.trim()) {
+    ctx?.addIssue({
       code: z.ZodIssueCode.custom,
+      path: ['requiredByDate'],
       message: 'Required-by date is required',
     });
     return z.NEVER;
   }
 
-  const trimmed = raw.trim();
-  const parsed = ISO_DATE_ONLY_REGEX.test(trimmed)
-    ? new Date(`${trimmed}T00:00:00.000Z`)
-    : new Date(trimmed);
-
-  if (Number.isNaN(parsed.getTime())) {
-    ctx.addIssue({
+  const parsed = parseIstDeadline(rawDate.trim(), rawTime);
+  if (!parsed || Number.isNaN(parsed.getTime())) {
+    ctx?.addIssue({
       code: z.ZodIssueCode.custom,
-      message: 'Please provide a valid required-by date',
+      path: ['requiredByDate'],
+      message: 'Please provide a valid required-by date and time',
     });
     return z.NEVER;
   }
 
-  const normalizedDay = new Date(
-    Date.UTC(parsed.getUTCFullYear(), parsed.getUTCMonth(), parsed.getUTCDate())
-  );
-
-  if (normalizedDay.getTime() < getUtcTodayStart().getTime()) {
-    ctx.addIssue({
+  const now = new Date();
+  // When only date is provided for today's date in IST, parseIstDeadline yields 23:59:59 IST (> now).
+  // Reject any deadline already in the past (before now) or past today's IST date.
+  const istToday = getIstDateString(now);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(rawDate.trim()) && !rawTime) {
+    if (rawDate.trim() < istToday && parsed.getTime() < now.getTime()) {
+      ctx?.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['requiredByDate'],
+        message: 'Required-by date cannot be in the past',
+      });
+      return z.NEVER;
+    }
+  } else if (parsed.getTime() <= now.getTime()) {
+    ctx?.addIssue({
       code: z.ZodIssueCode.custom,
-      message: 'Required-by date cannot be in the past',
+      path: ['requiredByDate'],
+      message: 'Request deadline date and time cannot be in the past',
     });
     return z.NEVER;
   }
 
-  if (normalizedDay.getTime() > getMaxRequiredByDate().getTime()) {
-    ctx.addIssue({
+  if (parsed.getTime() > getMaxDeadlineDate().getTime()) {
+    ctx?.addIssue({
       code: z.ZodIssueCode.custom,
+      path: ['requiredByDate'],
       message: 'Required-by date cannot be more than 2 years from today',
     });
     return z.NEVER;
   }
 
-  return normalizedDay;
+  return parsed;
 }
 
 function rejectForbiddenNeedClientFields(rawBody: unknown): void {
@@ -163,21 +175,84 @@ const urgencySchema = z.enum(NEED_URGENCIES, {
   }),
 });
 
-const requiredByDateSchema = z.unknown().transform(parseRequiredByDate);
+const requiredByTimeSchema = z
+  .string()
+  .trim()
+  .regex(TIME_24H_REGEX, 'Expiry time must be in 24-hour HH:mm format (IST)');
+
+const needItemInputSchema = z
+  .object({
+    itemId: z
+      .string()
+      .trim()
+      .refine((v) => Types.ObjectId.isValid(v), 'Invalid item ID')
+      .optional(),
+    itemName: itemNameSchema,
+    category: categorySchema,
+    description: z
+      .string()
+      .trim()
+      .max(600, 'Item description cannot exceed 600 characters')
+      .optional(),
+    quantityRequired: quantityRequiredSchema,
+    unit: unitSchema,
+  })
+  .strict();
 
 const createNeedSchema = z
   .object({
     title: titleSchema,
-    category: categorySchema,
-    itemName: itemNameSchema,
+    category: categorySchema.optional(),
+    itemName: itemNameSchema.optional(),
     description: descriptionSchema,
     additionalDetails: additionalDetailsSchema.optional(),
-    quantityRequired: quantityRequiredSchema,
-    unit: unitSchema,
+    quantityRequired: quantityRequiredSchema.optional(),
+    unit: unitSchema.optional(),
+    items: z
+      .array(needItemInputSchema)
+      .min(1, 'At least one request item is required')
+      .max(25, 'A single request cannot exceed 25 items')
+      .optional(),
     urgency: urgencySchema,
-    requiredByDate: requiredByDateSchema,
+    requiredByDate: z.string({ required_error: 'Required-by date is required' }).trim(),
+    requiredByTime: requiredByTimeSchema.optional(),
   })
-  .strict();
+  .strict()
+  .superRefine((data, ctx) => {
+    const hasItems = Array.isArray(data.items) && data.items.length > 0;
+    const hasLegacySingle =
+      data.category !== undefined &&
+      data.itemName !== undefined &&
+      data.quantityRequired !== undefined &&
+      data.unit !== undefined;
+
+    if (!hasItems && !hasLegacySingle) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['items'],
+        message:
+          'Provide either items[] or category, itemName, quantityRequired, and unit',
+      });
+    }
+
+    validateAndParseDeadline(data.requiredByDate, data.requiredByTime, ctx);
+  })
+  .transform((data): CreateNeedInput => {
+    const parsedDeadline = parseIstDeadline(data.requiredByDate, data.requiredByTime)!;
+    return {
+      title: data.title,
+      category: data.category,
+      itemName: data.itemName,
+      description: data.description,
+      additionalDetails: data.additionalDetails,
+      quantityRequired: data.quantityRequired,
+      unit: data.unit,
+      items: data.items,
+      urgency: data.urgency,
+      requiredByDate: parsedDeadline,
+      requiredByTime: data.requiredByTime,
+    };
+  });
 
 const updateNeedSchema = z
   .object({
@@ -188,14 +263,54 @@ const updateNeedSchema = z
     additionalDetails: additionalDetailsSchema.optional(),
     quantityRequired: quantityRequiredSchema.optional(),
     unit: unitSchema.optional(),
+    items: z
+      .array(needItemInputSchema)
+      .min(1, 'At least one request item is required')
+      .max(25, 'A single request cannot exceed 25 items')
+      .optional(),
     urgency: urgencySchema.optional(),
-    requiredByDate: requiredByDateSchema.optional(),
+    requiredByDate: z.string().trim().optional(),
+    requiredByTime: requiredByTimeSchema.optional(),
   })
   .strict()
-  .refine(
-    (payload) => Object.values(payload).some((value) => value !== undefined),
-    'At least one editable field must be provided'
-  );
+  .superRefine((data, ctx) => {
+    const hasField = Object.values(data).some((v) => v !== undefined);
+    if (!hasField) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'At least one editable field must be provided',
+      });
+    }
+    if (data.requiredByDate !== undefined) {
+      validateAndParseDeadline(data.requiredByDate, data.requiredByTime, ctx);
+    } else if (data.requiredByTime !== undefined) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['requiredByDate'],
+        message: 'Required-by date is required when updating expiry time',
+      });
+    }
+  })
+  .transform((data): UpdateNeedInput => ({
+    title: data.title,
+    category: data.category,
+    itemName: data.itemName,
+    description: data.description,
+    additionalDetails: data.additionalDetails,
+    quantityRequired: data.quantityRequired,
+    unit: data.unit,
+    items: data.items,
+    urgency: data.urgency,
+    ...(data.requiredByDate !== undefined
+      ? {
+          requiredByDate: parseIstDeadline(
+            data.requiredByDate,
+            data.requiredByTime
+          )!,
+        }
+      : {}),
+    requiredByTime: data.requiredByTime,
+  }));
 
 const closeNeedSchema = z
   .object({
@@ -215,6 +330,7 @@ const listNeedsQuerySchema = z.object({
       'ACTIVE',
       'PARTIALLY_FULFILLED',
       'FULFILLED',
+      'EXPIRED',
       'CLOSED',
     ])
     .optional(),

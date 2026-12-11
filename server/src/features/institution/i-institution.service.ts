@@ -1,6 +1,10 @@
 import mongoose, { Types } from 'mongoose';
 import { AppError } from '../../middleware/error.middleware';
 import {
+  isValidCoordinates,
+  normalizeCoordinates,
+} from '../../services/location.service';
+import {
   IInstitution,
   IInstitutionAttachedDocument,
   IInstitutionRepresentativeProfile,
@@ -85,6 +89,7 @@ interface InstitutionRecord {
   contactPhone: string;
   residentCapacity?: number;
   address: IInstitution['address'];
+  location?: IInstitution['location'];
   representativeProfile?: Partial<IInstitutionRepresentativeProfile>;
   documents?: IInstitutionAttachedDocument[];
   declarationAccepted?: boolean;
@@ -264,6 +269,22 @@ export function toSafeInstitutionDto(
       postalCode: institution.address.postalCode,
       country: institution.address.country || 'India',
     },
+    ...(institution.location
+      ? {
+          location: {
+            ...(institution.location.area ? { area: institution.location.area } : {}),
+            ...(isValidCoordinates(
+              institution.location.latitude,
+              institution.location.longitude
+            )
+              ? {
+                  latitude: institution.location.latitude,
+                  longitude: institution.location.longitude,
+                }
+              : {}),
+          },
+        }
+      : {}),
     representative: {
       userId: representative.userId,
       fullName: representative.fullName,
@@ -590,9 +611,18 @@ export async function createInstitutionApplication(
         postalCode: input.address.postalCode,
         country: input.address.country?.trim() || 'India',
       },
-      location: {
-        area: input.address.district,
-      },
+      location: (() => {
+        const coords = normalizeCoordinates(
+          input.location?.latitude,
+          input.location?.longitude
+        );
+        return {
+          area: input.location?.area?.trim() || input.address.district,
+          ...(coords
+            ? { latitude: coords.latitude, longitude: coords.longitude }
+            : {}),
+        };
+      })(),
       representatives: [representativeObjectId],
       representativeProfile: {
         userId: representativeObjectId,
@@ -1000,6 +1030,11 @@ export async function updateInstitutionProfile(
     residentCapacity?: number;
     representativeDesignation?: string;
     representativeContactPhone?: string;
+    location?: {
+      area?: string;
+      latitude?: number;
+      longitude?: number;
+    };
   }
 ): Promise<SafeInstitutionApplicationDto> {
   const { representative, institutionObjectId } =
@@ -1023,6 +1058,19 @@ export async function updateInstitutionProfile(
   }
   if (input.representativeContactPhone !== undefined) {
     updateFields['representativeProfile.contactPhone'] = input.representativeContactPhone;
+  }
+  if (input.location !== undefined) {
+    if (input.location.area !== undefined) {
+      updateFields['location.area'] = input.location.area.trim();
+    }
+    const coords = normalizeCoordinates(
+      input.location.latitude,
+      input.location.longitude
+    );
+    if (coords) {
+      updateFields['location.latitude'] = coords.latitude;
+      updateFields['location.longitude'] = coords.longitude;
+    }
   }
 
   const updatedInstitution = (await Institution.findOneAndUpdate(

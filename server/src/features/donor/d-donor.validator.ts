@@ -77,7 +77,41 @@ export const donorOnboardingSchema = z.object({
     .trim()
     .min(10, 'Address must be at least 10 characters')
     .max(500, 'Address cannot exceed 500 characters'),
+  city: z.string().trim().min(1).max(100).optional(),
+  locationLabel: z.string().trim().min(1).max(150).optional(),
+  latitude: z.number().min(-90).max(90).optional(),
+  longitude: z.number().min(-180).max(180).optional(),
 });
+
+const optionalQueryCoordinate = (min: number, max: number) =>
+  z.preprocess((val) => {
+    if (val === undefined || val === null || val === '') return undefined;
+    const parsed = Number(val);
+    return Number.isFinite(parsed) ? parsed : val;
+  }, z.number().min(min).max(max).optional());
+
+export const donorLocationQuerySchema = z.object({
+  lat: optionalQueryCoordinate(-90, 90),
+  lng: optionalQueryCoordinate(-180, 180),
+});
+
+export const donorLocationSchema = z
+  .object({
+    latitude: z
+      .number({ required_error: 'Latitude is required' })
+      .min(-90, 'Latitude must be between -90 and 90')
+      .max(90, 'Latitude must be between -90 and 90'),
+    longitude: z
+      .number({ required_error: 'Longitude is required' })
+      .min(-180, 'Longitude must be between -180 and 180')
+      .max(180, 'Longitude must be between -180 and 180'),
+    city: z.string().trim().min(1).max(100).optional(),
+    locationLabel: z.string().trim().min(1).max(150).optional(),
+  })
+  .refine(
+    (loc) => !(loc.latitude === 0 && loc.longitude === 0),
+    'Valid coordinates cannot both be 0'
+  );
 
 export const listNeedsQuerySchema = z.object({
   category: z.string().trim().min(1).optional(),
@@ -86,6 +120,8 @@ export const listNeedsQuerySchema = z.object({
   occasion: z.enum(['true', 'false']).optional(),
   search: z.string().trim().optional(),
   city: z.string().trim().min(1).optional(),
+  lat: optionalQueryCoordinate(-90, 90),
+  lng: optionalQueryCoordinate(-180, 180),
 });
 
 export const listCommunitiesQuerySchema = z.object({
@@ -118,6 +154,7 @@ export const createDonationSchema = z
   .object({
     donationKind: z.enum(DONATION_KINDS).optional().default('NEED_FULFILMENT'),
     needId: objectIdSchema.optional(),
+    needItemId: objectIdSchema.optional(),
     institutionId: objectIdSchema.optional(),
     itemName: z
       .string()
@@ -152,6 +189,7 @@ export const createDonationSchema = z
     return {
       donationKind: resolvedKind,
       needId: data.needId,
+      needItemId: data.needItemId,
       institutionId: data.institutionId,
       itemName: data.itemName,
       category: data.category,
@@ -325,6 +363,8 @@ export const createOccasionSchema = z.object({
   institutionId: objectIdSchema,
 });
 
+export type DonorLocationInput = z.infer<typeof donorLocationSchema>;
+export type DonorLocationQueryInput = z.infer<typeof donorLocationQuerySchema>;
 export type ListNeedsQueryInput = z.infer<typeof listNeedsQuerySchema>;
 export type ListCommunitiesQueryInput = z.infer<typeof listCommunitiesQuerySchema>;
 export type DonorOnboardingInput = z.infer<typeof donorOnboardingSchema>;

@@ -24,6 +24,7 @@ export interface CreateInstitutionApplicationInput {
   description?: string;
   residentCapacity: number;
   address: InstitutionOnboardingAddressInput;
+  location?: SafeInstitutionLocationDto;
   representativeDesignation: string;
   representativeContactPhone?: string;
   documentIds: string[];
@@ -79,6 +80,12 @@ export interface SafeVerificationTrackingDto {
   decidedAt: string | null;
 }
 
+export interface SafeInstitutionLocationDto {
+  area?: string;
+  latitude?: number;
+  longitude?: number;
+}
+
 export interface SafeInstitutionApplicationDto {
   id: string;
   name: string;
@@ -89,6 +96,7 @@ export interface SafeInstitutionApplicationDto {
   contactPhone: string;
   residentCapacity: number | null;
   address: SafeInstitutionAddressDto;
+  location?: SafeInstitutionLocationDto;
   representative: SafeInstitutionRepresentativeDto;
   documents: SafeInstitutionDocumentDto[];
   declarationAccepted: boolean;

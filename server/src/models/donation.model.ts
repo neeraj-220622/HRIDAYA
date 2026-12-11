@@ -1,4 +1,8 @@
 import { HydratedDocument, Schema, Types, model } from 'mongoose';
+import {
+  type IPickupCoordination,
+  pickupCoordinationSchema,
+} from './pickupCoordination.subschema';
 
 export const DONATION_KINDS = ['NEED_FULFILMENT', 'DIRECT_OFFER'] as const;
 export type DonationKind = (typeof DONATION_KINDS)[number];
@@ -77,6 +81,7 @@ export interface IDonation {
   institutionName: string;
   institutionAddress: string;
   needId?: Types.ObjectId | null;
+  needItemId?: Types.ObjectId | null;
   needTitle: string;
   itemName?: string | null;
   category: string;
@@ -95,6 +100,7 @@ export interface IDonation {
   scheduledTimeSlot?: string | null;
   submittedAtLabel: string;
   pickupDetails?: IDonationPickupDetails | null;
+  pickupCoordination?: IPickupCoordination | null;
   photoDocument?: IDonationPhotoDocument | null;
   idempotencyKey?: string | null;
   acceptedAt?: Date | null;
@@ -178,6 +184,10 @@ const donationSchema = new Schema<IDonation>(
     needId: {
       type: Schema.Types.ObjectId,
       ref: 'Need',
+      default: null,
+    },
+    needItemId: {
+      type: Schema.Types.ObjectId,
       default: null,
     },
     needTitle: {
@@ -270,6 +280,10 @@ const donationSchema = new Schema<IDonation>(
     },
     pickupDetails: {
       type: pickupDetailsSchema,
+      default: null,
+    },
+    pickupCoordination: {
+      type: pickupCoordinationSchema,
       default: null,
     },
     photoDocument: {

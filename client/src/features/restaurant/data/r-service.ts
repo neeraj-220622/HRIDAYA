@@ -31,6 +31,22 @@ export function getRestaurantApiErrorMessage(
   return error instanceof Error && error.message ? error.message : fallback;
 }
 
+export function formatRestaurantDistance(
+  distanceKm?: number | null,
+  distanceLabel?: string
+): string {
+  if (typeof distanceKm === 'number' && Number.isFinite(distanceKm)) {
+    if (distanceLabel && distanceLabel.trim()) {
+      return distanceLabel;
+    }
+    if (distanceKm < 1) {
+      return `${Math.max(1, Math.round(distanceKm * 1000))} m`;
+    }
+    return `${Number(distanceKm.toFixed(1))} km`;
+  }
+  return 'Distance unavailable';
+}
+
 function mapFoodOfferStatusToDonationStatus(
   status: RestaurantFoodOffer['offerStatus']
 ): RestaurantDonation['status'] {
@@ -43,11 +59,14 @@ function mapFoodOfferStatusToDonationStatus(
       return 'IN_PROGRESS';
     case 'RECEIPT_CONFIRMED':
       return 'COMPLETED';
+    case 'CANCELLED':
+      return 'CANCELLED';
+    case 'REJECTED':
+      return 'REJECTED';
+    case 'EXPIRED':
+      return 'EXPIRED';
     case 'DRAFT':
     case 'PUBLISHED':
-    case 'REJECTED':
-    case 'CANCELLED':
-    case 'EXPIRED':
     default:
       return 'PENDING_APPROVAL';
   }
@@ -89,9 +108,11 @@ export function mapFoodOfferToDonationCard(
         ? 'WE_DELIVER'
         : 'INSTITUTION_PICKUP',
     status: mappedStatus,
+    offerStatus: offer.offerStatus,
     statusLabel: offer.offerStatus.replace(/_/g, ' '),
     submittedAtLabel: submittedLabel,
-    isDemo: true,
+    cancelledAt: offer.cancelledAt ?? null,
+    cancellationReason: offer.cancellationReason,
     deliverySchedule: offer.pickupDetails
       ? {
           date: offer.pickupDetails.scheduledDate,
@@ -167,14 +188,22 @@ function mapMatchingNeedToFoodRequestItem(
   const urgency: FoodRequestItem['urgency'] =
     need.urgency === 'HIGH' ? 'URGENT' : need.urgency === 'MEDIUM' ? 'HIGH' : 'MEDIUM';
 
+  const distKm =
+    typeof need.distanceKm === 'number' && Number.isFinite(need.distanceKm)
+      ? need.distanceKm
+      : null;
+
   return {
-    id: need.id,
+    id: need.targetNeedId || need.id,
+    targetNeedId: need.targetNeedId || need.id,
+    targetNeedItemId: need.targetNeedItemId ?? null,
+    itemName: need.itemName,
     institutionId: need.institutionId,
     institutionName: need.institutionName,
     institutionCategory: need.institutionType,
     institutionTypeLabel:
       need.institutionType === 'ORPHANAGE' ? 'Orphanage' : 'Old-Age Home',
-    foodTitle: need.title,
+    foodTitle: need.itemName ? `${need.title} (${need.itemName})` : need.title,
     foodCategory: mappedCategory,
     foodCategoryLabel: need.category.replace(/_/g, ' '),
     description: need.description,
@@ -182,7 +211,8 @@ function mapMatchingNeedToFoodRequestItem(
     fulfilledQuantity: Math.max(0, need.quantityRequired - need.unallocatedRemaining),
     remainingQuantity: need.unallocatedRemaining,
     unit: mappedUnit,
-    distanceKm: 4,
+    distanceKm: distKm,
+    distanceLabel: formatRestaurantDistance(distKm, need.distanceLabel),
     urgency,
     needByLabel: new Date(need.requiredByDate).toLocaleDateString('en-IN', {
       day: '2-digit',
@@ -208,7 +238,14 @@ export const restaurantService = {
         categoryLabel:
           n.institutionType === 'ORPHANAGE' ? 'Verified Orphanage' : 'Verified Old-Age Home',
         verified: true,
-        distanceKm: 4,
+        distanceKm:
+          typeof n.distanceKm === 'number' && Number.isFinite(n.distanceKm)
+            ? n.distanceKm
+            : null,
+        distanceLabel: formatRestaurantDistance(
+          n.distanceKm ?? null,
+          n.distanceLabel
+        ),
         about: `Verified institutional care partner in ${n.city || 'Bengaluru'}.`,
         residentsLabel: 'Verified Facility',
         establishedYear: 2026,
@@ -294,6 +331,9 @@ export const restaurantService = {
       }
       formData.append('preferredDeliveryMethod', draft.preferredDeliveryMethod);
       if (draft.targetNeedId) formData.append('targetNeedId', draft.targetNeedId);
+      if (draft.targetNeedItemId) {
+        formData.append('targetNeedItemId', draft.targetNeedItemId);
+      }
       if (draft.targetInstitutionId) {
         formData.append('targetInstitutionId', draft.targetInstitutionId);
       }
@@ -333,6 +373,9 @@ export const restaurantService = {
       ...(draft.pickupWindowLabel ? { pickupWindowLabel: draft.pickupWindowLabel } : {}),
       preferredDeliveryMethod: draft.preferredDeliveryMethod,
       ...(draft.targetNeedId ? { targetNeedId: draft.targetNeedId } : {}),
+      ...(draft.targetNeedItemId
+        ? { targetNeedItemId: draft.targetNeedItemId }
+        : {}),
       ...(draft.targetInstitutionId
         ? { targetInstitutionId: draft.targetInstitutionId }
         : {}),
@@ -369,7 +412,11 @@ export const restaurantService = {
 
   async submitOfferToNeed(
     offerId: string,
-    target: { targetNeedId?: string; targetInstitutionId?: string }
+    target: {
+      targetNeedId?: string;
+      targetNeedItemId?: string;
+      targetInstitutionId?: string;
+    }
   ): Promise<RestaurantFoodOffer> {
     const response = await api.post<{ data: { offer: RestaurantFoodOffer } }>(
       `/food-offers/${offerId}/submit-to-need`,

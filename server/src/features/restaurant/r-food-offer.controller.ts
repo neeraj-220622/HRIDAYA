@@ -189,6 +189,7 @@ export const submitOfferToNeedController = asyncHandler(
       userId: req.user.id,
       offerId: readOfferIdParam(req),
       targetNeedId: input.targetNeedId,
+      targetNeedItemId: input.targetNeedItemId,
       targetInstitutionId: input.targetInstitutionId,
     });
     res.status(200).json({

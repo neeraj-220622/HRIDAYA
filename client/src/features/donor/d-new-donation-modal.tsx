@@ -115,6 +115,7 @@ export function NewDonationModal({
   const [selectedNeedId, setSelectedNeedId] = useState<string>(
     openNeeds[0]?.id ?? ''
   );
+  const [selectedNeedItemId, setSelectedNeedItemId] = useState<string>('');
   const [needQuantityInput, setNeedQuantityInput] = useState<string>('5');
   const [needQuantityError, setNeedQuantityError] = useState<string | undefined>();
 
@@ -133,6 +134,20 @@ export function NewDonationModal({
 
   const selectedNeed =
     openNeeds.find((n) => n.id === selectedNeedId) ?? openNeeds[0] ?? null;
+  const selectedNeedItems = Array.isArray(selectedNeed?.items)
+    ? selectedNeed.items
+    : [];
+  const selectedNeedItem =
+    selectedNeedItems.find((it) => it.id === selectedNeedItemId) ??
+    selectedNeedItems.find((it) => it.availableQuantity > 0) ??
+    selectedNeedItems[0] ??
+    null;
+  const activeNeedMaxQty = selectedNeedItem
+    ? selectedNeedItem.availableQuantity
+    : selectedNeed?.remainingQuantity ?? 0;
+  const activeNeedUnit = selectedNeedItem
+    ? selectedNeedItem.unit
+    : selectedNeed?.unit ?? 'units';
   const selectedDirectInstitution =
     verifiedInstitutions.find((i) => i.id === selectedInstitutionId) ??
     verifiedInstitutions[0] ??
@@ -183,8 +198,8 @@ export function NewDonationModal({
   const presetQuantities = selectedNeed
     ? Array.from(
         new Set(
-          [5, 10, 20, selectedNeed.remainingQuantity].filter(
-            (q) => q >= 1 && q <= selectedNeed.remainingQuantity
+          [5, 10, 20, activeNeedMaxQty].filter(
+            (q) => q >= 1 && q <= activeNeedMaxQty
           )
         )
       ).slice(0, 4)
@@ -230,9 +245,9 @@ export function NewDonationModal({
       setNeedQuantityError('Quantity must be a whole number of at least 1.');
       return;
     }
-    if (parsedQuantity > selectedNeed.remainingQuantity) {
+    if (parsedQuantity > activeNeedMaxQty) {
       setNeedQuantityError(
-        `Cannot exceed remaining need of ${selectedNeed.remainingQuantity} ${selectedNeed.unit}.`
+        `Cannot exceed remaining need of ${activeNeedMaxQty} ${activeNeedUnit}.`
       );
       return;
     }
@@ -249,6 +264,9 @@ export function NewDonationModal({
       const ok = await onSubmitDonation({
         donationKind: 'NEED_FULFILMENT',
         needId: selectedNeed.id,
+        ...(selectedNeedItem
+          ? { needItemId: selectedNeedItem.id, unit: selectedNeedItem.unit }
+          : {}),
         quantity: parsedQuantity,
         contributionType,
         communityId:
@@ -576,8 +594,19 @@ export function NewDonationModal({
                     const nextNeed = openNeeds.find((n) => n.id === e.target.value);
                     setSelectedNeedId(e.target.value);
                     if (nextNeed) {
+                      const nextFirstItem =
+                        nextNeed.items?.find((it) => it.availableQuantity > 0) ??
+                        nextNeed.items?.[0];
+                      setSelectedNeedItemId(nextFirstItem?.id ?? '');
                       setNeedQuantityInput(
-                        String(Math.min(5, nextNeed.remainingQuantity))
+                        String(
+                          Math.min(
+                            5,
+                            nextFirstItem
+                              ? nextFirstItem.availableQuantity
+                              : nextNeed.remainingQuantity
+                          )
+                        )
                       );
                     }
                     setNeedQuantityError(undefined);
@@ -609,9 +638,43 @@ export function NewDonationModal({
                     <MapPin className="h-3 w-3 text-[#B85F38]" aria-hidden="true" />
                     {selectedNeed.area}, {selectedNeed.city} · Remaining:{' '}
                     <strong className="text-[#B85F38]">
-                      {selectedNeed.remainingQuantity} {selectedNeed.unit}
+                      {activeNeedMaxQty} {activeNeedUnit}
                     </strong>
                   </p>
+                  {selectedNeedItems.length > 0 && (
+                    <div className="mt-3">
+                      <label className="mb-1 block text-[11px] font-bold text-[#3A2016]">
+                        Select Requested Item ({selectedNeedItems.length})
+                      </label>
+                      <select
+                        value={selectedNeedItem?.id ?? ''}
+                        onChange={(e) => {
+                          const chosen = selectedNeedItems.find(
+                            (it) => it.id === e.target.value
+                          );
+                          setSelectedNeedItemId(e.target.value);
+                          if (chosen) {
+                            setNeedQuantityInput(
+                              String(Math.min(5, Math.max(1, chosen.availableQuantity)))
+                            );
+                          }
+                          setNeedQuantityError(undefined);
+                        }}
+                        className="h-10 w-full rounded-xl border border-[#EBD4C6] bg-[#FCF4EE] px-3 text-xs font-semibold text-[#2B1A12]"
+                      >
+                        {selectedNeedItems.map((it) => (
+                          <option
+                            key={it.id}
+                            value={it.id}
+                            disabled={it.availableQuantity <= 0}
+                          >
+                            {it.itemName} ({it.category}) — {it.availableQuantity}{' '}
+                            {it.unit} remaining
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -633,17 +696,17 @@ export function NewDonationModal({
                           : 'border-[#EBD4C6] bg-[#F6E8DF] text-[#3A2016] hover:border-[#B85F38]'
                       }`}
                     >
-                      +{preset} {selectedNeed.unit}
+                      +{preset} {activeNeedUnit}
                     </button>
                   ))}
                 </div>
               )}
 
               <Input
-                label={`Quantity (${selectedNeed?.unit ?? 'items'})`}
+                label={`Quantity (${activeNeedUnit})`}
                 type="number"
                 min={1}
-                max={selectedNeed?.remainingQuantity ?? 1}
+                max={activeNeedMaxQty || 1}
                 step={1}
                 value={needQuantityInput}
                 error={needQuantityError}

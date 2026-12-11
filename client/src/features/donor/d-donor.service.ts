@@ -19,12 +19,29 @@ import type {
 
 export interface DonorWorkspaceSnapshot {
   onboarding: DonorOnboardingState;
+  donorLocation?: { latitude: number; longitude: number } | null;
   needs: DonorNeedPreview[];
   institutions: VerifiedInstitutionPreview[];
   communities: DonorCommunityPreview[];
   drives: CommunityDrivePreview[];
   donations: DonorDonationPreview[];
   occasionRequests: SpecialOccasionRequestPreview[];
+}
+
+export function formatDonorDistance(
+  distanceKm?: number | null,
+  distanceLabel?: string
+): string {
+  if (typeof distanceKm === 'number' && Number.isFinite(distanceKm)) {
+    if (distanceLabel && distanceLabel.trim()) {
+      return distanceLabel;
+    }
+    if (distanceKm < 1) {
+      return `${Math.max(1, Math.round(distanceKm * 1000))} m`;
+    }
+    return `${Number(distanceKm.toFixed(1))} km`;
+  }
+  return 'Distance unavailable';
 }
 
 const donorOnboardingCache = new Map<string, DonorOnboardingState>();
@@ -119,14 +136,68 @@ export async function skipDonorOnboardingApi(
 }
 
 export async function loadDonorWorkspaceSnapshot(
-  userId?: string
+  userId?: string,
+  coords?: { lat?: number; lng?: number }
 ): Promise<DonorWorkspaceSnapshot> {
   const response = await api.get<{ data: DonorWorkspaceSnapshot }>(
-    '/donor/workspace'
+    '/donor/workspace',
+    {
+      params:
+        typeof coords?.lat === 'number' && typeof coords?.lng === 'number'
+          ? { lat: coords.lat, lng: coords.lng }
+          : undefined,
+    }
   );
   const snapshot = response.data.data;
   setCachedOnboardingState(userId, snapshot.onboarding);
   return snapshot;
+}
+
+export async function updateDonorLocationApi(payload: {
+  latitude: number;
+  longitude: number;
+  city?: string;
+  locationLabel?: string;
+}): Promise<{
+  latitude: number;
+  longitude: number;
+  city: string | null;
+  locationLabel: string | null;
+}> {
+  const response = await api.patch<{
+    data: {
+      latitude: number;
+      longitude: number;
+      city: string | null;
+      locationLabel: string | null;
+    };
+  }>('/donor/location', payload);
+  return response.data.data;
+}
+
+export async function fetchNeedByIdApi(
+  needId: string,
+  coords?: { lat?: number; lng?: number }
+): Promise<DonorNeedPreview> {
+  const response = await api.get<{ data: { need: DonorNeedPreview } }>(
+    `/needs/${needId}`,
+    {
+      params:
+        typeof coords?.lat === 'number' && typeof coords?.lng === 'number'
+          ? { lat: coords.lat, lng: coords.lng }
+          : undefined,
+    }
+  );
+  return response.data.data.need;
+}
+
+export async function fetchDonationByIdApi(
+  donationId: string
+): Promise<DonorDonationPreview> {
+  const response = await api.get<{ data: { donation: DonorDonationPreview } }>(
+    `/donations/${donationId}`
+  );
+  return response.data.data.donation;
 }
 
 export async function fetchNeedsApi(): Promise<DonorNeedPreview[]> {
@@ -208,6 +279,8 @@ export async function submitDonationApi(draft: SubmitDonationDraft): Promise<{
       : {
           donationKind: 'NEED_FULFILMENT' as const,
           needId: draft.needId,
+          ...(draft.needItemId ? { needItemId: draft.needItemId } : {}),
+          ...(draft.unit ? { unit: draft.unit } : {}),
           quantity: draft.quantity,
           contributionType: draft.contributionType,
           communityId: draft.communityId,

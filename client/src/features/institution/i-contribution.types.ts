@@ -1,3 +1,5 @@
+import type { SafePickupCoordinationDto } from '../../types/pickup';
+
 export const DONATION_KINDS = ['NEED_FULFILMENT', 'DIRECT_OFFER'] as const;
 export type DonationKind = (typeof DONATION_KINDS)[number];
 
@@ -39,6 +41,7 @@ export interface InstitutionContribution {
   donationKind: DonationKind;
   institutionId: string;
   needId: string | null;
+  needItemId?: string | null;
   needTitle: string;
   itemName: string;
   category: string | null;
@@ -55,6 +58,7 @@ export interface InstitutionContribution {
   rejectedAt: string | null;
   rejectionReason: string | null;
   pickupDetails: SafePickupDetails | null;
+  pickupCoordination?: SafePickupCoordinationDto;
   deliveredAt: string | null;
   receivedQuantity: number | null;
   receiptConfirmedAt: string | null;
@@ -104,13 +108,54 @@ export interface InstitutionHistoryEvent {
   description: string;
   occurredAt: string;
   referenceId: string;
-  referenceType: 'INSTITUTION' | 'NEED' | 'CONTRIBUTION';
+  referenceType: 'INSTITUTION' | 'NEED' | 'CONTRIBUTION' | 'FOOD_OFFER';
+  requestId?: string | null;
+  itemId?: string | null;
+  itemName?: string | null;
+  contributionId?: string | null;
+  offerId?: string | null;
+  actorName?: string | null;
+  fromStatus?: string | null;
+  toStatus?: string | null;
+  status?: string | null;
+}
+
+export type RequestHistoryClassification = 'ACTIVE' | 'INACTIVE' | 'DIRECT';
+
+export interface InstitutionRequestHistoryGroup {
+  requestId: string;
+  title: string;
+  category: string;
+  status: string;
+  classification: RequestHistoryClassification;
+  isActive: boolean;
+  isMultiItem: boolean;
+  createdAt: string | null;
+  requiredByDate: string | null;
+  closedAt: string | null;
+  expiredAt: string | null;
+  closeReason: string | null;
+  itemsSummary?: Array<{
+    id: string;
+    itemName: string;
+    category: string;
+    quantityRequired: number;
+    fulfilledQuantity: number;
+    reservedQuantity: number;
+    unit: string;
+    status: string;
+  }>;
+  events: InstitutionHistoryEvent[];
 }
 
 export interface InstitutionHistoryData {
   completedNeeds: LinkedNeedSnapshot[];
   finalizedContributions: InstitutionContribution[];
   timeline: InstitutionHistoryEvent[];
+  activeRequestHistories?: InstitutionRequestHistoryGroup[];
+  inactiveRequestHistories?: InstitutionRequestHistoryGroup[];
+  directOfferHistory?: InstitutionRequestHistoryGroup | null;
+  requestHistories?: InstitutionRequestHistoryGroup[];
 }
 
 export const CONTRIBUTION_SOURCE_LABELS: Record<ContributionSourceType, string> = {

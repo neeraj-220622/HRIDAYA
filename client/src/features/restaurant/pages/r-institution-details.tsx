@@ -14,6 +14,7 @@ import { InstitutionCoverIllustration } from '../components/r-illustrations';
 import { RestaurantRequestCard } from '../components/r-request-card';
 import { RestaurantShell } from '../components/r-shell';
 import { useRestaurant } from '../data/r-restaurant-context';
+import { formatRestaurantDistance } from '../data/r-service';
 
 type InstitutionTab = 'ABOUT' | 'REQUESTS' | 'GALLERY';
 
@@ -114,7 +115,7 @@ export function RestaurantInstitutionDetailsPage() {
             </p>
             <p className="mt-1.5 inline-flex items-center gap-1 text-xs font-semibold text-[#3A2016]">
               <MapPin className="h-3.5 w-3.5 text-[#B85F38]" aria-hidden="true" />
-              {institution.distanceKm.toFixed(1)} km away
+              {formatRestaurantDistance(institution.distanceKm, institution.distanceLabel)}
             </p>
 
             <div

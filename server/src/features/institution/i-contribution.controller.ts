@@ -8,6 +8,7 @@ import {
   getInstitutionContributionById,
   getInstitutionContributionPhoto,
   getInstitutionHistory,
+  getInstitutionRequestHistory,
   listInstitutionContributions,
   recordContributionDelivery,
   rejectInstitutionContribution,
@@ -152,6 +153,25 @@ export const getInstitutionHistoryHandler = asyncHandler(
       success: true,
       message: 'Institution history fetched successfully',
       data: history,
+    });
+  }
+);
+
+export const getInstitutionRequestHistoryHandler = asyncHandler(
+  async (req: Request, res: Response): Promise<void> => {
+    if (!req.user) {
+      throw new AppError('Authentication required', 401);
+    }
+
+    const requestHistory = await getInstitutionRequestHistory(
+      req.user.id,
+      String(req.params.needId ?? '')
+    );
+
+    res.status(200).json({
+      success: true,
+      message: 'Request history fetched successfully',
+      data: { requestHistory },
     });
   }
 );

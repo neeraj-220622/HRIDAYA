@@ -43,7 +43,11 @@ export function RestaurantDashboardPage() {
 
   const recentDonations = donations.slice(0, 3);
   const featuredRequests = [...requests]
-    .sort((a, b) => a.distanceKm - b.distanceKm)
+    .sort(
+      (a, b) =>
+        (a.distanceKm ?? Number.POSITIVE_INFINITY) -
+        (b.distanceKm ?? Number.POSITIVE_INFINITY)
+    )
     .slice(0, 3);
 
   const greetingPrefix = getTimeBasedGreeting();

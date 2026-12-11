@@ -153,14 +153,21 @@ export function RestaurantProvider({
         const mappedUrgency: FoodRequestItem['urgency'] =
           n.urgency === 'HIGH' ? 'URGENT' : n.urgency === 'MEDIUM' ? 'HIGH' : 'MEDIUM';
 
+        const distKm =
+          typeof n.distanceKm === 'number' && Number.isFinite(n.distanceKm)
+            ? n.distanceKm
+            : null;
         return {
-          id: n.id,
+          id: n.targetNeedId || n.id,
+          targetNeedId: n.targetNeedId || n.id,
+          targetNeedItemId: n.targetNeedItemId ?? null,
+          itemName: n.itemName,
           institutionId: n.institutionId,
           institutionName: n.institutionName,
           institutionCategory: n.institutionType,
           institutionTypeLabel:
             n.institutionType === 'ORPHANAGE' ? 'Orphanage' : 'Old-Age Home',
-          foodTitle: n.title,
+          foodTitle: n.itemName ? `${n.title} (${n.itemName})` : n.title,
           foodCategory: mappedCat,
           foodCategoryLabel: n.category.replace(/_/g, ' '),
           description: n.description,
@@ -168,7 +175,8 @@ export function RestaurantProvider({
           fulfilledQuantity: Math.max(0, n.quantityRequired - n.unallocatedRemaining),
           remainingQuantity: n.unallocatedRemaining,
           unit: mappedUnit,
-          distanceKm: 4,
+          distanceKm: distKm,
+          distanceLabel: n.distanceLabel ?? 'Distance unavailable',
           urgency: mappedUrgency,
           needByLabel: new Date(n.requiredByDate).toLocaleDateString('en-IN', {
             day: '2-digit',
@@ -185,6 +193,10 @@ export function RestaurantProvider({
       const instMap = new Map<string, RestaurantInstitution>();
       for (const n of loadedNeeds) {
         if (instMap.has(n.institutionId)) continue;
+        const instDist =
+          typeof n.distanceKm === 'number' && Number.isFinite(n.distanceKm)
+            ? n.distanceKm
+            : null;
         instMap.set(n.institutionId, {
           id: n.institutionId,
           name: n.institutionName,
@@ -194,7 +206,8 @@ export function RestaurantProvider({
               ? 'Verified Orphanage'
               : 'Verified Old-Age Home',
           verified: true,
-          distanceKm: 4,
+          distanceKm: instDist,
+          distanceLabel: n.distanceLabel ?? 'Distance unavailable',
           about: `Verified care facility in ${n.city || 'Bengaluru'}.`,
           residentsLabel: 'Verified Partner',
           establishedYear: 2026,
@@ -285,7 +298,10 @@ export function RestaurantProvider({
             return false;
           }
         }
-        if (active.maxDistanceKm !== null && req.distanceKm > active.maxDistanceKm) {
+        if (
+          active.maxDistanceKm !== null &&
+          (req.distanceKm === null || req.distanceKm > active.maxDistanceKm)
+        ) {
           return false;
         }
         if (
@@ -307,14 +323,16 @@ export function RestaurantProvider({
       });
 
       return [...matched].sort((a, b) => {
+        const distA = a.distanceKm ?? Number.POSITIVE_INFINITY;
+        const distB = b.distanceKm ?? Number.POSITIVE_INFINITY;
         if (quickFilter === 'URGENT') {
           const rankDiff = URGENCY_RANK[a.urgency] - URGENCY_RANK[b.urgency];
-          return rankDiff !== 0 ? rankDiff : a.distanceKm - b.distanceKm;
+          return rankDiff !== 0 ? rankDiff : distA - distB;
         }
         if (quickFilter === 'DATE') {
           return a.needByIso.localeCompare(b.needByIso);
         }
-        return a.distanceKm - b.distanceKm;
+        return distA - distB;
       });
     },
     [filters, quickFilter, requests]

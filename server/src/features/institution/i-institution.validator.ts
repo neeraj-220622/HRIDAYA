@@ -61,6 +61,24 @@ const addressSchema = z
   })
   .strict();
 
+const institutionLocationSchema = z
+  .object({
+    area: z.string().trim().min(1).max(120).optional(),
+    latitude: z.number().min(-90).max(90).optional(),
+    longitude: z.number().min(-180).max(180).optional(),
+  })
+  .strict()
+  .refine(
+    (loc) =>
+      (loc.latitude === undefined && loc.longitude === undefined) ||
+      (typeof loc.latitude === 'number' &&
+        Number.isFinite(loc.latitude) &&
+        typeof loc.longitude === 'number' &&
+        Number.isFinite(loc.longitude) &&
+        !(loc.latitude === 0 && loc.longitude === 0)),
+    'Valid latitude and longitude coordinates must be provided together'
+  );
+
 const institutionPayloadSchema = z
   .object({
     name: z
@@ -104,6 +122,7 @@ const institutionPayloadSchema = z
       .min(1, 'Resident capacity must be at least 1')
       .max(10000, 'Resident capacity cannot exceed 10,000'),
     address: addressSchema,
+    location: institutionLocationSchema.optional(),
     representativeDesignation: z
       .string({ required_error: 'Representative designation is required' })
       .trim()
@@ -205,6 +224,7 @@ const updateInstitutionProfileSchema = z
       .trim()
       .regex(INDIAN_PHONE_REGEX, 'Please provide a valid Indian representative phone number')
       .optional(),
+    location: institutionLocationSchema.optional(),
   })
   .strict()
   .refine(

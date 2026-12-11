@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { ArrowLeft, HeartHandshake, LogOut } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
+import { NotificationBell } from '../../../components/notifications/NotificationBell';
 import { useAuth } from '../../../context/AuthContext';
 import { useRestaurant } from '../data/r-restaurant-context';
 import {
@@ -82,6 +83,7 @@ export function RestaurantShell({
           <RestaurantDesktopPillNav activeSection={activeSection} />
 
           <div className="flex shrink-0 items-center gap-2">
+            <NotificationBell />
             <Link
               to={`${basePath}/profile`}
               className="flex items-center gap-2.5 rounded-full border border-[#EBD4C6] bg-[#FCF4EE] py-1 pl-1.5 pr-3.5 transition-colors hover:bg-[#F6E8DF] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B85F38]"
