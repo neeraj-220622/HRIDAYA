@@ -12,6 +12,10 @@ export interface IDonorProfile {
   documentSizeBytes?: number;
   documentFileSizeLabel?: string;
   address?: string;
+  city?: string;
+  locationLabel?: string;
+  latitude?: number;
+  longitude?: number;
   onboardingCompleted: boolean;
   onboardingSkipped: boolean;
   submittedAtLabel?: string;
@@ -79,6 +83,24 @@ const donorProfileSchema = new Schema<IDonorProfile>(
     address: {
       type: String,
       trim: true,
+    },
+    city: {
+      type: String,
+      trim: true,
+    },
+    locationLabel: {
+      type: String,
+      trim: true,
+    },
+    latitude: {
+      type: Number,
+      min: -90,
+      max: 90,
+    },
+    longitude: {
+      type: Number,
+      min: -180,
+      max: 180,
     },
     onboardingCompleted: {
       type: Boolean,

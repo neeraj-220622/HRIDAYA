@@ -1,5 +1,14 @@
 import { useMemo, useState, type FormEvent } from 'react';
-import { AlertCircle, Calendar, Info, Layers, Loader2 } from 'lucide-react';
+import {
+  AlertCircle,
+  Calendar,
+  Clock,
+  Info,
+  Layers,
+  Loader2,
+  Plus,
+  Trash2,
+} from 'lucide-react';
 import { Button } from '../../components/common/Button';
 import { Input } from '../../components/common/Input';
 import {
@@ -9,6 +18,7 @@ import {
   NEED_URGENCIES,
   NEED_URGENCY_META,
   toDateInputValue,
+  type CreateNeedItemPayload,
   type CreateNeedPayload,
   type InstitutionNeed,
   type NeedCategory,
@@ -27,23 +37,48 @@ export interface NeedFormProps {
   onCancel?: () => void;
 }
 
-interface NeedFormValues {
-  title: string;
-  category: NeedCategory;
+interface NeedItemDraft {
+  itemId?: string;
   itemName: string;
+  category: NeedCategory;
   description: string;
   quantityRequired: string;
   unit: NeedUnit;
+  fulfilledQuantity?: number;
+}
+
+interface NeedFormValues {
+  title: string;
+  description: string;
   urgency: NeedUrgency;
   requiredByDate: string;
+  requiredByTime: string;
   additionalDetails: string;
 }
 
-type NeedFormField = keyof NeedFormValues;
+type NeedFormField = keyof NeedFormValues | 'itemName' | 'quantityRequired' | 'category' | 'unit';
 type NeedFormErrors = Partial<Record<NeedFormField, string>>;
 
-function getTodayDateString(): string {
-  return new Date().toISOString().slice(0, 10);
+function getTodayIstDateString(): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
+}
+
+function getInitialTimeIst(isoValue?: string): string {
+  if (!isoValue) return '23:59';
+  const dt = new Date(isoValue);
+  if (Number.isNaN(dt.getTime())) return '23:59';
+  const hhmm = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Kolkata',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).format(dt);
+  return hhmm || '23:59';
 }
 
 export function NeedForm({
@@ -58,24 +93,42 @@ export function NeedForm({
   const isPartiallyFulfilledLocked =
     mode === 'edit' && Boolean(initialNeed && initialNeed.fulfilledQuantity > 0);
 
-  const minQuantity =
-    mode === 'edit' && initialNeed ? Math.max(1, initialNeed.fulfilledQuantity) : 1;
-
-  const todayIso = useMemo(() => getTodayDateString(), []);
+  const todayIso = useMemo(() => getTodayIstDateString(), []);
 
   const [values, setValues] = useState<NeedFormValues>({
     title: initialNeed?.title ?? '',
-    category: initialNeed?.category ?? 'GROCERIES',
-    itemName: initialNeed?.itemName ?? '',
     description: initialNeed?.description ?? '',
-    quantityRequired:
-      initialNeed?.quantityRequired !== undefined
-        ? String(initialNeed.quantityRequired)
-        : '',
-    unit: initialNeed?.unit ?? 'kg',
     urgency: initialNeed?.urgency ?? 'MEDIUM',
     requiredByDate: toDateInputValue(initialNeed?.requiredByDate),
+    requiredByTime: getInitialTimeIst(initialNeed?.requiredByDate),
     additionalDetails: initialNeed?.additionalDetails ?? '',
+  });
+
+  const [items, setItems] = useState<NeedItemDraft[]>(() => {
+    if (initialNeed?.items && initialNeed.items.length > 0) {
+      return initialNeed.items.map((it) => ({
+        itemId: it.id,
+        itemName: it.itemName,
+        category: it.category,
+        description: it.description ?? '',
+        quantityRequired: String(it.quantityRequired),
+        unit: it.unit,
+        fulfilledQuantity: it.fulfilledQuantity,
+      }));
+    }
+    return [
+      {
+        itemName: initialNeed?.itemName ?? '',
+        category: initialNeed?.category ?? 'GROCERIES',
+        description: '',
+        quantityRequired:
+          initialNeed?.quantityRequired !== undefined
+            ? String(initialNeed.quantityRequired)
+            : '',
+        unit: initialNeed?.unit ?? 'kg',
+        fulfilledQuantity: initialNeed?.fulfilledQuantity ?? 0,
+      },
+    ];
   });
 
   const [clientErrors, setClientErrors] = useState<NeedFormErrors>({});
@@ -85,7 +138,10 @@ export function NeedForm({
     ...clientErrors,
   };
 
-  const updateField = <K extends NeedFormField>(field: K, value: NeedFormValues[K]) => {
+  const updateField = <K extends keyof NeedFormValues>(
+    field: K,
+    value: NeedFormValues[K]
+  ) => {
     setValues((prev) => ({ ...prev, [field]: value }));
     setClientErrors((prev) => {
       if (!prev[field]) {
@@ -97,40 +153,82 @@ export function NeedForm({
     });
   };
 
+  const updateItemField = <K extends keyof NeedItemDraft>(
+    index: number,
+    field: K,
+    value: NeedItemDraft[K]
+  ) => {
+    setItems((prev) =>
+      prev.map((row, idx) => (idx === index ? { ...row, [field]: value } : row))
+    );
+    setClientErrors((prev) => {
+      if (!prev.itemName && !prev.quantityRequired) return prev;
+      const next = { ...prev };
+      delete next.itemName;
+      delete next.quantityRequired;
+      return next;
+    });
+  };
+
+  const addItemRow = () => {
+    if (items.length >= 20 || isSubmitting) return;
+    setItems((prev) => [
+      ...prev,
+      {
+        itemName: '',
+        category: 'GROCERIES',
+        description: '',
+        quantityRequired: '',
+        unit: 'kg',
+        fulfilledQuantity: 0,
+      },
+    ]);
+  };
+
+  const removeItemRow = (index: number) => {
+    if (items.length <= 1 || isSubmitting) return;
+    if ((items[index]?.fulfilledQuantity ?? 0) > 0) return;
+    setItems((prev) => prev.filter((_, idx) => idx !== index));
+  };
+
   const validate = (): NeedFormErrors => {
     const errors: NeedFormErrors = {};
     const title = values.title.trim();
-    const itemName = values.itemName.trim();
     const description = values.description.trim();
     const additionalDetails = values.additionalDetails.trim();
-    const qty = Number(values.quantityRequired);
 
     if (title.length < 3 || title.length > 140) {
       errors.title = 'Request title must be between 3 and 140 characters.';
-    }
-
-    if (itemName.length < 2 || itemName.length > 120) {
-      errors.itemName = 'Item or resource name must be between 2 and 120 characters.';
     }
 
     if (description.length < 10 || description.length > 1500) {
       errors.description = 'Description must be between 10 and 1500 characters.';
     }
 
-    if (!values.quantityRequired.trim() || !Number.isFinite(qty) || qty <= 0) {
-      errors.quantityRequired = 'Enter a positive required quantity greater than 0.';
-    } else if (qty < 1) {
-      errors.quantityRequired = 'Required quantity must be at least 1.';
-    } else if (qty > 100000) {
-      errors.quantityRequired = 'Required quantity cannot exceed 100,000.';
-    } else if (Math.abs(qty * 100 - Math.round(qty * 100)) >= 1e-6) {
-      errors.quantityRequired = 'Quantity can include up to 2 decimal places.';
-    } else if (
-      mode === 'edit' &&
-      initialNeed &&
-      qty < initialNeed.fulfilledQuantity
-    ) {
-      errors.quantityRequired = `Required quantity cannot be less than already fulfilled quantity (${initialNeed.fulfilledQuantity} ${initialNeed.unit}).`;
+    for (let i = 0; i < items.length; i += 1) {
+      const row = items[i];
+      const name = row.itemName.trim();
+      const qty = Number(row.quantityRequired);
+      if (name.length < 2 || name.length > 120) {
+        errors.itemName = `Item #${i + 1}: Name must be between 2 and 120 characters.`;
+        break;
+      }
+      if (!row.quantityRequired.trim() || !Number.isFinite(qty) || qty < 1) {
+        errors.quantityRequired = `Item #${i + 1}: Enter required quantity >= 1.`;
+        break;
+      }
+      if (qty > 100000) {
+        errors.quantityRequired = `Item #${i + 1}: Required quantity cannot exceed 100,000.`;
+        break;
+      }
+      if (Math.abs(qty * 100 - Math.round(qty * 100)) >= 1e-6) {
+        errors.quantityRequired = `Item #${i + 1}: Up to 2 decimal places allowed.`;
+        break;
+      }
+      if ((row.fulfilledQuantity ?? 0) > 0 && qty < (row.fulfilledQuantity ?? 0)) {
+        errors.quantityRequired = `Item #${i + 1}: Cannot drop below already fulfilled ${row.fulfilledQuantity} ${row.unit}.`;
+        break;
+      }
     }
 
     if (!values.requiredByDate) {
@@ -158,16 +256,26 @@ export function NeedForm({
       return;
     }
 
-    const numericQty = Number(values.quantityRequired);
+    const normalizedItems: CreateNeedItemPayload[] = items.map((row) => ({
+      ...(row.itemId ? { itemId: row.itemId } : {}),
+      itemName: row.itemName.trim(),
+      category: row.category,
+      ...(row.description.trim() ? { description: row.description.trim() } : {}),
+      quantityRequired: Number(row.quantityRequired),
+      unit: row.unit,
+    }));
+
+    const firstItem = normalizedItems[0];
     const trimmedAdditional = values.additionalDetails.trim();
 
-    if (mode === 'edit' && initialNeed && isPartiallyFulfilledLocked) {
+    if (mode === 'edit' && initialNeed && isPartiallyFulfilledLocked && normalizedItems.length === 1) {
       const updatePayload: UpdateNeedPayload = {
         title: values.title.trim(),
         description: values.description.trim(),
-        quantityRequired: numericQty,
+        quantityRequired: firstItem.quantityRequired,
         urgency: values.urgency,
         requiredByDate: values.requiredByDate,
+        requiredByTime: values.requiredByTime || '23:59',
         additionalDetails: trimmedAdditional,
       };
       await onSubmit(updatePayload);
@@ -176,14 +284,20 @@ export function NeedForm({
 
     const payload: CreateNeedPayload = {
       title: values.title.trim(),
-      category: values.category,
-      itemName: values.itemName.trim(),
+      category: firstItem.category,
+      itemName: firstItem.itemName,
       description: values.description.trim(),
-      quantityRequired: numericQty,
-      unit: values.unit,
+      quantityRequired: normalizedItems.reduce((sum, it) => sum + it.quantityRequired, 0),
+      unit: firstItem.unit,
+      items: normalizedItems,
       urgency: values.urgency,
       requiredByDate: values.requiredByDate,
-      ...(trimmedAdditional ? { additionalDetails: trimmedAdditional } : mode === 'edit' ? { additionalDetails: '' } : {}),
+      requiredByTime: values.requiredByTime || '23:59',
+      ...(trimmedAdditional
+        ? { additionalDetails: trimmedAdditional }
+        : mode === 'edit'
+          ? { additionalDetails: '' }
+          : {}),
     };
 
     await onSubmit(payload);
@@ -226,54 +340,153 @@ export function NeedForm({
           required
         />
 
-        {/* Category Selection */}
-        <div className="space-y-2">
-          <div className="flex items-center justify-between">
-            <label className="flex items-center gap-1.5 text-xs font-semibold tracking-wide text-[#8A6A5C]">
-              <Layers className="h-3.5 w-3.5 text-[#B85F38]" aria-hidden="true" />
-              <span>Category</span>
-            </label>
-            {isPartiallyFulfilledLocked && (
-              <span className="text-[11px] font-medium text-[#8A6A5C]">Locked</span>
-            )}
+        {/* Multi-Item List */}
+        <div className="space-y-3 rounded-2xl border border-[#EBD4C6] bg-[#F6E8DF]/55 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <label className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-[#3A2016]">
+                <Layers className="h-3.5 w-3.5 text-[#B85F38]" aria-hidden="true" />
+                <span>Requested Items ({items.length})</span>
+              </label>
+              <p className="text-[11px] text-[#8A6A5C]">
+                Add one or more items. Each item tracks independent fulfilment from donors and restaurants.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={addItemRow}
+              disabled={isSubmitting || items.length >= 20}
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-[#3A2016] px-3.5 py-1.5 text-xs font-semibold text-[#FCF4EE] transition-colors hover:bg-[#B85F38] disabled:opacity-50"
+            >
+              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+              Add Item
+            </button>
           </div>
-          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-            {NEED_CATEGORIES.map((category) => {
-              const selected = values.category === category;
+
+          <div className="space-y-3">
+            {items.map((row, index) => {
+              const rowLocked = (row.fulfilledQuantity ?? 0) > 0;
               return (
-                <button
-                  key={category}
-                  type="button"
-                  aria-pressed={selected}
-                  disabled={isSubmitting || isPartiallyFulfilledLocked}
-                  onClick={() => updateField('category', category)}
-                  className={`cursor-pointer rounded-2xl border px-3 py-2.5 text-left text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B85F38] disabled:cursor-not-allowed disabled:opacity-60 ${
-                    selected
-                      ? 'border-[#B85F38] bg-[#3A2016] text-[#FCF4EE] shadow-xs'
-                      : 'border-[#EBD4C6] bg-[#FCF4EE] text-[#3A2016] hover:bg-[#F2D9C9]/70'
-                  }`}
+                <div
+                  key={row.itemId ?? `item-row-${index}`}
+                  className="space-y-3 rounded-2xl border border-[#EBD4C6] bg-[#FCF4EE] p-4"
                 >
-                  {NEED_CATEGORY_LABELS[category]}
-                </button>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-[#B85F38]">
+                      Item #{index + 1}
+                    </span>
+                    {items.length > 1 && !rowLocked && (
+                      <button
+                        type="button"
+                        onClick={() => removeItemRow(index)}
+                        disabled={isSubmitting}
+                        className="inline-flex cursor-pointer items-center gap-1 text-[11px] font-semibold text-[#8E2A1E] hover:underline"
+                      >
+                        <Trash2 className="h-3 w-3" aria-hidden="true" />
+                        Remove
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <Input
+                      label="Item Name"
+                      placeholder="e.g., Sona Masoori Rice, Notebooks"
+                      value={row.itemName}
+                      onChange={(e) =>
+                        updateItemField(index, 'itemName', e.target.value)
+                      }
+                      disabled={isSubmitting || rowLocked}
+                      required
+                    />
+
+                    <div>
+                      <label className="block text-xs font-semibold tracking-wide text-[#8A6A5C]">
+                        Item Category
+                      </label>
+                      <select
+                        value={row.category}
+                        onChange={(e) =>
+                          updateItemField(
+                            index,
+                            'category',
+                            e.target.value as NeedCategory
+                          )
+                        }
+                        disabled={isSubmitting || rowLocked}
+                        className="mt-1.5 h-12 w-full rounded-[14px] border border-[#EBD4C6] bg-[#FCF4EE] px-4 text-sm text-[#2B1A12] disabled:opacity-55"
+                      >
+                        {NEED_CATEGORIES.map((category) => (
+                          <option key={category} value={category}>
+                            {NEED_CATEGORY_LABELS[category]}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="grid gap-3 sm:grid-cols-3">
+                    <Input
+                      label="Required Quantity"
+                      type="number"
+                      min={rowLocked ? row.fulfilledQuantity : 1}
+                      max={100000}
+                      step="any"
+                      placeholder="e.g., 50"
+                      value={row.quantityRequired}
+                      onChange={(e) =>
+                        updateItemField(index, 'quantityRequired', e.target.value)
+                      }
+                      disabled={isSubmitting}
+                      required
+                    />
+
+                    <div>
+                      <label className="block text-xs font-semibold tracking-wide text-[#8A6A5C]">
+                        Unit
+                      </label>
+                      <select
+                        value={row.unit}
+                        onChange={(e) =>
+                          updateItemField(index, 'unit', e.target.value as NeedUnit)
+                        }
+                        disabled={isSubmitting || rowLocked}
+                        className="mt-1.5 h-12 w-full rounded-[14px] border border-[#EBD4C6] bg-[#FCF4EE] px-4 text-sm text-[#2B1A12] disabled:opacity-55"
+                      >
+                        {NEED_UNITS.map((unitOption) => (
+                          <option key={unitOption} value={unitOption}>
+                            {unitOption}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <Input
+                      label="Item Note (Optional)"
+                      placeholder="Specific quality/size note"
+                      value={row.description}
+                      onChange={(e) =>
+                        updateItemField(index, 'description', e.target.value)
+                      }
+                      disabled={isSubmitting}
+                    />
+                  </div>
+                </div>
               );
             })}
           </div>
-          {mergedErrors.category && (
+
+          {mergedErrors.itemName && (
             <p role="alert" className="text-xs font-medium text-[#A8382A]">
-              {mergedErrors.category}
+              {mergedErrors.itemName}
+            </p>
+          )}
+          {mergedErrors.quantityRequired && (
+            <p role="alert" className="text-xs font-medium text-[#A8382A]">
+              {mergedErrors.quantityRequired}
             </p>
           )}
         </div>
-
-        <Input
-          label="Item / Resource Name"
-          placeholder="e.g., Sona Masoori Rice, Woollen Blankets, School Notebooks"
-          value={values.itemName}
-          onChange={(e) => updateField('itemName', e.target.value)}
-          error={mergedErrors.itemName}
-          disabled={isSubmitting || isPartiallyFulfilledLocked}
-          required
-        />
 
         {/* Description */}
         <div>
@@ -281,15 +494,15 @@ export function NeedForm({
             htmlFor="need-description"
             className="block text-xs font-semibold tracking-wide text-[#8A6A5C]"
           >
-            Description
+            Overall Request Description
           </label>
           <textarea
             id="need-description"
-            rows={4}
+            rows={3}
             value={values.description}
             onChange={(e) => updateField('description', e.target.value)}
             disabled={isSubmitting}
-            placeholder="Describe who will use this resource, quality/packaging needs, or age group details so donors can fulfil accurately..."
+            placeholder="Describe who will use these items, quality/packaging needs, or age group details so donors can fulfil accurately..."
             aria-invalid={Boolean(mergedErrors.description)}
             className={`mt-1.5 w-full rounded-[14px] border bg-[#FCF4EE] px-4 py-3 text-sm text-[#2B1A12] placeholder:text-[#8A6A5C]/70 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B85F38] disabled:cursor-not-allowed disabled:opacity-55 ${
               mergedErrors.description
@@ -304,55 +517,10 @@ export function NeedForm({
           )}
         </div>
 
-        {/* Quantity + Unit + Required-By Date */}
-        <div className="grid gap-4 sm:grid-cols-3">
+        {/* Required-By Date + Deadline Time (IST) */}
+        <div className="grid gap-4 sm:grid-cols-2">
           <Input
-            label="Required Quantity"
-            type="number"
-            min={minQuantity}
-            max={100000}
-            step="any"
-            placeholder="e.g., 50"
-            value={values.quantityRequired}
-            onChange={(e) => updateField('quantityRequired', e.target.value)}
-            error={mergedErrors.quantityRequired}
-            disabled={isSubmitting}
-            required
-          />
-
-          <div>
-            <label
-              htmlFor="need-unit"
-              className="block text-xs font-semibold tracking-wide text-[#8A6A5C]"
-            >
-              Unit
-            </label>
-            <select
-              id="need-unit"
-              value={values.unit}
-              onChange={(e) => updateField('unit', e.target.value as NeedUnit)}
-              disabled={isSubmitting || isPartiallyFulfilledLocked}
-              className={`mt-1.5 h-12 w-full rounded-[14px] border bg-[#FCF4EE] px-4 text-sm text-[#2B1A12] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B85F38] disabled:cursor-not-allowed disabled:opacity-55 ${
-                mergedErrors.unit
-                  ? 'border-[#A8382A] focus-visible:ring-[#A8382A]'
-                  : 'border-[#EBD4C6] focus-visible:border-[#B85F38]'
-              }`}
-            >
-              {NEED_UNITS.map((unitOption) => (
-                <option key={unitOption} value={unitOption}>
-                  {unitOption}
-                </option>
-              ))}
-            </select>
-            {mergedErrors.unit && (
-              <p role="alert" className="mt-1.5 text-xs font-medium text-[#A8382A]">
-                {mergedErrors.unit}
-              </p>
-            )}
-          </div>
-
-          <Input
-            label="Required-By Date"
+            label="Required-By Date (IST)"
             type="date"
             min={todayIso}
             value={values.requiredByDate}
@@ -366,6 +534,20 @@ export function NeedForm({
             }
             disabled={isSubmitting}
             required
+          />
+
+          <Input
+            label="Deadline Time (IST)"
+            type="time"
+            value={values.requiredByTime}
+            onChange={(e) => updateField('requiredByTime', e.target.value)}
+            rightElement={
+              <Clock
+                className="pointer-events-none mr-1 h-4 w-4 text-[#8A6A5C]"
+                aria-hidden="true"
+              />
+            }
+            disabled={isSubmitting}
           />
         </div>
 
@@ -416,7 +598,7 @@ export function NeedForm({
             onChange={(e) => updateField('additionalDetails', e.target.value)}
             disabled={isSubmitting}
             placeholder={
-              values.category === 'CELEBRATE_WITH_PURPOSE'
+              items.some((it) => it.category === 'CELEBRATE_WITH_PURPOSE')
                 ? 'Optional: Share celebration occasion, preferred time slot, or dietary guidelines...'
                 : 'Optional: Share delivery hours, storage notes, brand/size preferences, or gate contact...'
             }

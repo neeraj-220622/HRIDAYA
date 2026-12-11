@@ -1,4 +1,5 @@
 import { Navigate, Route, Routes } from 'react-router-dom';
+import { ToastProvider } from './components/notifications/ToastProvider';
 import { DonorDashboard, DonorOnboardingPage } from './features/donor/d-index';
 import { AdminVerificationPage } from './features/institution/i-AdminVerificationPage';
 import { InstitutionCreateNeedPage } from './features/institution/i-InstitutionCreateNeedPage';
@@ -27,7 +28,8 @@ import { ProtectedRoute } from './routes/ProtectedRoute';
 
 export default function App() {
   return (
-    <Routes>
+    <ToastProvider>
+      <Routes>
       <Route path="/" element={<Home />} />
       <Route path="/register" element={<Register />} />
       <Route path="/login" element={<Login />} />
@@ -163,5 +165,6 @@ export default function App() {
 
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
+    </ToastProvider>
   );
 }

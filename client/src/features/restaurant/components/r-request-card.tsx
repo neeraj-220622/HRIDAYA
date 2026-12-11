@@ -1,6 +1,7 @@
 import { Building2, ChevronRight, MapPin } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useRestaurant } from '../data/r-restaurant-context';
+import { formatRestaurantDistance } from '../data/r-service';
 import type { FoodRequestItem } from '../types/r-types';
 import { RestaurantUrgencyBadge } from './r-status-badge';
 
@@ -86,7 +87,7 @@ export function RestaurantRequestCard({ request, compact = false }: RequestCardP
             <div className="flex items-center gap-3 text-xs text-[#8A6A5C]">
               <span className="inline-flex items-center gap-1 font-medium">
                 <MapPin className="h-3.5 w-3.5 text-[#B85F38]" aria-hidden="true" />
-                {request.distanceKm.toFixed(1)} km
+                {formatRestaurantDistance(request.distanceKm, request.distanceLabel)}
               </span>
               {compact && <span>Need by {request.needByLabel}</span>}
             </div>

@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { Types } from 'mongoose';
+import mongoose, { Types } from 'mongoose';
 import { AppError } from '../../middleware/error.middleware';
 import { Institution, IInstitution } from '../../models/institution.model';
 import { IRestaurant, Restaurant } from '../../models/restaurant.model';
@@ -24,6 +24,28 @@ import {
   CreateFoodOfferInput,
   UpdateFoodOfferInput,
 } from './r-food-offer.validator';
+import {
+  calculateHaversineDistanceKm,
+  extractCoordinatesFromTextOrUrl,
+  formatDistanceLabel,
+  normalizeCoordinates,
+} from '../../services/location.service';
+import { expireOverdueNeeds } from '../../services/needExpiry.service';
+import {
+  type SafePickupCoordinationDto,
+  serializePickupCoordination,
+} from '../../services/pickupCoordination.service';
+import type { IPickupCoordination } from '../../models/pickupCoordination.subschema';
+import {
+  createNotificationSafe,
+  notifyInstitutionRepresentatives,
+} from '../notifications/notification.service';
+
+const FOOD_ELIGIBLE_NEED_CATEGORIES = new Set<string>([
+  'FOOD',
+  'GROCERIES',
+  'CELEBRATE_WITH_PURPOSE',
+]);
 
 export interface SerializedFoodOffer {
   id: string;
@@ -46,6 +68,7 @@ export interface SerializedFoodOffer {
   pickupWindowLabel?: string;
   preferredDeliveryMethod: string;
   targetNeedId: string | null;
+  targetNeedItemId: string | null;
   targetInstitutionId: string | null;
   targetInstitutionName: string | null;
   hasPhoto: boolean;
@@ -71,6 +94,7 @@ export interface SerializedFoodOffer {
     updatedByRole: string;
     updatedAt: string;
   } | null;
+  pickupCoordination: SafePickupCoordinationDto;
   rejectedByInstitutions: Array<{
     institutionId: string;
     institutionName: string;
@@ -114,6 +138,7 @@ export function serializeFoodOffer(doc: FoodOfferDocument | Record<string, unkno
     ...(raw.pickupWindowLabel ? { pickupWindowLabel: raw.pickupWindowLabel } : {}),
     preferredDeliveryMethod: raw.preferredDeliveryMethod ?? 'INSTITUTION_PICKUP',
     targetNeedId: raw.targetNeedId ? String(raw.targetNeedId) : null,
+    targetNeedItemId: raw.targetNeedItemId ? String(raw.targetNeedItemId) : null,
     targetInstitutionId: raw.targetInstitutionId ? String(raw.targetInstitutionId) : null,
     targetInstitutionName: raw.targetInstitutionName ?? null,
     hasPhoto: Boolean(raw.imageDocument?.storedFileName),
@@ -145,6 +170,12 @@ export function serializeFoodOffer(doc: FoodOfferDocument | Record<string, unkno
           updatedAt: new Date(pickup.updatedAt).toISOString(),
         }
       : null,
+    pickupCoordination: serializePickupCoordination(
+      'food-offer',
+      id,
+      raw.offerStatus,
+      raw.pickupCoordination
+    ),
     rejectedByInstitutions: (raw.rejectedByInstitutions ?? []).map((rej) => ({
       institutionId: String(rej.institutionId),
       institutionName: rej.institutionName,
@@ -251,9 +282,11 @@ function buildAutoOfferIdempotencyKey(
 
 async function resolveOptionalTargetNeedAndInstitution(params: {
   targetNeedId?: string;
+  targetNeedItemId?: string;
   targetInstitutionId?: string;
 }): Promise<{
   needId: Types.ObjectId | null;
+  needItemId: Types.ObjectId | null;
   institutionId: Types.ObjectId | null;
   institutionName: string | null;
 }> {
@@ -262,6 +295,15 @@ async function resolveOptionalTargetNeedAndInstitution(params: {
     const need = await NeedModel.findById(needObjId);
     if (!need) {
       throw new AppError('Target institutional need not found.', 404);
+    }
+    if (
+      need.status === 'EXPIRED' ||
+      (need.requiredByDate && new Date(need.requiredByDate).getTime() <= Date.now())
+    ) {
+      throw new AppError(
+        'Target institutional need has expired and is no longer accepting offers.',
+        409
+      );
     }
     if (!['ACTIVE', 'PARTIALLY_FULFILLED'].includes(need.status)) {
       throw new AppError(
@@ -285,8 +327,62 @@ async function resolveOptionalTargetNeedAndInstitution(params: {
         400
       );
     }
+
+    const items = Array.isArray(need.items) ? need.items : [];
+    let resolvedNeedItemId: Types.ObjectId | null = null;
+    if (items.length > 0) {
+      if (params.targetNeedItemId) {
+        const matched = items.find(
+          (item) => item._id && String(item._id) === params.targetNeedItemId
+        );
+        if (!matched) {
+          throw new AppError(
+            'Target item was not found inside this institution request.',
+            404
+          );
+        }
+        if (!FOOD_ELIGIBLE_NEED_CATEGORIES.has(matched.category)) {
+          throw new AppError(
+            'Restaurants can only fulfil food, groceries, or celebration meal items.',
+            400,
+            'RESTAURANT_NON_FOOD_ITEM_FORBIDDEN'
+          );
+        }
+        if (!['ACTIVE', 'PARTIALLY_FULFILLED'].includes(matched.status)) {
+          throw new AppError(
+            `Target item (${matched.itemName}) is no longer open for fulfilment.`,
+            409
+          );
+        }
+        resolvedNeedItemId = matched._id ?? null;
+      } else {
+        const foodItems = items.filter(
+          (item) =>
+            FOOD_ELIGIBLE_NEED_CATEGORIES.has(item.category) &&
+            ['ACTIVE', 'PARTIALLY_FULFILLED'].includes(item.status)
+        );
+        if (foodItems.length === 0) {
+          throw new AppError(
+            'This request has no active food or grocery items eligible for restaurant offers.',
+            400,
+            'RESTAURANT_NON_FOOD_ITEM_FORBIDDEN'
+          );
+        }
+        if (foodItems.length === 1 && foodItems[0]._id) {
+          resolvedNeedItemId = foodItems[0]._id;
+        }
+      }
+    } else if (!FOOD_ELIGIBLE_NEED_CATEGORIES.has(need.category)) {
+      throw new AppError(
+        'Restaurants can only fulfil food, groceries, or celebration meal requests.',
+        400,
+        'RESTAURANT_NON_FOOD_ITEM_FORBIDDEN'
+      );
+    }
+
     return {
       needId: need._id,
+      needItemId: resolvedNeedItemId,
       institutionId: inst._id,
       institutionName: inst.name,
     };
@@ -306,6 +402,7 @@ async function resolveOptionalTargetNeedAndInstitution(params: {
     }
     return {
       needId: null,
+      needItemId: null,
       institutionId: inst._id,
       institutionName: inst.name,
     };
@@ -313,6 +410,7 @@ async function resolveOptionalTargetNeedAndInstitution(params: {
 
   return {
     needId: null,
+    needItemId: null,
     institutionId: null,
     institutionName: null,
   };
@@ -345,6 +443,7 @@ export async function createFoodOffer(params: {
 
   const target = await resolveOptionalTargetNeedAndInstitution({
     targetNeedId: input.targetNeedId,
+    targetNeedItemId: input.targetNeedItemId,
     targetInstitutionId: input.targetInstitutionId,
   });
 
@@ -408,6 +507,7 @@ export async function createFoodOffer(params: {
       pickupWindowLabel: input.pickupWindowLabel?.trim() || undefined,
       preferredDeliveryMethod: input.preferredDeliveryMethod,
       targetNeedId: target.needId,
+      targetNeedItemId: target.needItemId,
       targetInstitutionId: target.institutionId,
       targetInstitutionName: target.institutionName,
       imageDocument: params.uploadedPhoto
@@ -549,17 +649,24 @@ export async function updateRestaurantFoodOffer(params: {
     offer.preferredDeliveryMethod = input.preferredDeliveryMethod;
   }
 
-  if (input.targetNeedId !== undefined || input.targetInstitutionId !== undefined) {
+  if (
+    input.targetNeedId !== undefined ||
+    input.targetNeedItemId !== undefined ||
+    input.targetInstitutionId !== undefined
+  ) {
     if (input.targetNeedId === null && input.targetInstitutionId === null) {
       offer.targetNeedId = null;
+      offer.targetNeedItemId = null;
       offer.targetInstitutionId = null;
       offer.targetInstitutionName = null;
     } else {
       const target = await resolveOptionalTargetNeedAndInstitution({
         targetNeedId: input.targetNeedId ?? undefined,
+        targetNeedItemId: input.targetNeedItemId ?? undefined,
         targetInstitutionId: input.targetInstitutionId ?? undefined,
       });
       offer.targetNeedId = target.needId;
+      offer.targetNeedItemId = target.needItemId;
       offer.targetInstitutionId = target.institutionId;
       offer.targetInstitutionName = target.institutionName;
     }
@@ -664,19 +771,52 @@ export async function cancelRestaurantFoodOffer(params: {
   if (String(offer.restaurantId) !== String(restaurant._id)) {
     throw new AppError('Cannot cancel another restaurant food offer.', 403);
   }
-  if (!['DRAFT', 'PUBLISHED', 'REJECTED'].includes(offer.offerStatus)) {
+
+  const allowedCancellable = [
+    'DRAFT',
+    'PUBLISHED',
+    'REJECTED',
+    'ACCEPTED',
+    'PICKUP_SCHEDULED',
+  ];
+  if (!allowedCancellable.includes(offer.offerStatus)) {
     throw new AppError(
       `Cannot cancel offer after it has reached ${offer.offerStatus} status.`,
       409
     );
   }
 
+  const trimmedReason = params.reason?.trim() ?? '';
+  if (
+    ['ACCEPTED', 'PICKUP_SCHEDULED'].includes(offer.offerStatus) &&
+    trimmedReason.length < 3
+  ) {
+    throw new AppError(
+      'Please provide a cancellation reason (at least 3 characters) when cancelling an accepted offer.',
+      400
+    );
+  }
+
+  const previousInstitutionId = offer.acceptedInstitutionId;
   offer.offerStatus = 'CANCELLED';
   offer.cancelledAt = new Date();
-  if (params.reason) {
-    offer.cancellationReason = params.reason;
+  if (trimmedReason) {
+    offer.cancellationReason = trimmedReason;
   }
   await offer.save();
+
+  if (previousInstitutionId) {
+    await notifyInstitutionRepresentatives(previousInstitutionId, (uid) => ({
+      eventKey: `offer-cancelled-${offer._id.toString()}-${uid}`,
+      eventType: 'FOOD_OFFER_CANCELLED',
+      toastType: 'WARNING',
+      title: 'Accepted food offer cancelled by restaurant',
+      message: `${restaurant.restaurantName} cancelled "${offer.itemName}". Reason: ${trimmedReason}.`,
+      relatedOfferId: offer._id,
+      destinationPath: '/institution/food-offers',
+    }));
+  }
+
   return serializeFoodOffer(offer);
 }
 
@@ -684,6 +824,7 @@ export async function submitOfferAgainstInstitutionNeed(params: {
   userId: string;
   offerId: string;
   targetNeedId?: string;
+  targetNeedItemId?: string;
   targetInstitutionId?: string;
 }): Promise<SerializedFoodOffer> {
   const restaurant = await ensureApprovedRestaurantForUser(params.userId);
@@ -730,26 +871,47 @@ export async function submitOfferAgainstInstitutionNeed(params: {
 
   const target = await resolveOptionalTargetNeedAndInstitution({
     targetNeedId: params.targetNeedId,
+    targetNeedItemId: params.targetNeedItemId,
     targetInstitutionId: params.targetInstitutionId,
   });
 
   offer.targetNeedId = target.needId;
+  offer.targetNeedItemId = target.needItemId;
   offer.targetInstitutionId = target.institutionId;
   offer.targetInstitutionName = target.institutionName;
   offer.offerStatus = 'PUBLISHED';
   await offer.save();
+
+  if (target.institutionId) {
+    await notifyInstitutionRepresentatives(target.institutionId, (uid) => ({
+      eventKey: `offer-submitted-${offer._id.toString()}-${uid}`,
+      eventType: 'FOOD_OFFER_SUBMITTED',
+      toastType: 'INFO',
+      title: 'New restaurant food offer received',
+      message: `${restaurant.restaurantName} offered ${offer.quantity} ${offer.unit} of ${offer.itemName}.`,
+      relatedRequestId: target.needId,
+      relatedItemId: target.needItemId,
+      relatedOfferId: offer._id,
+      destinationPath: '/institution/food-offers',
+    }));
+  }
 
   return serializeFoodOffer(offer);
 }
 
 export interface MatchingInstitutionNeedView {
   id: string;
+  targetNeedId: string;
+  targetNeedItemId: string | null;
+  itemId: string;
   institutionId: string;
   institutionName: string;
   institutionType: string;
   city: string;
   area: string;
   address: string;
+  distanceKm: number | null;
+  distanceLabel: string;
   title: string;
   itemName: string;
   category: string;
@@ -769,7 +931,16 @@ export async function listMatchingVerifiedNeedsForRestaurant(params: {
   needs: MatchingInstitutionNeedView[];
   offerEligibilityStatus?: string;
 }> {
+  if (mongoose.connection.readyState === 1) {
+    await expireOverdueNeeds().catch(() => undefined);
+  }
+
   const restaurant = await ensureApprovedRestaurantForUser(params.userId);
+  const restaurantCoords =
+    normalizeCoordinates(
+      restaurant.location?.latitude,
+      restaurant.location?.longitude
+    ) ?? extractCoordinatesFromTextOrUrl(restaurant.mapLocation);
 
   let offer: FoodOfferDocument | null = null;
   if (params.offerId) {
@@ -809,15 +980,107 @@ export async function listMatchingVerifiedNeedsForRestaurant(params: {
   const openNeeds = await NeedModel.find({
     institutionId: { $in: instIds },
     status: { $in: ['ACTIVE', 'PARTIALLY_FULFILLED'] },
-    category: { $in: ['FOOD', 'GROCERIES', 'CELEBRATE_WITH_PURPOSE'] },
+    $or: [
+      { category: { $in: ['FOOD', 'GROCERIES', 'CELEBRATE_WITH_PURPOSE'] } },
+      { 'items.category': { $in: ['FOOD', 'GROCERIES', 'CELEBRATE_WITH_PURPOSE'] } },
+    ],
   })
     .sort({ createdAt: -1 })
     .lean();
 
+  const nowMs = Date.now();
   const results: MatchingInstitutionNeedView[] = [];
   for (const n of openNeeds as Array<INeed & { _id: Types.ObjectId }>) {
+    if (n.requiredByDate && new Date(n.requiredByDate).getTime() <= nowMs) {
+      continue;
+    }
     const inst = instMap.get(String(n.institutionId));
     if (!inst) continue;
+
+    const distanceKm = calculateHaversineDistanceKm(restaurantCoords, inst.location);
+    const distanceLabel = formatDistanceLabel(distanceKm);
+    const instAddress = [
+      inst.address?.street,
+      inst.address?.city,
+      inst.address?.state,
+    ]
+      .filter(Boolean)
+      .join(', ');
+
+    const items = Array.isArray(n.items) ? n.items : [];
+    if (items.length > 0) {
+      for (const item of items) {
+        if (!FOOD_ELIGIBLE_NEED_CATEGORIES.has(item.category)) {
+          continue;
+        }
+        if (!['ACTIVE', 'PARTIALLY_FULFILLED'].includes(item.status)) {
+          continue;
+        }
+        const itemUnallocated = Math.max(
+          0,
+          Number(
+            (
+              item.quantityRequired -
+              (item.fulfilledQuantity ?? 0) -
+              (item.reservedQuantity ?? 0)
+            ).toFixed(2)
+          )
+        );
+        if (itemUnallocated <= 0) continue;
+
+        const candidate: NeedMatchCandidate = {
+          id: String(n._id),
+          institutionId: String(inst._id),
+          institutionName: inst.name,
+          institutionCity: inst.address?.city,
+          urgency: n.urgency,
+          unit: item.unit,
+          unallocatedRemaining: itemUnallocated,
+          requiredByDate: new Date(n.requiredByDate),
+        };
+
+        const matchEvaluation = offer
+          ? scoreEligibleOfferForNeed({
+              eligibilityStatus: offer.eligibilityStatus,
+              offerQuantity: offer.remainingQuantity,
+              offerAvailableUntil: offer.availableUntil,
+              restaurantCity: restaurant.city,
+              need: candidate,
+            })
+          : undefined;
+
+        const itemIdStr = item._id ? String(item._id) : String(n._id);
+        results.push({
+          id: String(n._id),
+          targetNeedId: String(n._id),
+          targetNeedItemId: item._id ? String(item._id) : null,
+          itemId: itemIdStr,
+          institutionId: String(inst._id),
+          institutionName: inst.name,
+          institutionType: inst.institutionType,
+          city: inst.address?.city ?? '',
+          area: inst.location?.area ?? inst.address?.district ?? '',
+          address: instAddress,
+          distanceKm,
+          distanceLabel,
+          title: n.title,
+          itemName: item.itemName,
+          category: item.category,
+          description: item.description?.trim() || n.description,
+          quantityRequired: item.quantityRequired,
+          unallocatedRemaining: itemUnallocated,
+          unit: item.unit,
+          urgency: n.urgency,
+          requiredByDate: new Date(n.requiredByDate).toISOString(),
+          ...(matchEvaluation ? { matchEvaluation } : {}),
+        });
+      }
+      continue;
+    }
+
+    if (!FOOD_ELIGIBLE_NEED_CATEGORIES.has(n.category)) {
+      continue;
+    }
 
     const unallocatedRemaining = Math.max(
       0,
@@ -852,14 +1115,17 @@ export async function listMatchingVerifiedNeedsForRestaurant(params: {
 
     results.push({
       id: String(n._id),
+      targetNeedId: String(n._id),
+      targetNeedItemId: null,
+      itemId: String(n._id),
       institutionId: String(inst._id),
       institutionName: inst.name,
       institutionType: inst.institutionType,
       city: inst.address?.city ?? '',
       area: inst.location?.area ?? inst.address?.district ?? '',
-      address: [inst.address?.street, inst.address?.city, inst.address?.state]
-        .filter(Boolean)
-        .join(', '),
+      address: instAddress,
+      distanceKm,
+      distanceLabel,
       title: n.title,
       itemName: n.itemName,
       category: n.category,
@@ -910,16 +1176,70 @@ export async function coordinateFoodOfferDeliveryByRestaurant(params: {
     );
   }
 
+  const hadConfirmed = Boolean(
+    offer.pickupCoordination?.confirmedDetails ||
+      offer.pickupCoordination?.status === 'CONFIRMED' ||
+      offer.pickupCoordination?.status === 'ACCEPTED'
+  );
+  const nextVersion = (offer.pickupCoordination?.currentVersion ?? 0) + 1;
+  const now = new Date();
+  const supersededHistory = (offer.pickupCoordination?.history ?? []).map((entry) =>
+    entry.responseStatus === 'PENDING'
+      ? { ...entry, responseStatus: 'SUPERSEDED' as const }
+      : entry
+  );
+  const proposal = {
+    proposalVersion: nextVersion,
+    method: params.method,
+    scheduledDate: params.scheduledDate.trim(),
+    scheduledTimeSlot: params.scheduledTimeSlot.trim(),
+    pickupLocation: offer.pickupAddress || 'Restaurant outlet',
+    instructions: params.notes?.trim() || null,
+    proposedByUserId: new Types.ObjectId(params.userId),
+    proposedByRole: 'RESTAURANT' as const,
+    proposedAt: now,
+    respondedByUserId: null,
+    respondedByRole: null,
+    respondedAt: null,
+    responseStatus: 'PENDING' as const,
+    rejectionReason: null,
+  };
+  const nextCoord: IPickupCoordination = {
+    status: hadConfirmed ? 'RESCHEDULE_REQUESTED' : 'PROPOSED',
+    currentVersion: nextVersion,
+    activeProposal: proposal,
+    confirmedDetails: null,
+    history: [...supersededHistory, proposal],
+    pickedUpAt: offer.pickupCoordination?.pickedUpAt ?? null,
+    deliveredAt: offer.pickupCoordination?.deliveredAt ?? null,
+    completedAt: offer.pickupCoordination?.completedAt ?? null,
+  };
+
   offer.pickupDetails = {
     method: params.method,
     scheduledDate: params.scheduledDate.trim(),
     scheduledTimeSlot: params.scheduledTimeSlot.trim(),
     ...(params.notes?.trim() ? { notes: params.notes.trim() } : {}),
     updatedByRole: 'RESTAURANT',
-    updatedAt: new Date(),
+    updatedAt: now,
   };
+  offer.pickupCoordination = nextCoord;
   offer.offerStatus = 'PICKUP_SCHEDULED';
   await offer.save();
+
+  if (offer.acceptedInstitutionId) {
+    await notifyInstitutionRepresentatives(offer.acceptedInstitutionId, (uid) => ({
+      eventKey: `pickup-prop-offer-${offer._id.toString()}-v${nextVersion}-${uid}`,
+      eventType: hadConfirmed ? 'PICKUP_UPDATED' : 'PICKUP_PROPOSED',
+      toastType: 'INFO',
+      title: hadConfirmed
+        ? 'Restaurant updated pickup schedule'
+        : 'Restaurant proposed pickup schedule',
+      message: `${restaurant.restaurantName} proposed ${params.scheduledDate.trim()} (${params.scheduledTimeSlot.trim()}) for "${offer.itemName}".`,
+      relatedOfferId: offer._id,
+      destinationPath: '/institution/food-offers',
+    }));
+  }
 
   return serializeFoodOffer(offer);
 }
@@ -1031,6 +1351,19 @@ export async function acceptFoodOfferByInstitution(params: {
     );
   }
 
+  await createNotificationSafe({
+    recipientUserId: updated.restaurantUserId,
+    eventKey: `offer-accepted-${updated._id.toString()}-${updated.restaurantUserId.toString()}`,
+    eventType: 'FOOD_OFFER_ACCEPTED',
+    toastType: 'SUCCESS',
+    title: 'Food offer accepted by institution',
+    message: `${institution.name} accepted ${requestedQty} ${updated.unit} of ${updated.itemName}. Coordinate pickup to proceed.`,
+    relatedRequestId: updated.targetNeedId ?? null,
+    relatedItemId: updated.targetNeedItemId ?? null,
+    relatedOfferId: updated._id,
+    destinationPath: `/restaurant/offers/${updated._id.toString()}`,
+  });
+
   return serializeFoodOffer(updated);
 }
 
@@ -1082,6 +1415,20 @@ export async function rejectFoodOfferByInstitution(params: {
   }
 
   await offer.save();
+
+  await createNotificationSafe({
+    recipientUserId: offer.restaurantUserId,
+    eventKey: `offer-rejected-${offer._id.toString()}-${institution._id.toString()}`,
+    eventType: 'FOOD_OFFER_REJECTED',
+    toastType: 'WARNING',
+    title: 'Food offer declined by institution',
+    message: `${institution.name} declined "${offer.itemName}": ${params.rejectionReason.trim()}.`,
+    relatedRequestId: offer.targetNeedId ?? null,
+    relatedItemId: offer.targetNeedItemId ?? null,
+    relatedOfferId: offer._id,
+    destinationPath: `/restaurant/offers/${offer._id.toString()}`,
+  });
+
   return serializeFoodOffer(offer);
 }
 
@@ -1115,16 +1462,69 @@ export async function coordinateFoodOfferPickupByInstitution(params: {
     );
   }
 
+  const hadConfirmed = Boolean(
+    offer.pickupCoordination?.confirmedDetails ||
+      offer.pickupCoordination?.status === 'CONFIRMED' ||
+      offer.pickupCoordination?.status === 'ACCEPTED'
+  );
+  const nextVersion = (offer.pickupCoordination?.currentVersion ?? 0) + 1;
+  const now = new Date();
+  const supersededHistory = (offer.pickupCoordination?.history ?? []).map((entry) =>
+    entry.responseStatus === 'PENDING'
+      ? { ...entry, responseStatus: 'SUPERSEDED' as const }
+      : entry
+  );
+  const proposal = {
+    proposalVersion: nextVersion,
+    method: params.method,
+    scheduledDate: params.scheduledDate.trim(),
+    scheduledTimeSlot: params.scheduledTimeSlot.trim(),
+    pickupLocation: offer.pickupAddress || 'Restaurant outlet',
+    instructions: params.notes?.trim() || null,
+    proposedByUserId: new Types.ObjectId(params.userId),
+    proposedByRole: 'INSTITUTION' as const,
+    proposedAt: now,
+    respondedByUserId: null,
+    respondedByRole: null,
+    respondedAt: null,
+    responseStatus: 'PENDING' as const,
+    rejectionReason: null,
+  };
+  const nextCoord: IPickupCoordination = {
+    status: hadConfirmed ? 'RESCHEDULE_REQUESTED' : 'PROPOSED',
+    currentVersion: nextVersion,
+    activeProposal: proposal,
+    confirmedDetails: null,
+    history: [...supersededHistory, proposal],
+    pickedUpAt: offer.pickupCoordination?.pickedUpAt ?? null,
+    deliveredAt: offer.pickupCoordination?.deliveredAt ?? null,
+    completedAt: offer.pickupCoordination?.completedAt ?? null,
+  };
+
   offer.pickupDetails = {
     method: params.method,
     scheduledDate: params.scheduledDate.trim(),
     scheduledTimeSlot: params.scheduledTimeSlot.trim(),
     ...(params.notes?.trim() ? { notes: params.notes.trim() } : {}),
     updatedByRole: 'INSTITUTION',
-    updatedAt: new Date(),
+    updatedAt: now,
   };
+  offer.pickupCoordination = nextCoord;
   offer.offerStatus = 'PICKUP_SCHEDULED';
   await offer.save();
+
+  await createNotificationSafe({
+    recipientUserId: offer.restaurantUserId,
+    eventKey: `pickup-prop-offer-${offer._id.toString()}-v${nextVersion}-${offer.restaurantUserId.toString()}`,
+    eventType: hadConfirmed ? 'PICKUP_UPDATED' : 'PICKUP_PROPOSED',
+    toastType: 'INFO',
+    title: hadConfirmed
+      ? 'Institution updated pickup schedule'
+      : 'Institution proposed pickup schedule',
+    message: `${institution.name} proposed ${params.scheduledDate.trim()} (${params.scheduledTimeSlot.trim()}) for "${offer.itemName}".`,
+    relatedOfferId: offer._id,
+    destinationPath: `/restaurant/offers/${offer._id.toString()}`,
+  });
 
   return serializeFoodOffer(offer);
 }
@@ -1167,14 +1567,35 @@ export async function confirmFoodOfferReceiptByInstitution(params: {
     );
   }
 
+  const now = new Date();
   offer.offerStatus = 'RECEIPT_CONFIRMED';
   offer.receivedQuantity = params.receivedQuantity;
   if (params.receiptNotes?.trim()) {
     offer.receiptNotes = params.receiptNotes.trim();
   }
-  offer.receiptConfirmedAt = new Date();
+  offer.receiptConfirmedAt = now;
   offer.receiptConfirmedByUserId = new Types.ObjectId(params.userId);
+  if (offer.pickupCoordination) {
+    offer.pickupCoordination = {
+      ...offer.pickupCoordination,
+      status: 'COMPLETED',
+      completedAt: now,
+    };
+  }
   await offer.save();
+
+  await createNotificationSafe({
+    recipientUserId: offer.restaurantUserId,
+    eventKey: `offer-receipt-${offer._id.toString()}-${offer.restaurantUserId.toString()}`,
+    eventType: 'RECEIPT_CONFIRMED',
+    toastType: 'SUCCESS',
+    title: 'Food donation receipt confirmed',
+    message: `${institution.name} confirmed receipt of ${params.receivedQuantity} ${offer.unit} of ${offer.itemName}.`,
+    relatedRequestId: offer.targetNeedId ?? null,
+    relatedItemId: offer.targetNeedItemId ?? null,
+    relatedOfferId: offer._id,
+    destinationPath: `/restaurant/offers/${offer._id.toString()}`,
+  });
 
   return serializeFoodOffer(offer);
 }

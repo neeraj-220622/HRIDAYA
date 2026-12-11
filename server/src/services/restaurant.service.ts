@@ -23,6 +23,11 @@ import {
   TraditionalRestaurantSignupInput,
 } from '../validators/restaurant.validator';
 import { toSafeUser } from './auth.service';
+import {
+  extractCoordinatesFromTextOrUrl,
+  isValidCoordinates,
+  normalizeCoordinates,
+} from './location.service';
 
 const BCRYPT_SALT_ROUNDS = 10;
 
@@ -50,6 +55,11 @@ export interface SafeRestaurantDto {
   district: string;
   state: string;
   pinCode: string;
+  location?: {
+    area?: string;
+    latitude?: number;
+    longitude?: number;
+  };
   yearEstablished?: number;
   numberOfOutlets: number;
   description?: string;
@@ -77,6 +87,11 @@ interface RestaurantSummaryFields {
   district: string;
   state: string;
   pinCode: string;
+  location?: {
+    area?: string;
+    latitude?: number;
+    longitude?: number;
+  };
   yearEstablished?: number;
   numberOfOutlets: number;
   description?: string;
@@ -111,6 +126,19 @@ export function toSafeRestaurant(
     district: doc.district,
     state: doc.state,
     pinCode: doc.pinCode,
+    ...(doc.location
+      ? {
+          location: {
+            ...(doc.location.area ? { area: doc.location.area } : {}),
+            ...(isValidCoordinates(doc.location.latitude, doc.location.longitude)
+              ? {
+                  latitude: doc.location.latitude,
+                  longitude: doc.location.longitude,
+                }
+              : {}),
+          },
+        }
+      : {}),
     ...(doc.yearEstablished !== undefined ? { yearEstablished: doc.yearEstablished } : {}),
     numberOfOutlets: doc.numberOfOutlets,
     ...(doc.description ? { description: doc.description } : {}),
@@ -232,6 +260,17 @@ function buildRestaurantPayload(
     state: input.state,
     pinCode: input.pinCode,
     mapLocation: input.mapLocation,
+    location: (() => {
+      const coords =
+        normalizeCoordinates(input.latitude, input.longitude) ??
+        extractCoordinatesFromTextOrUrl(input.mapLocation);
+      return {
+        area: input.city,
+        ...(coords
+          ? { latitude: coords.latitude, longitude: coords.longitude }
+          : {}),
+      };
+    })(),
     fssaiNumber: input.fssaiNumber,
     fssaiCategory: input.fssaiCategory,
     fssaiCertificateDocumentId: docs.fssaiCertificate.documentId,

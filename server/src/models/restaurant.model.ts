@@ -66,6 +66,10 @@ export interface IRestaurant {
   state: string;
   pinCode: string;
   mapLocation?: string;
+  location?: {
+    latitude?: number;
+    longitude?: number;
+  };
   // FSSAI & Identity
   fssaiNumber: string;
   fssaiCategory: FssaiCategory;
@@ -217,6 +221,14 @@ const restaurantSchema = new Schema<IRestaurant>(
     mapLocation: {
       type: String,
       trim: true,
+    },
+    location: {
+      type: {
+        latitude: { type: Number, min: -90, max: 90 },
+        longitude: { type: Number, min: -180, max: 180 },
+      },
+      _id: false,
+      default: undefined,
     },
     fssaiNumber: {
       type: String,

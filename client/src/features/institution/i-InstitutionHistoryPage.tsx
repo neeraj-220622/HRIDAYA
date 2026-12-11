@@ -3,6 +3,8 @@ import {
   AlertCircle,
   ArrowRight,
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
   ClipboardList,
   Clock,
   Gift,
@@ -12,6 +14,7 @@ import {
 import { Link } from 'react-router-dom';
 import { Button } from '../../components/common/Button';
 import { Card } from '../../components/common/Card';
+import { CardRefreshButton } from '../../components/common/CardRefreshButton';
 import { useAuth } from '../../context/AuthContext';
 import {
   ContributionSourceBadge,
@@ -20,20 +23,188 @@ import {
 import { InstitutionDashboardLayout } from './i-InstitutionDashboardLayout';
 import { NeedStatusBadge } from './i-NeedStatusBadge';
 import { fetchInstitutionHistory } from './i-contribution.service';
-import {
-  formatContributionDate,
-  type InstitutionHistoryData,
+import type {
+  InstitutionHistoryData,
+  InstitutionRequestHistoryGroup,
 } from './i-contribution.types';
+import { formatContributionDate } from './i-contribution.types';
 import { parseInstitutionServiceError } from './i-institution.service';
 import { INSTITUTION_ROUTES } from './i-institution.routes';
 import type { NeedStatus } from './i-need.types';
 
-type HistoryTab = 'timeline' | 'needs' | 'contributions';
+type HistoryTab = 'grouped' | 'timeline' | 'needs' | 'contributions';
+
+function RequestHistoryGroupCard({
+  group,
+  isExpanded,
+  onToggle,
+  onRefresh,
+}: {
+  group: InstitutionRequestHistoryGroup;
+  isExpanded: boolean;
+  onToggle: () => void;
+  onRefresh: () => Promise<void>;
+}) {
+  const isDirect = group.classification === 'DIRECT' || group.requestId === 'DIRECT_OFFERS';
+  const itemCount = group.itemsSummary?.length ?? 0;
+
+  return (
+    <Card className="overflow-hidden p-5 sm:p-6">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <button
+          type="button"
+          onClick={onToggle}
+          aria-expanded={isExpanded}
+          className="flex min-w-0 flex-1 cursor-pointer items-start gap-3 text-left"
+        >
+          <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#F6E8DF] text-[#3A2016]">
+            {isExpanded ? (
+              <ChevronDown className="h-4 w-4" aria-hidden="true" />
+            ) : (
+              <ChevronRight className="h-4 w-4" aria-hidden="true" />
+            )}
+          </span>
+          <div className="min-w-0 space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              {group.category && (
+                <span className="rounded-full bg-[#F2D9C9] px-2.5 py-0.5 text-[10px] font-bold text-[#3A2016]">
+                  {group.category}
+                </span>
+              )}
+              {isDirect ? (
+                <span className="inline-flex items-center rounded-full border border-[#B85F38]/40 bg-[#FCF4EE] px-2.5 py-0.5 text-[11px] font-semibold text-[#B85F38]">
+                  Direct Offers
+                </span>
+              ) : (
+                <NeedStatusBadge status={group.status as NeedStatus} />
+              )}
+              {!isDirect && (
+                <span className="rounded-full border border-[#EBD4C6] bg-[#FCF4EE] px-2 py-0.5 font-mono text-[10px] font-semibold text-[#6E5043]">
+                  ID: {group.requestId}
+                </span>
+              )}
+              {itemCount > 0 && (
+                <span className="text-[11px] font-semibold text-[#8A6A5C]">
+                  {itemCount} {itemCount === 1 ? 'item' : 'items'}
+                </span>
+              )}
+            </div>
+
+            <h3 className="font-display text-xl text-[#2B1A12]">{group.title}</h3>
+
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[#8A6A5C]">
+              <span>
+                {group.events.length}{' '}
+                {group.events.length === 1 ? 'recorded event' : 'recorded events'}
+              </span>
+              {group.createdAt && (
+                <span>Created: {formatContributionDate(group.createdAt, true)}</span>
+              )}
+              {group.closedAt && (
+                <span className="font-semibold text-[#6E5043]">
+                  Closed: {formatContributionDate(group.closedAt, true)}
+                </span>
+              )}
+              {group.expiredAt && !group.closedAt && (
+                <span className="font-semibold text-amber-800">
+                  Expired: {formatContributionDate(group.expiredAt, true)}
+                </span>
+              )}
+              {!group.closedAt && !group.expiredAt && group.requiredByDate && (
+                <span>Deadline: {formatContributionDate(group.requiredByDate, true)}</span>
+              )}
+            </div>
+
+            {group.closeReason && (
+              <p className="text-[11px] text-[#6E5043]">
+                Closure note: {group.closeReason}
+              </p>
+            )}
+          </div>
+        </button>
+
+        <div className="flex items-center gap-2">
+          <CardRefreshButton
+            compact
+            onRefresh={onRefresh}
+            title="Refresh request history"
+          />
+          {!isDirect && (
+            <Link
+              to={`/institution/requests/${group.requestId}`}
+              className="inline-flex items-center gap-1 rounded-full border border-[#EBD4C6] bg-[#F6E8DF] px-3 py-1.5 text-xs font-semibold text-[#3A2016] hover:bg-[#F2D9C9]"
+            >
+              Open Request
+              <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+            </Link>
+          )}
+        </div>
+      </div>
+
+      {isExpanded && (
+        <div className="mt-4 border-t border-[#EBD4C6] pt-4">
+          {group.events.length === 0 ? (
+            <p className="text-xs text-[#8A6A5C]">
+              No fulfilment events recorded for this request yet.
+            </p>
+          ) : (
+            <ul className="space-y-2.5">
+              {group.events.map((ev) => {
+                const evLink =
+                  ev.referenceType === 'CONTRIBUTION'
+                    ? `/institution/donations/${ev.referenceId}`
+                    : ev.referenceType === 'FOOD_OFFER'
+                      ? INSTITUTION_ROUTES.OFFERS
+                      : `/institution/requests/${ev.referenceId}`;
+                const badgeStatus = ev.toStatus ?? ev.status;
+                return (
+                  <li
+                    key={ev.id}
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#EBD4C6] bg-[#F6E8DF]/55 p-3.5 text-xs"
+                  >
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-bold text-[#2B1A12]">{ev.title}</span>
+                        {ev.itemName && (
+                          <span className="rounded-full bg-[#FCF4EE] px-2 py-0.5 text-[10px] font-semibold text-[#B85F38]">
+                            {ev.itemName}
+                          </span>
+                        )}
+                        {badgeStatus && (
+                          <span className="rounded-full border border-[#EBD4C6] bg-[#FCF4EE] px-2 py-0.5 text-[10px] font-semibold text-[#3A2016]">
+                            {badgeStatus}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[#6E5043]">{ev.description}</p>
+                      <p className="text-[11px] text-[#8A6A5C]">
+                        {formatContributionDate(ev.occurredAt, true)}
+                        {ev.actorName ? ` · ${ev.actorName}` : ''}
+                      </p>
+                    </div>
+                    <Link
+                      to={evLink}
+                      className="inline-flex shrink-0 items-center gap-1 font-semibold text-[#B85F38] hover:text-[#3A2016]"
+                    >
+                      View
+                      <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+      )}
+    </Card>
+  );
+}
 
 function HistoryContent() {
   const { logout } = useAuth();
-  const [activeTab, setActiveTab] = useState<HistoryTab>('timeline');
+  const [activeTab, setActiveTab] = useState<HistoryTab>('grouped');
   const [history, setHistory] = useState<InstitutionHistoryData | null>(null);
+  const [expandedRequests, setExpandedRequests] = useState<Record<string, boolean>>({});
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -98,6 +269,11 @@ function HistoryContent() {
           className="mt-6 flex flex-wrap gap-2 border-t border-[#EBD4C6] pt-4"
         >
           {[
+            {
+              id: 'grouped' as const,
+              label: 'Grouped by Request',
+              count: history?.requestHistories?.length ?? 0,
+            },
             {
               id: 'timeline' as const,
               label: 'Activity Timeline',
@@ -166,6 +342,146 @@ function HistoryContent() {
             Try Again
           </Button>
         </Card>
+      ) : activeTab === 'grouped' ? (
+        (() => {
+          const allGroups = history.requestHistories ?? [];
+          const activeRequests =
+            history.activeRequestHistories ??
+            allGroups.filter((g) => g.classification === 'ACTIVE');
+          const inactiveRequests =
+            history.inactiveRequestHistories ??
+            allGroups.filter((g) => g.classification === 'INACTIVE');
+          const directOfferGroup =
+            history.directOfferHistory !== undefined
+              ? history.directOfferHistory
+              : allGroups.find((g) => g.requestId === 'DIRECT_OFFERS') ?? null;
+
+          return (
+            <div className="space-y-8">
+              {/* SECTION 1: ACTIVE REQUESTS */}
+              <section aria-labelledby="active-requests-heading" className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#EBD4C6] pb-2.5">
+                  <div className="flex items-center gap-2.5">
+                    <h2
+                      id="active-requests-heading"
+                      className="text-xs font-bold uppercase tracking-[0.14em] text-[#3A2016]"
+                    >
+                      Active Requests
+                    </h2>
+                    <span className="rounded-full bg-[#3A2016] px-2.5 py-0.5 text-[11px] font-bold text-[#FCF4EE]">
+                      {activeRequests.length}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-[#8A6A5C]">
+                    Open requests accepting contributions (Active &amp; Partially Fulfilled)
+                  </p>
+                </div>
+
+                {activeRequests.length === 0 ? (
+                  <Card className="p-6">
+                    <p className="text-sm font-medium text-[#8A6A5C]">
+                      No active requests.
+                    </p>
+                  </Card>
+                ) : (
+                  <div className="space-y-4">
+                    {activeRequests.map((group) => (
+                      <RequestHistoryGroupCard
+                        key={group.requestId}
+                        group={group}
+                        isExpanded={expandedRequests[group.requestId] ?? true}
+                        onToggle={() =>
+                          setExpandedRequests((prev) => ({
+                            ...prev,
+                            [group.requestId]: !(prev[group.requestId] ?? true),
+                          }))
+                        }
+                        onRefresh={loadHistory}
+                      />
+                    ))}
+                  </div>
+                )}
+              </section>
+
+              {/* SECTION 2: INACTIVE REQUESTS */}
+              <section aria-labelledby="inactive-requests-heading" className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#EBD4C6] pb-2.5">
+                  <div className="flex items-center gap-2.5">
+                    <h2
+                      id="inactive-requests-heading"
+                      className="text-xs font-bold uppercase tracking-[0.14em] text-[#6E5043]"
+                    >
+                      Inactive Requests
+                    </h2>
+                    <span className="rounded-full bg-[#EBD4C6] px-2.5 py-0.5 text-[11px] font-bold text-[#3A2016]">
+                      {inactiveRequests.length}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-[#8A6A5C]">
+                    Closed, Expired, and Fulfilled requests
+                  </p>
+                </div>
+
+                {inactiveRequests.length === 0 ? (
+                  <Card className="p-6">
+                    <p className="text-sm font-medium text-[#8A6A5C]">
+                      No inactive requests.
+                    </p>
+                  </Card>
+                ) : (
+                  <div className="space-y-4">
+                    {inactiveRequests.map((group) => (
+                      <RequestHistoryGroupCard
+                        key={group.requestId}
+                        group={group}
+                        isExpanded={expandedRequests[group.requestId] ?? true}
+                        onToggle={() =>
+                          setExpandedRequests((prev) => ({
+                            ...prev,
+                            [group.requestId]: !(prev[group.requestId] ?? true),
+                          }))
+                        }
+                        onRefresh={loadHistory}
+                      />
+                    ))}
+                  </div>
+                )}
+              </section>
+
+              {/* SEPARATE DIRECT OFFERS GROUP IF PRESENT */}
+              {directOfferGroup && (
+                <section aria-labelledby="direct-offers-heading" className="space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#EBD4C6] pb-2.5">
+                    <div className="flex items-center gap-2.5">
+                      <h2
+                        id="direct-offers-heading"
+                        className="text-xs font-bold uppercase tracking-[0.14em] text-[#B85F38]"
+                      >
+                        Direct Donor &amp; Restaurant Offers
+                      </h2>
+                      <span className="rounded-full bg-[#F2D9C9] px-2.5 py-0.5 text-[11px] font-bold text-[#3A2016]">
+                        {directOfferGroup.events.length}
+                      </span>
+                    </div>
+                  </div>
+                  <RequestHistoryGroupCard
+                    group={directOfferGroup}
+                    isExpanded={expandedRequests[directOfferGroup.requestId] ?? true}
+                    onToggle={() =>
+                      setExpandedRequests((prev) => ({
+                        ...prev,
+                        [directOfferGroup.requestId]: !(
+                          prev[directOfferGroup.requestId] ?? true
+                        ),
+                      }))
+                    }
+                    onRefresh={loadHistory}
+                  />
+                </section>
+              )}
+            </div>
+          );
+        })()
       ) : activeTab === 'timeline' ? (
         history.timeline.length === 0 ? (
           <Card className="p-6 sm:p-8">
@@ -190,7 +506,9 @@ function HistoryContent() {
                     ? `/institution/requests/${event.referenceId}`
                     : event.referenceType === 'CONTRIBUTION'
                       ? `/institution/donations/${event.referenceId}`
-                      : INSTITUTION_ROUTES.PROFILE;
+                      : event.referenceType === 'FOOD_OFFER'
+                        ? INSTITUTION_ROUTES.OFFERS
+                        : INSTITUTION_ROUTES.PROFILE;
 
                 return (
                   <li

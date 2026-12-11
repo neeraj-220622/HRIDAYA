@@ -43,6 +43,11 @@ export function RestaurantDonationCard({
               {donation.submittedAtLabel}
             </span>
           </div>
+          {donation.status === 'CANCELLED' && donation.cancellationReason && (
+            <p className="mt-2 truncate text-[11px] text-rose-800">
+              Cancelled: {donation.cancellationReason}
+            </p>
+          )}
         </div>
       </div>
     </Link>

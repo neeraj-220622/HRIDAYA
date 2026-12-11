@@ -1,4 +1,4 @@
-import { AlertTriangle, CheckCircle2, Clock, Truck } from 'lucide-react';
+import { AlertTriangle, Ban, CheckCircle2, Clock, Truck, XCircle } from 'lucide-react';
 import type { DonationStatus, UrgencyLevel } from '../types/r-types';
 
 const URGENCY_STYLES: Record<
@@ -54,6 +54,21 @@ const DONATION_STATUS_STYLES: Record<
     label: 'Completed',
     className: 'bg-[#3A2016] text-[#FCF4EE] border-[#3A2016]',
     icon: CheckCircle2,
+  },
+  CANCELLED: {
+    label: 'Cancelled',
+    className: 'bg-rose-50 text-rose-800 border-rose-200',
+    icon: Ban,
+  },
+  REJECTED: {
+    label: 'Declined',
+    className: 'bg-[#FDECEA] text-[#A8382A] border-[#A8382A]/30',
+    icon: XCircle,
+  },
+  EXPIRED: {
+    label: 'Expired',
+    className: 'bg-amber-50 text-amber-900 border-amber-300',
+    icon: Clock,
   },
 };
 

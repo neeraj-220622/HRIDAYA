@@ -1,9 +1,17 @@
 import mongoose, { ClientSession, Types } from 'mongoose';
 import { AppError } from '../../middleware/error.middleware';
+import type { IPickupCoordination } from '../../models/pickupCoordination.subschema';
+import { serializePickupCoordination } from '../../services/pickupCoordination.service';
+import { expireOverdueNeeds } from '../../services/needExpiry.service';
 import { readDonationPhotoBuffer } from '../donor/d-donation-upload';
+import {
+  createNotificationSafe,
+  notifyInstitutionRepresentatives,
+} from '../notifications/notification.service';
+import { FoodOffer } from '../restaurant/r-food-offer.model';
 import { InstitutionDocumentModel } from './i-institution-document.model';
 import { requireApprovedInstitutionContext } from './i-institution.service';
-import { NeedModel } from './i-need.model';
+import { type INeedRequestItem, NeedModel, type NeedStatus } from './i-need.model';
 import {
   CONTRIBUTION_SOURCE_TYPES,
   CONTRIBUTION_STATUSES,
@@ -17,6 +25,7 @@ import {
   type InstitutionContributionListResponseDto,
   type InstitutionHistoryEventDto,
   type InstitutionHistoryResponseDto,
+  type InstitutionRequestHistoryGroupDto,
   type LinkedNeedSnapshotDto,
   type ListContributionsFilterInput,
   type RecordDeliveryInput,
@@ -34,6 +43,7 @@ export interface StoredContributionDoc {
   organizationName?: string;
   institutionId: Types.ObjectId | string;
   needId?: Types.ObjectId | string | null;
+  needItemId?: Types.ObjectId | string | null;
   needTitle?: string;
   itemName?: string | null;
   category?: string | null;
@@ -56,6 +66,7 @@ export interface StoredContributionDoc {
     timeWindow?: string | null;
     notes?: string | null;
   } | null;
+  pickupCoordination?: IPickupCoordination | null;
   photoDocument?: {
     storageKey?: string | null;
     originalName?: string | null;
@@ -82,6 +93,21 @@ export interface NeedCapacityRecord {
   remainingQuantity: number;
   unit: string;
   status: string;
+  isMultiItem?: boolean;
+  items?: INeedRequestItem[];
+  requiredByDate?: Date | string;
+  expiredAt?: Date | string | null;
+  closedAt?: Date | string | null;
+  closeReason?: string | null;
+}
+
+const ACTIVE_REQUEST_HISTORY_STATUSES = new Set<string>([
+  'ACTIVE',
+  'PARTIALLY_FULFILLED',
+]);
+
+function classifyRequestHistoryStatus(status: string): 'ACTIVE' | 'INACTIVE' {
+  return ACTIVE_REQUEST_HISTORY_STATUSES.has(status) ? 'ACTIVE' : 'INACTIVE';
 }
 
 const VALID_SOURCE_SET = new Set<string>(CONTRIBUTION_SOURCE_TYPES);
@@ -183,6 +209,7 @@ function toSafeContributionDto(
     donationKind,
     institutionId: resolveIdString(doc.institutionId),
     needId: doc.needId ? resolveIdString(doc.needId) : null,
+    needItemId: doc.needItemId ? resolveIdString(doc.needItemId) : null,
     needTitle:
       doc.needTitle?.trim() ||
       needTitleFallback ||
@@ -202,6 +229,14 @@ function toSafeContributionDto(
     rejectedAt: toNullableIsoString(doc.rejectedAt),
     rejectionReason: doc.rejectionReason?.trim() || null,
     pickupDetails: mapPickupDetails(doc.pickupDetails),
+    pickupCoordination: doc.pickupCoordination
+      ? serializePickupCoordination(
+          'donation',
+          id,
+          normalizeStatus(doc.status),
+          doc.pickupCoordination
+        )
+      : null,
     deliveredAt: toNullableIsoString(doc.deliveredAt),
     receivedQuantity:
       typeof doc.receivedQuantity === 'number' ? doc.receivedQuantity : null,
@@ -360,10 +395,86 @@ export const contributionStore = {
 
   async reserveNeedCapacityAtomic(params: {
     needId: string;
+    needItemId?: string | null;
     institutionObjectId: Types.ObjectId;
     quantity: number;
+    hasItemSubdocs?: boolean;
     session?: ClientSession;
   }): Promise<NeedCapacityRecord | null> {
+    if (params.hasItemSubdocs) {
+      const needObjId = new Types.ObjectId(params.needId);
+      const queryOpts = params.session ? { session: params.session } : undefined;
+      for (let attempt = 0; attempt < 4; attempt += 1) {
+        const currentNeed = (await NeedModel.findOne(
+          {
+            _id: needObjId,
+            institutionId: params.institutionObjectId,
+            status: { $in: ['ACTIVE', 'PARTIALLY_FULFILLED'] },
+          },
+          null,
+          queryOpts
+        )) as unknown as NeedCapacityRecord | null;
+
+        if (!currentNeed || !Array.isArray(currentNeed.items) || currentNeed.items.length === 0) {
+          return null;
+        }
+
+        const targetItem = params.needItemId
+          ? currentNeed.items.find(
+              (it) => it._id && it._id.toString() === params.needItemId
+            )
+          : currentNeed.items.length === 1
+            ? currentNeed.items[0]
+            : undefined;
+
+        if (
+          !targetItem ||
+          !targetItem._id ||
+          (targetItem.status !== 'ACTIVE' && targetItem.status !== 'PARTIALLY_FULFILLED')
+        ) {
+          return null;
+        }
+
+        const curFulfilled = targetItem.fulfilledQuantity ?? 0;
+        const curReserved = targetItem.reservedQuantity ?? 0;
+        const available = targetItem.quantityRequired - curFulfilled - curReserved;
+        if (available < params.quantity) {
+          return null;
+        }
+
+        const updated = await NeedModel.findOneAndUpdate(
+          {
+            _id: needObjId,
+            institutionId: params.institutionObjectId,
+            status: { $in: ['ACTIVE', 'PARTIALLY_FULFILLED'] },
+            items: {
+              $elemMatch: {
+                _id: targetItem._id,
+                fulfilledQuantity: curFulfilled,
+                reservedQuantity: curReserved,
+                status: { $in: ['ACTIVE', 'PARTIALLY_FULFILLED'] },
+              },
+            },
+          },
+          {
+            $inc: {
+              reservedQuantity: params.quantity,
+              'items.$.reservedQuantity': params.quantity,
+            },
+          },
+          {
+            new: true,
+            ...(params.session ? { session: params.session } : {}),
+          }
+        );
+
+        if (updated) {
+          return updated as unknown as NeedCapacityRecord;
+        }
+      }
+      return null;
+    }
+
     const updated = await NeedModel.findOneAndUpdate(
       {
         _id: new Types.ObjectId(params.needId),
@@ -400,9 +511,33 @@ export const contributionStore = {
 
   async releaseNeedCapacityAtomic(params: {
     needId: string;
+    needItemId?: string | null;
     institutionObjectId: Types.ObjectId;
     quantity: number;
   }): Promise<void> {
+    if (params.needItemId && Types.ObjectId.isValid(params.needItemId)) {
+      await NeedModel.updateOne(
+        {
+          _id: new Types.ObjectId(params.needId),
+          institutionId: params.institutionObjectId,
+          reservedQuantity: { $gte: params.quantity },
+          items: {
+            $elemMatch: {
+              _id: new Types.ObjectId(params.needItemId),
+              reservedQuantity: { $gte: params.quantity },
+            },
+          },
+        },
+        {
+          $inc: {
+            reservedQuantity: -params.quantity,
+            'items.$.reservedQuantity': -params.quantity,
+          },
+        }
+      );
+      return;
+    }
+
     await NeedModel.updateOne(
       {
         _id: new Types.ObjectId(params.needId),
@@ -487,12 +622,26 @@ export const contributionStore = {
 
   async findAllNeedsByInstitution(
     institutionObjectId: Types.ObjectId
-  ): Promise<Array<NeedCapacityRecord & { createdAt?: Date; updatedAt?: Date; closedAt?: Date | null }>> {
+  ): Promise<
+    Array<
+      NeedCapacityRecord & {
+        createdAt?: Date;
+        updatedAt?: Date;
+        closedAt?: Date | null;
+        closeReason?: string | null;
+      }
+    >
+  > {
     const found = await NeedModel.find({ institutionId: institutionObjectId }).sort({
       updatedAt: -1,
     });
     return found as unknown as Array<
-      NeedCapacityRecord & { createdAt?: Date; updatedAt?: Date; closedAt?: Date | null }
+      NeedCapacityRecord & {
+        createdAt?: Date;
+        updatedAt?: Date;
+        closedAt?: Date | null;
+        closeReason?: string | null;
+      }
     >;
   },
 
@@ -578,6 +727,7 @@ export const contributionStore = {
 
   async settleNeedOnReceipt(params: {
     needId: string;
+    needItemId?: string | null;
     institutionObjectId: Types.ObjectId;
     pledgedQuantity: number;
     receivedQuantity: number;
@@ -595,6 +745,95 @@ export const contributionStore = {
 
     if (!currentNeed) {
       return null;
+    }
+
+    const items = Array.isArray(currentNeed.items) ? currentNeed.items : [];
+    if (items.length > 0) {
+      const targetIndex = params.needItemId
+        ? items.findIndex((it) => it._id && it._id.toString() === params.needItemId)
+        : items.length === 1
+          ? 0
+          : -1;
+
+      if (targetIndex >= 0) {
+        const nextItems = items.map((it, idx) => {
+          const plain =
+            typeof (it as unknown as { toObject?: () => INeedRequestItem }).toObject ===
+            'function'
+              ? (it as unknown as { toObject: () => INeedRequestItem }).toObject()
+              : { ...it };
+          if (idx !== targetIndex) return plain;
+          const curItemRes = plain.reservedQuantity ?? 0;
+          const release = Math.min(curItemRes, params.pledgedQuantity);
+          const nextItemRes = Math.max(0, Number((curItemRes - release).toFixed(2)));
+          const nextItemFul = Number(
+            ((plain.fulfilledQuantity ?? 0) + params.receivedQuantity).toFixed(2)
+          );
+          const nextItemRem = Math.max(
+            0,
+            Number((plain.quantityRequired - nextItemFul).toFixed(2))
+          );
+          let nextItemStatus: NeedStatus = plain.status;
+          if (nextItemRem === 0 && plain.status !== 'CLOSED') {
+            nextItemStatus = 'FULFILLED';
+          } else if (nextItemFul > 0 && plain.status === 'ACTIVE') {
+            nextItemStatus = 'PARTIALLY_FULFILLED';
+          }
+          return {
+            ...plain,
+            reservedQuantity: nextItemRes,
+            fulfilledQuantity: nextItemFul,
+            remainingQuantity: nextItemRem,
+            status: nextItemStatus,
+          };
+        });
+
+        const nextReserved = Number(
+          nextItems.reduce((sum, it) => sum + (it.reservedQuantity ?? 0), 0).toFixed(2)
+        );
+        const nextFulfilled = Number(
+          nextItems.reduce((sum, it) => sum + (it.fulfilledQuantity ?? 0), 0).toFixed(2)
+        );
+        const totalRequired = Number(
+          nextItems.reduce((sum, it) => sum + it.quantityRequired, 0).toFixed(2)
+        );
+        const nextRemaining = Math.max(
+          0,
+          Number((totalRequired - nextFulfilled).toFixed(2))
+        );
+
+        let nextStatus = currentNeed.status;
+        if (nextItems.every((it) => it.status === 'FULFILLED') && currentNeed.status !== 'CLOSED') {
+          nextStatus = 'FULFILLED';
+        } else if (
+          nextFulfilled > 0 &&
+          currentNeed.status === 'ACTIVE'
+        ) {
+          nextStatus = 'PARTIALLY_FULFILLED';
+        }
+
+        const updated = await NeedModel.findOneAndUpdate(
+          {
+            _id: new Types.ObjectId(params.needId),
+            institutionId: params.institutionObjectId,
+          },
+          {
+            $set: {
+              items: nextItems,
+              reservedQuantity: nextReserved,
+              fulfilledQuantity: nextFulfilled,
+              remainingQuantity: nextRemaining,
+              status: nextStatus,
+            },
+          },
+          {
+            new: true,
+            ...(params.session ? { session: params.session } : {}),
+          }
+        );
+
+        return (updated as unknown as NeedCapacityRecord | null) ?? null;
+      }
     }
 
     const currentReserved =
@@ -783,6 +1022,7 @@ export async function acceptInstitutionContribution(
 
   const donationKind = resolveDonationKind(existing);
   const needIdStr = existing.needId ? resolveIdString(existing.needId) : '';
+  const needItemIdStr = existing.needItemId ? resolveIdString(existing.needItemId) : null;
 
   if (donationKind === 'DIRECT_OFFER') {
     const updatedContribution = await contributionStore.transitionSubmittedStatus({
@@ -800,6 +1040,19 @@ export async function acceptInstitutionContribution(
       );
     }
 
+    if (updatedContribution.donorId) {
+      await createNotificationSafe({
+        recipientUserId: String(updatedContribution.donorId),
+        eventKey: `contrib-acc-${contributionId}-${String(updatedContribution.donorId)}`,
+        eventType: 'CONTRIBUTION_ACCEPTED',
+        toastType: 'SUCCESS',
+        title: 'Direct offer accepted',
+        message: `${ctx.institution.name} accepted your direct offer of ${updatedContribution.quantity} ${updatedContribution.unit ?? 'units'}.`,
+        relatedContributionId: contributionId,
+        destinationPath: '/donor',
+      });
+    }
+
     return {
       contribution: toSafeContributionDto(updatedContribution),
       linkedNeed: null,
@@ -814,6 +1067,7 @@ export async function acceptInstitutionContribution(
     );
   }
 
+  await expireOverdueNeeds().catch(() => undefined);
   const linkedNeed = await contributionStore.findNeedById(needIdStr);
   if (!linkedNeed) {
     throw new AppError(
@@ -831,7 +1085,11 @@ export async function acceptInstitutionContribution(
     );
   }
 
-  if (linkedNeed.status === 'CLOSED' || linkedNeed.status === 'FULFILLED') {
+  if (
+    linkedNeed.status === 'CLOSED' ||
+    linkedNeed.status === 'FULFILLED' ||
+    linkedNeed.status === 'EXPIRED'
+  ) {
     throw new AppError(
       `Cannot accept contributions for a ${linkedNeed.status.toLowerCase()} requirement`,
       409,
@@ -839,11 +1097,27 @@ export async function acceptInstitutionContribution(
     );
   }
 
+  if (
+    linkedNeed.requiredByDate &&
+    new Date(linkedNeed.requiredByDate).getTime() <= Date.now()
+  ) {
+    throw new AppError(
+      'Cannot accept new contributions after the request deadline has expired',
+      409,
+      'NEED_EXPIRED'
+    );
+  }
+
+  const hasItemSubdocs =
+    Array.isArray(linkedNeed.items) && linkedNeed.items.length > 0;
+
   return contributionStore.runInOptionalTransaction(async (session) => {
     const reservedNeed = await contributionStore.reserveNeedCapacityAtomic({
       needId: needIdStr,
+      needItemId: needItemIdStr,
       institutionObjectId: ctx.institutionObjectId,
       quantity: existing.quantity,
+      hasItemSubdocs,
       session,
     });
 
@@ -867,6 +1141,7 @@ export async function acceptInstitutionContribution(
       if (!session) {
         await contributionStore.releaseNeedCapacityAtomic({
           needId: needIdStr,
+          needItemId: needItemIdStr,
           institutionObjectId: ctx.institutionObjectId,
           quantity: existing.quantity,
         });
@@ -876,6 +1151,21 @@ export async function acceptInstitutionContribution(
         409,
         'INVALID_CONTRIBUTION_TRANSITION'
       );
+    }
+
+    if (updatedContribution.donorId) {
+      await createNotificationSafe({
+        recipientUserId: String(updatedContribution.donorId),
+        eventKey: `contrib-acc-${contributionId}-${String(updatedContribution.donorId)}`,
+        eventType: 'CONTRIBUTION_ACCEPTED',
+        toastType: 'SUCCESS',
+        title: 'Contribution accepted',
+        message: `${ctx.institution.name} accepted your pledge of ${updatedContribution.quantity} ${updatedContribution.unit ?? 'units'} for ${updatedContribution.itemName || reservedNeed.title}.`,
+        relatedRequestId: needIdStr,
+        relatedItemId: needItemIdStr,
+        relatedContributionId: contributionId,
+        destinationPath: '/donor',
+      });
     }
 
     return {
@@ -943,7 +1233,23 @@ export async function rejectInstitutionContribution(
   }
 
   const needIdStr = updated.needId ? resolveIdString(updated.needId) : '';
+  const needItemIdStr = updated.needItemId ? resolveIdString(updated.needItemId) : null;
   const linkedNeed = needIdStr ? await contributionStore.findNeedById(needIdStr) : null;
+
+  if (updated.donorId) {
+    await createNotificationSafe({
+      recipientUserId: String(updated.donorId),
+      eventKey: `contrib-rej-${contributionId}-${String(updated.donorId)}`,
+      eventType: 'CONTRIBUTION_REJECTED',
+      toastType: 'WARNING',
+      title: 'Contribution declined',
+      message: `${ctx.institution.name} declined your contribution: ${input.rejectionReason}`,
+      relatedRequestId: needIdStr || null,
+      relatedItemId: needItemIdStr,
+      relatedContributionId: contributionId,
+      destinationPath: '/donor',
+    });
+  }
 
   return {
     contribution: toSafeContributionDto(updated, linkedNeed?.title),
@@ -1000,7 +1306,23 @@ export async function recordContributionDelivery(
   }
 
   const needIdStr = updated.needId ? resolveIdString(updated.needId) : '';
+  const needItemIdStr = updated.needItemId ? resolveIdString(updated.needItemId) : null;
   const linkedNeed = needIdStr ? await contributionStore.findNeedById(needIdStr) : null;
+
+  if (updated.donorId) {
+    await createNotificationSafe({
+      recipientUserId: String(updated.donorId),
+      eventKey: `contrib-del-${contributionId}-${String(updated.donorId)}`,
+      eventType: 'DONATION_DELIVERED',
+      toastType: 'INFO',
+      title: 'Donation delivery recorded',
+      message: `${ctx.institution.name} marked ${updated.itemName || linkedNeed?.title || 'your contribution'} as delivered and ready for receipt confirmation.`,
+      relatedRequestId: needIdStr || null,
+      relatedItemId: needItemIdStr,
+      relatedContributionId: contributionId,
+      destinationPath: '/donor',
+    });
+  }
 
   return {
     contribution: toSafeContributionDto(updated, linkedNeed?.title),
@@ -1063,6 +1385,7 @@ export async function confirmContributionReceipt(
 
   const donationKind = resolveDonationKind(existing);
   const needIdStr = existing.needId ? resolveIdString(existing.needId) : '';
+  const needItemIdStr = existing.needItemId ? resolveIdString(existing.needItemId) : null;
 
   if (donationKind === 'DIRECT_OFFER') {
     const claimed = await contributionStore.claimContributionForReceipt({
@@ -1081,6 +1404,28 @@ export async function confirmContributionReceipt(
         'INVALID_CONTRIBUTION_TRANSITION'
       );
     }
+
+    if (claimed.donorId) {
+      await createNotificationSafe({
+        recipientUserId: String(claimed.donorId),
+        eventKey: `contrib-rec-${contributionId}-${String(claimed.donorId)}`,
+        eventType: 'RECEIPT_CONFIRMED',
+        toastType: 'SUCCESS',
+        title: 'Donation receipt confirmed',
+        message: `${ctx.institution.name} confirmed receipt of ${input.receivedQuantity} ${claimed.unit ?? 'units'} (${claimed.itemName || claimed.needTitle || 'Direct Offer'}).`,
+        relatedContributionId: contributionId,
+        destinationPath: '/donor',
+      });
+    }
+    await notifyInstitutionRepresentatives(ctx.institutionObjectId, (uid) => ({
+      eventKey: `contrib-rec-${contributionId}-${uid}`,
+      eventType: 'RECEIPT_CONFIRMED',
+      toastType: 'SUCCESS',
+      title: 'Receipt confirmed',
+      message: `Receipt confirmed for ${input.receivedQuantity} ${claimed.unit ?? 'units'} from ${claimed.donorName ?? 'Donor'}.`,
+      relatedContributionId: contributionId,
+      destinationPath: `/institution/donations/${contributionId}`,
+    }));
 
     return {
       contribution: toSafeContributionDto(claimed),
@@ -1117,6 +1462,7 @@ export async function confirmContributionReceipt(
 
     const updatedNeed = await contributionStore.settleNeedOnReceipt({
       needId: needIdStr,
+      needItemId: needItemIdStr,
       institutionObjectId: ctx.institutionObjectId,
       pledgedQuantity: existing.quantity,
       receivedQuantity: input.receivedQuantity,
@@ -1131,6 +1477,32 @@ export async function confirmContributionReceipt(
       );
     }
 
+    if (claimed.donorId) {
+      await createNotificationSafe({
+        recipientUserId: String(claimed.donorId),
+        eventKey: `contrib-rec-${contributionId}-${String(claimed.donorId)}`,
+        eventType: 'RECEIPT_CONFIRMED',
+        toastType: 'SUCCESS',
+        title: 'Donation receipt confirmed',
+        message: `${ctx.institution.name} confirmed physical receipt of ${input.receivedQuantity} ${claimed.unit ?? updatedNeed.unit} for ${claimed.itemName || updatedNeed.title}.`,
+        relatedRequestId: needIdStr,
+        relatedItemId: needItemIdStr,
+        relatedContributionId: contributionId,
+        destinationPath: '/donor',
+      });
+    }
+    await notifyInstitutionRepresentatives(ctx.institutionObjectId, (uid) => ({
+      eventKey: `contrib-rec-${contributionId}-${uid}`,
+      eventType: 'RECEIPT_CONFIRMED',
+      toastType: 'SUCCESS',
+      title: 'Receipt confirmed',
+      message: `Verified receipt of ${input.receivedQuantity} ${claimed.unit ?? updatedNeed.unit} for ${updatedNeed.title}.`,
+      relatedRequestId: needIdStr,
+      relatedItemId: needItemIdStr,
+      relatedContributionId: contributionId,
+      destinationPath: `/institution/requests/${needIdStr}`,
+    }));
+
     return {
       contribution: toSafeContributionDto(claimed, updatedNeed.title),
       linkedNeed: toLinkedNeedSnapshot(updatedNeed),
@@ -1142,22 +1514,82 @@ export async function getInstitutionHistory(
   authenticatedUserId: string
 ): Promise<InstitutionHistoryResponseDto> {
   const ctx = await requireApprovedInstitutionContext(authenticatedUserId);
+  if (mongoose.connection.readyState === 1) {
+    await expireOverdueNeeds().catch(() => undefined);
+  }
 
-  const [allNeeds, rawContributions] = await Promise.all([
+  const canQueryFoodOffers =
+    mongoose.connection.readyState === 1 ||
+    typeof (FoodOffer.find as unknown as { mock?: unknown })?.mock === 'object';
+
+  const [allNeeds, rawContributions, relatedFoodOffers] = await Promise.all([
     contributionStore.findAllNeedsByInstitution(ctx.institutionObjectId),
     contributionStore.findByInstitution(ctx.institutionObjectId),
+    canQueryFoodOffers
+      ? FoodOffer.find({
+          $or: [
+            { acceptedInstitutionId: ctx.institutionObjectId },
+            { targetInstitutionId: ctx.institutionObjectId },
+          ],
+        })
+          .sort({ updatedAt: -1 })
+          .lean()
+      : Promise.resolve([]),
   ]);
 
   const needTitleById = new Map<string, string>();
+  const requestGroups = new Map<string, InstitutionRequestHistoryGroupDto>();
+
   for (const n of allNeeds) {
     const id = n.id?.trim() || resolveIdString(n._id);
-    if (id) {
-      needTitleById.set(id, n.title);
-    }
+    if (!id) continue;
+    needTitleById.set(id, n.title);
+    const itemsList =
+      Array.isArray(n.items) && n.items.length > 0
+        ? n.items.map((it) => ({
+            id: it._id ? it._id.toString() : id,
+            itemName: it.itemName,
+            category: it.category,
+            quantityRequired: it.quantityRequired,
+            fulfilledQuantity: it.fulfilledQuantity ?? 0,
+            reservedQuantity: it.reservedQuantity ?? 0,
+            unit: it.unit,
+            status: it.status,
+          }))
+        : [
+            {
+              id,
+              itemName: n.itemName,
+              category: n.category,
+              quantityRequired: n.quantityRequired,
+              fulfilledQuantity: n.fulfilledQuantity ?? 0,
+              reservedQuantity: n.reservedQuantity ?? 0,
+              unit: n.unit,
+              status: n.status,
+            },
+          ];
+
+    const classification = classifyRequestHistoryStatus(n.status);
+    requestGroups.set(id, {
+      requestId: id,
+      title: n.title,
+      category: n.category,
+      status: n.status,
+      classification,
+      isActive: classification === 'ACTIVE',
+      isMultiItem: Boolean(n.isMultiItem || itemsList.length > 1),
+      createdAt: n.createdAt ? toIsoString(n.createdAt) : null,
+      requiredByDate: n.requiredByDate ? toIsoString(n.requiredByDate) : null,
+      closedAt: n.closedAt ? toIsoString(n.closedAt) : null,
+      expiredAt: n.expiredAt ? toIsoString(n.expiredAt) : null,
+      closeReason: n.closeReason ?? null,
+      itemsSummary: itemsList,
+      events: [],
+    });
   }
 
   const completedNeeds = allNeeds
-    .filter((n) => n.status === 'FULFILLED' || n.status === 'CLOSED')
+    .filter((n) => n.status === 'FULFILLED' || n.status === 'CLOSED' || n.status === 'EXPIRED')
     .map(toLinkedNeedSnapshot);
 
   const mappedContributions = rawContributions.map((doc) => {
@@ -1173,10 +1605,20 @@ export async function getInstitutionHistory(
   );
 
   const timeline: InstitutionHistoryEventDto[] = [];
+  const pushEvent = (evt: InstitutionHistoryEventDto) => {
+    timeline.push(evt);
+    if (evt.requestId) {
+      const grp = requestGroups.get(evt.requestId);
+      if (grp) {
+        grp.events.push(evt);
+      }
+    }
+  };
 
   if (ctx.institution.submittedAt) {
     timeline.push({
       id: `inst-sub-${ctx.institutionId}`,
+      requestId: null,
       eventType: 'INSTITUTION_SUBMITTED',
       title: 'Verification Application Submitted',
       description: `${ctx.institution.name} onboarding dossier queued for review.`,
@@ -1189,6 +1631,7 @@ export async function getInstitutionHistory(
   if (ctx.institution.verificationTracking?.decidedAt) {
     timeline.push({
       id: `inst-ver-${ctx.institutionId}`,
+      requestId: null,
       eventType: 'INSTITUTION_VERIFIED',
       title: 'Institution Verified & Approved',
       description: `${ctx.institution.name} approved for public needs and contributions.`,
@@ -1201,84 +1644,271 @@ export async function getInstitutionHistory(
   for (const need of allNeeds) {
     const nId = need.id?.trim() || resolveIdString(need._id);
     if (need.createdAt) {
-      timeline.push({
+      pushEvent({
         id: `need-create-${nId}`,
+        requestId: nId,
         eventType: 'NEED_CREATED',
-        title: `Need Published: ${need.title}`,
-        description: `Requested ${need.quantityRequired} ${need.unit} of ${need.itemName}.`,
+        title: `Request Created: ${need.title}`,
+        description:
+          Array.isArray(need.items) && need.items.length > 1
+            ? `Published ${need.items.length} requested items.`
+            : `Requested ${need.quantityRequired} ${need.unit} of ${need.itemName}.`,
         occurredAt: toIsoString(need.createdAt),
         referenceId: nId,
         referenceType: 'NEED',
+        toStatus: 'ACTIVE',
       });
     }
     if (need.status === 'FULFILLED' && need.updatedAt) {
-      timeline.push({
+      pushEvent({
         id: `need-ful-${nId}`,
+        requestId: nId,
         eventType: 'NEED_FULFILLED',
-        title: `Need Fulfilled: ${need.title}`,
-        description: `Received ${need.fulfilledQuantity} / ${need.quantityRequired} ${need.unit}.`,
+        title: `Request Fulfilled: ${need.title}`,
+        description: `All required quantities (${need.fulfilledQuantity} / ${need.quantityRequired}) received.`,
         occurredAt: toIsoString(need.updatedAt),
         referenceId: nId,
         referenceType: 'NEED',
+        toStatus: 'FULFILLED',
+      });
+    } else if (need.status === 'EXPIRED') {
+      pushEvent({
+        id: `need-exp-${nId}`,
+        requestId: nId,
+        eventType: 'NEED_EXPIRED',
+        title: `Request Expired: ${need.title}`,
+        description: `Deadline elapsed after receiving ${need.fulfilledQuantity} of ${need.quantityRequired}.`,
+        occurredAt: toIsoString(need.expiredAt ?? need.requiredByDate ?? need.updatedAt),
+        referenceId: nId,
+        referenceType: 'NEED',
+        toStatus: 'EXPIRED',
       });
     } else if (need.status === 'CLOSED') {
-      timeline.push({
+      pushEvent({
         id: `need-cls-${nId}`,
+        requestId: nId,
         eventType: 'NEED_CLOSED',
-        title: `Need Closed: ${need.title}`,
-        description: `Requirement closed after ${need.fulfilledQuantity} ${need.unit} received.`,
+        title: `Request Closed: ${need.title}`,
+        description: `Requirement closed after ${need.fulfilledQuantity} received.`,
         occurredAt: toIsoString(need.closedAt ?? need.updatedAt),
         referenceId: nId,
         referenceType: 'NEED',
+        toStatus: 'CLOSED',
       });
     }
   }
 
+  let directGroup: InstitutionRequestHistoryGroupDto | null = null;
+  const ensureDirectGroup = (): InstitutionRequestHistoryGroupDto => {
+    if (!directGroup) {
+      directGroup = {
+        requestId: 'DIRECT_OFFERS',
+        title: 'Direct Donor & Restaurant Offers',
+        category: 'DIRECT_OFFER',
+        status: 'DIRECT',
+        classification: 'DIRECT',
+        isActive: false,
+        isMultiItem: false,
+        createdAt: null,
+        requiredByDate: null,
+        closedAt: null,
+        expiredAt: null,
+        closeReason: null,
+        itemsSummary: [],
+        events: [],
+      };
+    }
+    return directGroup;
+  };
+
   for (const contrib of mappedContributions) {
+    const reqId = contrib.needId ?? null;
+    const targetPush = (evt: InstitutionHistoryEventDto) => {
+      if (reqId && requestGroups.has(reqId)) {
+        pushEvent(evt);
+      } else {
+        timeline.push(evt);
+        ensureDirectGroup().events.push(evt);
+      }
+    };
+
     if (contrib.acceptedAt) {
-      timeline.push({
+      targetPush({
         id: `c-acc-${contrib.id}`,
+        requestId: reqId,
+        itemId: contrib.needItemId,
+        itemName: contrib.itemName,
+        contributionId: contrib.id,
+        actorName: contrib.donorName,
         eventType: 'CONTRIBUTION_ACCEPTED',
-        title: `Accepted Contribution from ${contrib.donorName}`,
-        description: `${contrib.quantity} ${contrib.unit} reserved toward ${contrib.needTitle}.`,
+        title: `${contrib.itemName} contribution accepted`,
+        description: `${contrib.quantity} ${contrib.unit} from ${contrib.donorName} reserved for ${contrib.needTitle}.`,
         occurredAt: contrib.acceptedAt,
         referenceId: contrib.id,
         referenceType: 'CONTRIBUTION',
+        fromStatus: 'SUBMITTED',
+        toStatus: 'ACCEPTED',
       });
     }
-    if (contrib.deliveredAt) {
-      timeline.push({
-        id: `c-del-${contrib.id}`,
-        eventType: 'CONTRIBUTION_DELIVERED',
-        title: `Delivery Recorded from ${contrib.donorName}`,
-        description: `${contrib.quantity} ${contrib.unit} marked delivered for ${contrib.needTitle}.`,
-        occurredAt: contrib.deliveredAt,
+
+    for (const p of contrib.pickupCoordination?.history ?? []) {
+      targetPush({
+        id: `c-pick-p-${contrib.id}-v${p.proposalVersion}`,
+        requestId: reqId,
+        itemId: contrib.needItemId,
+        itemName: contrib.itemName,
+        contributionId: contrib.id,
+        actorId: p.proposedByUserId,
+        actorName: p.proposedByRole,
+        eventType: 'PICKUP_PROPOSED',
+        title: `Pickup proposed (v${p.proposalVersion})`,
+        description: `${p.scheduledDate} (${p.scheduledTimeSlot}) at ${p.pickupLocation}.`,
+        occurredAt: p.proposedAt,
         referenceId: contrib.id,
         referenceType: 'CONTRIBUTION',
       });
+      if (p.respondedAt && (p.responseStatus === 'ACCEPTED' || p.responseStatus === 'REJECTED')) {
+        targetPush({
+          id: `c-pick-r-${contrib.id}-v${p.proposalVersion}`,
+          requestId: reqId,
+          itemId: contrib.needItemId,
+          itemName: contrib.itemName,
+          contributionId: contrib.id,
+          actorId: p.respondedByUserId,
+          actorName: p.respondedByRole,
+          eventType: p.responseStatus === 'ACCEPTED' ? 'PICKUP_ACCEPTED' : 'PICKUP_REJECTED',
+          title:
+            p.responseStatus === 'ACCEPTED'
+              ? `Pickup confirmed (v${p.proposalVersion})`
+              : `Pickup proposal declined (v${p.proposalVersion})`,
+          description:
+            p.responseStatus === 'ACCEPTED'
+              ? `Mutually agreed schedule: ${p.scheduledDate} (${p.scheduledTimeSlot}).`
+              : `Declined reason: ${p.rejectionReason ?? 'Changes requested'}.`,
+          occurredAt: p.respondedAt,
+          referenceId: contrib.id,
+          referenceType: 'CONTRIBUTION',
+        });
+      }
+    }
+
+    if (contrib.deliveredAt) {
+      targetPush({
+        id: `c-del-${contrib.id}`,
+        requestId: reqId,
+        itemId: contrib.needItemId,
+        itemName: contrib.itemName,
+        contributionId: contrib.id,
+        actorName: contrib.donorName,
+        eventType: 'CONTRIBUTION_DELIVERED',
+        title: `Delivery completed for ${contrib.itemName}`,
+        description: `${contrib.quantity} ${contrib.unit} from ${contrib.donorName} marked delivered.`,
+        occurredAt: contrib.deliveredAt,
+        referenceId: contrib.id,
+        referenceType: 'CONTRIBUTION',
+        toStatus: 'DELIVERED',
+      });
     }
     if (contrib.receiptConfirmedAt) {
-      timeline.push({
+      targetPush({
         id: `c-rec-${contrib.id}`,
+        requestId: reqId,
+        itemId: contrib.needItemId,
+        itemName: contrib.itemName,
+        contributionId: contrib.id,
+        actorName: contrib.donorName,
         eventType: 'RECEIPT_CONFIRMED',
-        title: `Receipt Confirmed: ${contrib.needTitle}`,
+        title: `Receipt confirmed: ${contrib.itemName}`,
         description: `Verified ${contrib.receivedQuantity ?? contrib.quantity} ${contrib.unit} received from ${contrib.donorName}.`,
         occurredAt: contrib.receiptConfirmedAt,
         referenceId: contrib.id,
         referenceType: 'CONTRIBUTION',
+        toStatus: 'RECEIPT_CONFIRMED',
       });
     }
     if (contrib.rejectedAt) {
-      timeline.push({
+      targetPush({
         id: `c-rej-${contrib.id}`,
+        requestId: reqId,
+        itemId: contrib.needItemId,
+        itemName: contrib.itemName,
+        contributionId: contrib.id,
+        actorName: contrib.donorName,
         eventType: 'CONTRIBUTION_REJECTED',
-        title: `Rejected Contribution from ${contrib.donorName}`,
+        title: `Declined ${contrib.itemName} from ${contrib.donorName}`,
         description: contrib.rejectionReason
           ? `Reason: ${contrib.rejectionReason}`
-          : `Rejected pledge for ${contrib.needTitle}.`,
+          : `Declined pledge for ${contrib.needTitle}.`,
         occurredAt: contrib.rejectedAt,
         referenceId: contrib.id,
         referenceType: 'CONTRIBUTION',
+        toStatus: 'REJECTED',
+      });
+    }
+  }
+
+  for (const offer of relatedFoodOffers) {
+    const offerId = String(offer._id);
+    const reqId = offer.targetNeedId ? String(offer.targetNeedId) : null;
+    const itemId = offer.targetNeedItemId ? String(offer.targetNeedItemId) : null;
+    const targetPush = (evt: InstitutionHistoryEventDto) => {
+      if (reqId && requestGroups.has(reqId)) {
+        pushEvent(evt);
+      } else {
+        timeline.push(evt);
+        ensureDirectGroup().events.push(evt);
+      }
+    };
+
+    if (offer.acceptedAt) {
+      targetPush({
+        id: `fo-acc-${offerId}`,
+        requestId: reqId,
+        itemId,
+        itemName: offer.itemName,
+        offerId,
+        actorName: offer.restaurantName,
+        eventType: 'FOOD_OFFER_ACCEPTED',
+        title: `Restaurant offer accepted: ${offer.itemName}`,
+        description: `${offer.acceptedQuantity || offer.quantity} ${offer.unit} from ${offer.restaurantName}.`,
+        occurredAt: toIsoString(offer.acceptedAt),
+        referenceId: offerId,
+        referenceType: 'FOOD_OFFER',
+        toStatus: 'ACCEPTED',
+      });
+    }
+    if (offer.receiptConfirmedAt) {
+      targetPush({
+        id: `fo-rec-${offerId}`,
+        requestId: reqId,
+        itemId,
+        itemName: offer.itemName,
+        offerId,
+        actorName: offer.restaurantName,
+        eventType: 'FOOD_OFFER_RECEIPT_CONFIRMED',
+        title: `Food offer receipt confirmed: ${offer.itemName}`,
+        description: `Confirmed ${offer.receivedQuantity ?? offer.acceptedQuantity ?? offer.quantity} ${offer.unit} from ${offer.restaurantName}.`,
+        occurredAt: toIsoString(offer.receiptConfirmedAt),
+        referenceId: offerId,
+        referenceType: 'FOOD_OFFER',
+        toStatus: 'RECEIPT_CONFIRMED',
+      });
+    }
+    if (offer.cancelledAt) {
+      targetPush({
+        id: `fo-can-${offerId}`,
+        requestId: reqId,
+        itemId,
+        itemName: offer.itemName,
+        offerId,
+        actorName: offer.restaurantName,
+        eventType: 'FOOD_OFFER_CANCELLED',
+        title: `Restaurant offer cancelled: ${offer.itemName}`,
+        description: offer.cancellationReason || `Offer cancelled by ${offer.restaurantName}.`,
+        occurredAt: toIsoString(offer.cancelledAt),
+        referenceId: offerId,
+        referenceType: 'FOOD_OFFER',
+        toStatus: 'CANCELLED',
       });
     }
   }
@@ -1287,11 +1917,60 @@ export async function getInstitutionHistory(
     (a, b) => new Date(b.occurredAt).getTime() - new Date(a.occurredAt).getTime()
   );
 
+  const sortedGroups = Array.from(requestGroups.values()).map((grp) => ({
+    ...grp,
+    events: [...grp.events].sort(
+      (a, b) => new Date(b.occurredAt).getTime() - new Date(a.occurredAt).getTime()
+    ),
+  }));
+
+  const activeRequestHistories = sortedGroups.filter(
+    (grp) => grp.classification === 'ACTIVE'
+  );
+  const inactiveRequestHistories = sortedGroups.filter(
+    (grp) => grp.classification === 'INACTIVE'
+  );
+
+  let directOfferHistory: InstitutionRequestHistoryGroupDto | null = null;
+  if (directGroup) {
+    directOfferHistory = {
+      ...(directGroup as InstitutionRequestHistoryGroupDto),
+      events: [...(directGroup as InstitutionRequestHistoryGroupDto).events].sort(
+        (a, b) => new Date(b.occurredAt).getTime() - new Date(a.occurredAt).getTime()
+      ),
+    };
+  }
+
+  const requestHistories: InstitutionRequestHistoryGroupDto[] = [
+    ...activeRequestHistories,
+    ...inactiveRequestHistories,
+    ...(directOfferHistory ? [directOfferHistory] : []),
+  ];
+
   return {
     completedNeeds,
     finalizedContributions,
     timeline,
+    activeRequestHistories,
+    inactiveRequestHistories,
+    directOfferHistory,
+    requestHistories,
   };
+}
+
+export async function getInstitutionRequestHistory(
+  authenticatedUserId: string,
+  needId: string
+): Promise<InstitutionRequestHistoryGroupDto> {
+  if (!Types.ObjectId.isValid(needId)) {
+    throw new AppError('Invalid request identifier', 400, 'INVALID_NEED_ID');
+  }
+  const full = await getInstitutionHistory(authenticatedUserId);
+  const matched = full.requestHistories.find((g) => g.requestId === needId);
+  if (!matched) {
+    throw new AppError('Request history not found', 404, 'NEED_NOT_FOUND');
+  }
+  return matched;
 }
 
 export async function getInstitutionContributionPhoto(

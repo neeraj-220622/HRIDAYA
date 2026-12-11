@@ -12,6 +12,8 @@ import {
 } from 'lucide-react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Button } from '../../../components/common/Button';
+import { CardRefreshButton } from '../../../components/common/CardRefreshButton';
+import { PickupCoordinationCard } from '../../../components/pickup/PickupCoordinationCard';
 import { RestaurantProgressTimeline } from '../components/r-progress-timeline';
 import { RestaurantShell } from '../components/r-shell';
 import { RestaurantDonationStatusBadge } from '../components/r-status-badge';
@@ -47,6 +49,8 @@ export function RestaurantOfferDetailsPage() {
   const [isLoading, setIsLoading] = useState(!contextOffer);
   const [isMutating, setIsMutating] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [isCancelConfirmOpen, setIsCancelConfirmOpen] = useState(false);
+  const [cancelReason, setCancelReason] = useState('');
 
   useEffect(() => {
     if (contextOffer) {
@@ -151,7 +155,16 @@ export function RestaurantOfferDetailsPage() {
     offer.offerStatus === 'ACCEPTED' || offer.offerStatus === 'PICKUP_SCHEDULED';
   const canPublishDraft =
     offer.offerStatus === 'DRAFT' && offer.eligibilityStatus === 'ELIGIBLE';
-  const canCancel = ['DRAFT', 'PUBLISHED', 'REJECTED'].includes(offer.offerStatus);
+  const canCancel = [
+    'DRAFT',
+    'PUBLISHED',
+    'REJECTED',
+    'ACCEPTED',
+    'PICKUP_SCHEDULED',
+  ].includes(offer.offerStatus);
+  const requiresCancelReason = ['ACCEPTED', 'PICKUP_SCHEDULED'].includes(
+    offer.offerStatus
+  );
 
   const handlePublish = async () => {
     setActionError(null);
@@ -167,11 +180,23 @@ export function RestaurantOfferDetailsPage() {
   };
 
   const handleCancel = async () => {
+    const trimmed = cancelReason.trim();
+    if (requiresCancelReason && trimmed.length < 3) {
+      setActionError(
+        'Please enter a cancellation reason (at least 3 characters) for an accepted offer.'
+      );
+      return;
+    }
     setActionError(null);
     setIsMutating(true);
     try {
-      const updated = await cancelFoodOffer(offer.id, 'Cancelled by restaurant partner.');
+      const updated = await cancelFoodOffer(
+        offer.id,
+        trimmed || 'Cancelled by restaurant partner.'
+      );
       setOffer(updated);
+      setIsCancelConfirmOpen(false);
+      setCancelReason('');
     } catch (error) {
       setActionError(getRestaurantApiErrorMessage(error, 'Failed to cancel offer.'));
     } finally {
@@ -184,7 +209,10 @@ export function RestaurantOfferDetailsPage() {
     setIsMutating(true);
     try {
       const updated = await restaurantService.submitOfferToNeed(offer.id, {
-        targetNeedId: need.id,
+        targetNeedId: need.targetNeedId || need.id,
+        ...(need.targetNeedItemId
+          ? { targetNeedItemId: need.targetNeedItemId }
+          : {}),
         targetInstitutionId: need.institutionId,
       });
       setOffer(updated);
@@ -235,11 +263,21 @@ export function RestaurantOfferDetailsPage() {
                     ? `Targeted to: ${offer.targetInstitutionName}`
                     : 'Open to all verified institutions'}
               </p>
-              <div className="mt-3 flex flex-wrap items-center gap-2">
-                <RestaurantDonationStatusBadge status={mappedCard.status} />
-                <span className="rounded-full border border-[#EBD4C6] bg-[#F6E8DF] px-2.5 py-0.5 text-[11px] font-semibold text-[#3A2016]">
-                  Status: {offer.offerStatus.replace(/_/g, ' ')}
-                </span>
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <RestaurantDonationStatusBadge status={mappedCard.status} />
+                  <span className="rounded-full border border-[#EBD4C6] bg-[#F6E8DF] px-2.5 py-0.5 text-[11px] font-semibold text-[#3A2016]">
+                    Status: {offer.offerStatus.replace(/_/g, ' ')}
+                  </span>
+                </div>
+                <CardRefreshButton
+                  compact
+                  onRefresh={async () => {
+                    const fresh = await restaurantService.getFoodOfferById(offer.id);
+                    setOffer(fresh);
+                  }}
+                  title="Refresh food offer and pickup schedule"
+                />
               </div>
             </div>
           </div>
@@ -318,6 +356,42 @@ export function RestaurantOfferDetailsPage() {
                   {offer.pickupDetails.notes ? ` — ${offer.pickupDetails.notes}` : ''}
                 </p>
               </div>
+            </div>
+          )}
+
+          {offer.offerStatus === 'CANCELLED' && (
+            <div className="mt-4 flex items-start gap-2.5 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-xs text-rose-900">
+              <XCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              <div>
+                <p className="font-bold">Offer Cancelled</p>
+                {offer.cancelledAt && (
+                  <p className="mt-0.5">
+                    Cancelled on{' '}
+                    {new Date(offer.cancelledAt).toLocaleString('en-IN')}
+                  </p>
+                )}
+                {offer.cancellationReason && (
+                  <p className="mt-0.5">Reason: {offer.cancellationReason}</p>
+                )}
+              </div>
+            </div>
+          )}
+
+          {['ACCEPTED', 'PICKUP_SCHEDULED', 'IN_TRANSIT', 'DELIVERED'].includes(
+            offer.offerStatus
+          ) && (
+            <div className="mt-5">
+              <PickupCoordinationCard
+                targetType="food-offer"
+                targetId={offer.id}
+                currentRole="RESTAURANT"
+                initialCoordination={offer.pickupCoordination}
+                defaultLocation={offer.pickupAddress}
+                allowsScheduling={canCoordinateDelivery}
+                onUpdated={() => {
+                  void restaurantService.getFoodOfferById(offer.id).then(setOffer);
+                }}
+              />
             </div>
           )}
 
@@ -420,12 +494,50 @@ export function RestaurantOfferDetailsPage() {
                 type="button"
                 variant="secondary"
                 disabled={isMutating}
-                onClick={() => void handleCancel()}
+                onClick={() => setIsCancelConfirmOpen((v) => !v)}
               >
-                Cancel Offer
+                {isCancelConfirmOpen ? 'Close Cancel Box' : 'Cancel Offer'}
               </Button>
             )}
           </div>
+
+          {canCancel && isCancelConfirmOpen && (
+            <div className="mt-4 space-y-3 rounded-2xl border border-rose-200 bg-rose-50/70 p-4 text-xs text-rose-950">
+              <p className="font-bold">Confirm Food Offer Cancellation</p>
+              <p>
+                {requiresCancelReason
+                  ? 'Because an institution has already accepted this offer, please enter a reason so they are notified immediately.'
+                  : 'Cancelling moves this offer out of your active dashboard into History.'}
+              </p>
+              <textarea
+                rows={2}
+                value={cancelReason}
+                onChange={(e) => setCancelReason(e.target.value)}
+                placeholder="Reason for cancellation..."
+                className="w-full rounded-xl border border-rose-200 bg-white px-3 py-2 text-xs text-[#2B1A12]"
+              />
+              <div className="flex gap-2">
+                <Button
+                  type="button"
+                  variant="primary"
+                  disabled={isMutating}
+                  onClick={() => void handleCancel()}
+                  className="text-xs"
+                >
+                  {isMutating ? 'Cancelling...' : 'Confirm Cancellation'}
+                </Button>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={isMutating}
+                  onClick={() => setIsCancelConfirmOpen(false)}
+                  className="text-xs"
+                >
+                  Keep Offer
+                </Button>
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Rule-Based Matching Recommendations (strictly eligible published/draft offers) */}
@@ -446,6 +558,7 @@ export function RestaurantOfferDetailsPage() {
                     <div>
                       <p className="font-bold text-[#2B1A12]">
                         {need.institutionName} — {need.title}
+                        {need.itemName ? ` (${need.itemName})` : ''}
                       </p>
                       <p className="mt-0.5 text-[#8A6A5C]">
                         Remaining: {need.unallocatedRemaining} {need.unit} • Score:{' '}

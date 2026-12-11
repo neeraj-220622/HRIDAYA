@@ -7,7 +7,7 @@ import { RestaurantEmptyState, RestaurantSectionCard } from '../components/r-ui'
 import { useRestaurant } from '../data/r-restaurant-context';
 import type { DonationFilterTab } from '../types/r-types';
 
-type ActiveDonationTab = Exclude<DonationFilterTab, 'COMPLETED'>;
+type ActiveDonationTab = Exclude<DonationFilterTab, 'COMPLETED' | 'CANCELLED'>;
 
 export function RestaurantMyDonationsPage({
   initialFilter = 'ALL',
@@ -23,7 +23,10 @@ export function RestaurantMyDonationsPage({
     setActiveTab(initialFilter);
   }, [initialFilter]);
 
-  const currentDonations = donations.filter((d) => d.status !== 'COMPLETED');
+  const currentDonations = donations.filter(
+    (d) =>
+      !['COMPLETED', 'CANCELLED', 'REJECTED', 'EXPIRED'].includes(d.status)
+  );
   const pendingDonations = currentDonations.filter(
     (d) => d.status === 'PENDING_APPROVAL'
   );

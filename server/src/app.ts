@@ -13,6 +13,8 @@ import institutionRoutes from './features/institution/i-institution.routes';
 import verificationRoutes from './features/institution/i-verification.routes';
 import adminRoutes from './features/admin/a-admin.routes';
 import foodOfferRoutes from './features/restaurant/r-food-offer.routes';
+import notificationRoutes from './features/notifications/notification.routes';
+import pickupCoordinationRoutes from './routes/pickupCoordination.routes';
 import restaurantRoutes from './routes/restaurant.routes';
 
 export function createApp(): Application {
@@ -52,6 +54,8 @@ export function createApp(): Application {
   app.use('/api/donor', donorRoutes);
   app.use('/api/admin', adminRoutes);
   app.use('/api/field-officer', fieldOfficerRoutes);
+  app.use('/api/notifications', notificationRoutes);
+  app.use('/api/pickup', pickupCoordinationRoutes);
 
   app.use(notFoundHandler);
   app.use(errorHandler);

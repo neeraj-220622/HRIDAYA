@@ -6,6 +6,7 @@ import {
   getContributionDetailHandler,
   getContributionPhotoHandler,
   getInstitutionHistoryHandler,
+  getInstitutionRequestHistoryHandler,
   listContributionsHandler,
   recordDeliveryHandler,
   rejectContributionHandler,
@@ -112,6 +113,11 @@ router.get(
   '/needs/:needId',
   authorizeRoles('INSTITUTION_REPRESENTATIVE'),
   getNeedDetailHandler
+);
+router.get(
+  '/needs/:needId/history',
+  authorizeRoles('INSTITUTION_REPRESENTATIVE'),
+  getInstitutionRequestHistoryHandler
 );
 router.patch(
   '/needs/:needId',

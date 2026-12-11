@@ -7,7 +7,6 @@ import {
   Loader2,
   MapPin,
   PackageCheck,
-  RefreshCw,
   ShieldCheck,
   Utensils,
   XCircle,
@@ -15,6 +14,8 @@ import {
 import { Link } from 'react-router-dom';
 import { Button } from '../../components/common/Button';
 import { Card } from '../../components/common/Card';
+import { CardRefreshButton } from '../../components/common/CardRefreshButton';
+import { PickupCoordinationCard } from '../../components/pickup/PickupCoordinationCard';
 import { useAuth } from '../../context/AuthContext';
 import { InstitutionDashboardLayout } from './i-InstitutionDashboardLayout';
 import {
@@ -241,17 +242,10 @@ function FoodOffersContent() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
-            <Button
-              type="button"
-              variant="secondary"
-              icon={RefreshCw}
-              iconPosition="left"
-              disabled={isLoading}
-              onClick={() => void loadOffers()}
-              className="min-h-[42px] px-4 py-2 text-xs"
-            >
-              Refresh
-            </Button>
+            <CardRefreshButton
+              onRefresh={loadOffers}
+              title="Refresh available and accepted food offers"
+            />
             <Link
               to={INSTITUTION_ROUTES.DONATIONS}
               className="inline-flex min-h-[42px] items-center gap-1.5 rounded-full border border-[#EBD4C6] bg-[#F6E8DF] px-4 py-2 text-xs font-semibold text-[#3A2016] hover:bg-[#F2D9C9]"
@@ -527,40 +521,62 @@ function FoodOffersContent() {
                     </div>
                   )}
 
-                  {activeTab === 'ACCEPTED' && (canPickup || canConfirmReceipt) && (
-                    <div className="flex flex-wrap gap-2">
-                      {canPickup && (
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          disabled={busy}
-                          onClick={() => {
-                            setPickupOfferId(pickupOfferId === offer.id ? null : offer.id);
-                            setReceiptOfferId(null);
+                  {activeTab === 'ACCEPTED' &&
+                    !['CANCELLED', 'EXPIRED'].includes(offer.offerStatus) && (
+                      <div className="space-y-3">
+                        <PickupCoordinationCard
+                          targetType="food-offer"
+                          targetId={offer.id}
+                          currentRole="INSTITUTION"
+                          initialCoordination={offer.pickupCoordination}
+                          defaultLocation={offer.pickupAddress}
+                          allowsScheduling={['ACCEPTED', 'PICKUP_SCHEDULED'].includes(
+                            offer.offerStatus
+                          )}
+                          onUpdated={() => {
+                            void loadOffers();
                           }}
-                          className="text-xs"
-                        >
-                          Coordinate Pickup
-                        </Button>
-                      )}
-                      {canConfirmReceipt && (
-                        <Button
-                          type="button"
-                          variant="primary"
-                          disabled={busy}
-                          onClick={() => {
-                            setReceiptOfferId(receiptOfferId === offer.id ? null : offer.id);
-                            setPickupOfferId(null);
-                            setReceivedQtyInput(String(offer.acceptedQuantity));
-                            setReceiptNotes('');
-                          }}
-                          className="flex-1 text-xs"
-                        >
-                          Confirm Food Receipt
-                        </Button>
-                      )}
-                    </div>
-                  )}
+                        />
+                        {(canPickup || canConfirmReceipt) && (
+                          <div className="flex flex-wrap gap-2">
+                            {canPickup && (
+                              <Button
+                                type="button"
+                                variant="secondary"
+                                disabled={busy}
+                                onClick={() => {
+                                  setPickupOfferId(
+                                    pickupOfferId === offer.id ? null : offer.id
+                                  );
+                                  setReceiptOfferId(null);
+                                }}
+                                className="text-xs"
+                              >
+                                Quick Schedule Override
+                              </Button>
+                            )}
+                            {canConfirmReceipt && (
+                              <Button
+                                type="button"
+                                variant="primary"
+                                disabled={busy}
+                                onClick={() => {
+                                  setReceiptOfferId(
+                                    receiptOfferId === offer.id ? null : offer.id
+                                  );
+                                  setPickupOfferId(null);
+                                  setReceivedQtyInput(String(offer.acceptedQuantity));
+                                  setReceiptNotes('');
+                                }}
+                                className="flex-1 text-xs"
+                              >
+                                Confirm Food Receipt
+                              </Button>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    )}
 
                   {pickupOfferId === offer.id && (
                     <div className="space-y-2.5 rounded-2xl border border-[#EBD4C6] bg-[#F6E8DF] p-3 text-xs">

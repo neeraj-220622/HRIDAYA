@@ -1,4 +1,8 @@
 import { HydratedDocument, Schema, Types, model } from 'mongoose';
+import {
+  type IPickupCoordination,
+  pickupCoordinationSchema,
+} from '../../models/pickupCoordination.subschema';
 
 export const FOOD_OFFER_CATEGORIES = [
   'COOKED_MEALS',
@@ -97,6 +101,7 @@ export interface IFoodOffer {
   pickupWindowLabel?: string;
   preferredDeliveryMethod: FoodDeliveryMethod;
   targetNeedId?: Types.ObjectId | null;
+  targetNeedItemId?: Types.ObjectId | null;
   targetInstitutionId?: Types.ObjectId | null;
   targetInstitutionName?: string | null;
   imageDocument?: IFoodOfferImageMeta | null;
@@ -109,6 +114,7 @@ export interface IFoodOffer {
   acceptedQuantity: number;
   acceptedAt?: Date | null;
   pickupDetails?: IFoodOfferPickupDetails | null;
+  pickupCoordination?: IPickupCoordination | null;
   rejectedByInstitutions: IFoodOfferRejectionRecord[];
   receivedQuantity?: number | null;
   receiptNotes?: string;
@@ -271,6 +277,10 @@ const foodOfferSchema = new Schema<IFoodOffer>(
       ref: 'Need',
       default: null,
     },
+    targetNeedItemId: {
+      type: Schema.Types.ObjectId,
+      default: null,
+    },
     targetInstitutionId: {
       type: Schema.Types.ObjectId,
       ref: 'Institution',
@@ -327,6 +337,10 @@ const foodOfferSchema = new Schema<IFoodOffer>(
     },
     pickupDetails: {
       type: pickupDetailsSchema,
+      default: null,
+    },
+    pickupCoordination: {
+      type: pickupCoordinationSchema,
       default: null,
     },
     rejectedByInstitutions: {

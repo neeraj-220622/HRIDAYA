@@ -58,9 +58,11 @@ export function NeedProgressBar({
   const barFillClass =
     need.status === 'FULFILLED'
       ? 'bg-[#3A2016]'
-      : need.status === 'CLOSED'
-        ? 'bg-[#A68B7E]'
-        : 'bg-[#B85F38]';
+      : need.status === 'EXPIRED'
+        ? 'bg-amber-600'
+        : need.status === 'CLOSED'
+          ? 'bg-[#A68B7E]'
+          : 'bg-[#B85F38]';
 
   return (
     <div className="space-y-1.5">

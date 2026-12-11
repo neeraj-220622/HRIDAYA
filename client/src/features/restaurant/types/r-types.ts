@@ -1,3 +1,5 @@
+import type { SafePickupCoordinationDto } from '../../../types/pickup';
+
 export type InstitutionCategory = 'ORPHANAGE' | 'OLD_AGE_HOME';
 
 export type FoodCategory = 'COOKED_MEALS' | 'PACKED_FOOD' | 'RAW_INGREDIENTS';
@@ -12,9 +14,17 @@ export type DonationStatus =
   | 'PENDING_APPROVAL'
   | 'ACCEPTED'
   | 'IN_PROGRESS'
-  | 'COMPLETED';
+  | 'COMPLETED'
+  | 'CANCELLED'
+  | 'REJECTED'
+  | 'EXPIRED';
 
-export type DonationFilterTab = 'ALL' | 'PENDING' | 'ACTIVE' | 'COMPLETED';
+export type DonationFilterTab =
+  | 'ALL'
+  | 'PENDING'
+  | 'ACTIVE'
+  | 'COMPLETED'
+  | 'CANCELLED';
 
 export type ExploreQuickFilter = 'NEARBY' | 'URGENT' | 'DATE';
 
@@ -28,7 +38,8 @@ export interface RestaurantInstitution {
   category: InstitutionCategory;
   categoryLabel: string;
   verified: boolean;
-  distanceKm: number;
+  distanceKm: number | null;
+  distanceLabel?: string;
   about: string;
   residentsLabel: string;
   establishedYear: number;
@@ -39,6 +50,9 @@ export interface RestaurantInstitution {
 
 export interface FoodRequestItem {
   id: string;
+  targetNeedId?: string;
+  targetNeedItemId?: string | null;
+  itemName?: string;
   institutionId: string;
   institutionName: string;
   institutionCategory: InstitutionCategory;
@@ -51,7 +65,8 @@ export interface FoodRequestItem {
   fulfilledQuantity: number;
   remainingQuantity: number;
   unit: QuantityUnit;
-  distanceKm: number;
+  distanceKm: number | null;
+  distanceLabel?: string;
   urgency: UrgencyLevel;
   needByLabel: string;
   needByIso: string;
@@ -105,9 +120,11 @@ export interface RestaurantDonation {
   safeUntil: string;
   deliveryMethod: DeliveryMethod;
   status: DonationStatus;
+  offerStatus?: FoodOfferStatus;
   statusLabel: string;
   submittedAtLabel: string;
-  isDemo: true;
+  cancelledAt?: string | null;
+  cancellationReason?: string;
   deliverySchedule?: DeliverySchedule;
   timeline: DonationTimelineStep[];
 }
@@ -192,6 +209,7 @@ export interface RestaurantFoodOffer {
   pickupWindowLabel?: string;
   preferredDeliveryMethod: FoodOfferDeliveryMethod;
   targetNeedId: string | null;
+  targetNeedItemId?: string | null;
   targetInstitutionId: string | null;
   targetInstitutionName: string | null;
   hasPhoto: boolean;
@@ -205,6 +223,7 @@ export interface RestaurantFoodOffer {
   acceptedQuantity: number;
   acceptedAt: string | null;
   pickupDetails: FoodOfferPickupDetails | null;
+  pickupCoordination?: SafePickupCoordinationDto;
   rejectedByInstitutions: FoodOfferRejectionRecord[];
   receivedQuantity: number | null;
   receiptNotes?: string;
@@ -231,6 +250,7 @@ export interface CreateFoodOfferDraft {
   pickupWindowLabel?: string;
   preferredDeliveryMethod: FoodOfferDeliveryMethod;
   targetNeedId?: string;
+  targetNeedItemId?: string;
   targetInstitutionId?: string;
   saveAsDraft?: boolean;
   photoFile?: File | null;
@@ -257,12 +277,17 @@ export interface MatchingNeedEvaluation {
 
 export interface MatchingInstitutionNeed {
   id: string;
+  targetNeedId?: string;
+  targetNeedItemId?: string | null;
+  itemId?: string;
   institutionId: string;
   institutionName: string;
   institutionType: InstitutionCategory;
   city: string;
   area: string;
   address: string;
+  distanceKm?: number | null;
+  distanceLabel?: string;
   title: string;
   itemName: string;
   category: string;

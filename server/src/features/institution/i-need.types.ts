@@ -5,16 +5,27 @@ import type {
   NeedUrgency,
 } from './i-need.model';
 
-export interface CreateNeedInput {
-  title: string;
-  category: NeedCategory;
+export interface NeedRequestItemInput {
+  itemId?: string;
   itemName: string;
-  description: string;
-  additionalDetails?: string;
+  category: NeedCategory;
+  description?: string;
   quantityRequired: number;
   unit: NeedUnit;
+}
+
+export interface CreateNeedInput {
+  title: string;
+  category?: NeedCategory;
+  itemName?: string;
+  description: string;
+  additionalDetails?: string;
+  quantityRequired?: number;
+  unit?: NeedUnit;
+  items?: NeedRequestItemInput[];
   urgency: NeedUrgency;
   requiredByDate: Date;
+  requiredByTime?: string;
 }
 
 export interface UpdateNeedInput {
@@ -25,8 +36,10 @@ export interface UpdateNeedInput {
   additionalDetails?: string;
   quantityRequired?: number;
   unit?: NeedUnit;
+  items?: NeedRequestItemInput[];
   urgency?: NeedUrgency;
   requiredByDate?: Date;
+  requiredByTime?: string;
 }
 
 export interface CloseNeedInput {
@@ -39,6 +52,7 @@ export type NeedStatusFilter =
   | 'ACTIVE'
   | 'PARTIALLY_FULFILLED'
   | 'FULFILLED'
+  | 'EXPIRED'
   | 'CLOSED';
 
 export interface ListNeedsFilterInput {
@@ -49,11 +63,29 @@ export interface ListNeedsFilterInput {
 
 export interface NeedContributionItemDto {
   id: string;
+  needItemId?: string | null;
+  itemName?: string | null;
   donorName: string;
   quantity: number;
   unit: string;
   status: string;
   createdAt: string;
+}
+
+export interface SafeNeedRequestItemDto {
+  id: string;
+  itemName: string;
+  category: NeedCategory;
+  description: string;
+  quantityRequired: number;
+  reservedQuantity: number;
+  fulfilledQuantity: number;
+  remainingQuantity: number;
+  availableQuantity: number;
+  unit: NeedUnit;
+  status: NeedStatus;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface SafeNeedDto {
@@ -65,12 +97,18 @@ export interface SafeNeedDto {
   description: string;
   additionalDetails: string;
   quantityRequired: number;
+  reservedQuantity: number;
   fulfilledQuantity: number;
   remainingQuantity: number;
+  availableQuantity: number;
   unit: NeedUnit;
   urgency: NeedUrgency;
   status: NeedStatus;
+  isMultiItem: boolean;
+  items: SafeNeedRequestItemDto[];
   requiredByDate: string;
+  deadlineTimezone: string;
+  expiredAt: string | null;
   closedAt: string | null;
   closeReason: string | null;
   createdAt: string;
@@ -81,6 +119,7 @@ export interface NeedListCountsDto {
   all: number;
   active: number;
   fulfilled: number;
+  expired?: number;
   closed: number;
 }
 

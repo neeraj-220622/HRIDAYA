@@ -15,6 +15,8 @@ import {
 import { Link, useParams } from 'react-router-dom';
 import { Button } from '../../components/common/Button';
 import { Card } from '../../components/common/Card';
+import { CardRefreshButton } from '../../components/common/CardRefreshButton';
+import { PickupCoordinationCard } from '../../components/pickup/PickupCoordinationCard';
 import { useAuth } from '../../context/AuthContext';
 import api from '../../services/api';
 import {
@@ -357,6 +359,10 @@ function ContributionDetailContent({
           <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
           Back to Incoming Contributions
         </Link>
+        <CardRefreshButton
+          onRefresh={loadContribution}
+          title="Refresh contribution status and mutual pickup schedule"
+        />
       </div>
 
       {actionSuccess && (
@@ -808,6 +814,25 @@ function ContributionDetailContent({
                     : 'Accepting a contribution reserves quantity cleanly while physical delivery and actual received quantity remain pending confirmation.'}
                 </span>
               </div>
+
+              {['ACCEPTED', 'PICKUP_ARRANGED', 'IN_TRANSIT', 'DELIVERED'].includes(
+                contribution.status
+              ) && (
+                <PickupCoordinationCard
+                  targetType="donation"
+                  targetId={contribution.id}
+                  currentRole="INSTITUTION"
+                  initialCoordination={contribution.pickupCoordination}
+                  defaultLocation="Institution campus"
+                  allowsScheduling={
+                    contribution.status === 'ACCEPTED' ||
+                    contribution.status === 'PICKUP_ARRANGED'
+                  }
+                  onUpdated={() => {
+                    void loadContribution();
+                  }}
+                />
+              )}
             </div>
 
             {contribution.status === 'REJECTED' && (

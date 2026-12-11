@@ -14,8 +14,11 @@ import {
   User,
 } from 'lucide-react';
 import { Button } from '../../components/common/Button';
+import { CardRefreshButton } from '../../components/common/CardRefreshButton';
 import { Input } from '../../components/common/Input';
+import { PickupCoordinationCard } from '../../components/pickup/PickupCoordinationCard';
 import api from '../../services/api';
+import { fetchDonationByIdApi } from './d-donor.service';
 import type {
   DeliveryMethod,
   DeliveryScheduleDraft,
@@ -38,6 +41,7 @@ export interface GivingSectionProps {
   onSelectDonation: (donationId: string | null) => void;
   onScheduleDelivery: (draft: DeliveryScheduleDraft) => Promise<boolean>;
   onConfirmReceipt: (donationId: string) => Promise<boolean>;
+  onDonationUpdated?: (donation: DonorDonationPreview) => void;
 }
 
 const TIME_SLOTS = [
@@ -59,6 +63,7 @@ export function GivingSection({
   onSelectDonation,
   onScheduleDelivery,
   onConfirmReceipt: _onConfirmReceipt,
+  onDonationUpdated,
 }: GivingSectionProps) {
   const [viewMode, setViewMode] = useState<GivingViewMode>(
     selectedDonationId ? 'details' : 'history'
@@ -426,6 +431,14 @@ export function GivingSection({
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-2">
+              <CardRefreshButton
+                compact
+                onRefresh={async () => {
+                  const fresh = await fetchDonationByIdApi(activeDonation.id);
+                  onDonationUpdated?.(fresh);
+                }}
+                title="Refresh contribution status and pickup coordination"
+              />
               <DonationKindBadge kind={activeDonation.donationKind} />
               <ContributionStatusBadge status={activeDonation.status} />
             </div>
@@ -533,15 +546,31 @@ export function GivingSection({
                 </Button>
               ) : activeDonation.status === 'ACCEPTED' ||
                 activeDonation.status === 'PICKUP_ARRANGED' ? (
-                <div className="space-y-3">
+                <div className="space-y-4">
+                  <PickupCoordinationCard
+                    targetType="donation"
+                    targetId={activeDonation.id}
+                    currentRole="DONOR"
+                    initialCoordination={activeDonation.pickupCoordination}
+                    defaultLocation={activeDonation.institutionAddress}
+                    allowsScheduling={
+                      activeDonation.status === 'ACCEPTED' ||
+                      activeDonation.status === 'PICKUP_ARRANGED'
+                    }
+                    onUpdated={() => {
+                      void fetchDonationByIdApi(activeDonation.id).then((fresh) =>
+                        onDonationUpdated?.(fresh)
+                      );
+                    }}
+                  />
                   <Button
-                    variant="primary"
+                    variant="secondary"
                     icon={ArrowRight}
                     onClick={() => setViewMode('delivery')}
                     className="w-full"
                   >
                     {activeDonation.status === 'PICKUP_ARRANGED'
-                      ? 'Update Delivery Schedule'
+                      ? 'Quick Legacy Delivery Update'
                       : 'Coordinate Delivery'}
                   </Button>
                   <p className="rounded-xl border border-[#EBD4C6] bg-[#F6E8DF] px-4 py-2.5 text-center text-xs text-[#8A6A5C]">
@@ -549,11 +578,28 @@ export function GivingSection({
                   </p>
                 </div>
               ) : (
-                <p className="rounded-xl border border-[#EBD4C6] bg-[#F6E8DF] px-4 py-2.5 text-center text-xs text-[#8A6A5C]">
-                  {activeDonation.status === 'SUBMITTED'
-                    ? 'Awaiting institution review and acceptance before delivery coordination.'
-                    : 'Delivery recorded. Waiting for the institution to confirm physical receipt.'}
-                </p>
+                <div className="space-y-4">
+                  {['IN_TRANSIT', 'DELIVERED'].includes(activeDonation.status) && (
+                    <PickupCoordinationCard
+                      targetType="donation"
+                      targetId={activeDonation.id}
+                      currentRole="DONOR"
+                      initialCoordination={activeDonation.pickupCoordination}
+                      defaultLocation={activeDonation.institutionAddress}
+                      allowsScheduling={false}
+                      onUpdated={() => {
+                        void fetchDonationByIdApi(activeDonation.id).then((fresh) =>
+                          onDonationUpdated?.(fresh)
+                        );
+                      }}
+                    />
+                  )}
+                  <p className="rounded-xl border border-[#EBD4C6] bg-[#F6E8DF] px-4 py-2.5 text-center text-xs text-[#8A6A5C]">
+                    {activeDonation.status === 'SUBMITTED'
+                      ? 'Awaiting institution review and acceptance before delivery coordination.'
+                      : 'Delivery recorded. Waiting for the institution to confirm physical receipt.'}
+                  </p>
+                </div>
               )}
             </div>
           )}

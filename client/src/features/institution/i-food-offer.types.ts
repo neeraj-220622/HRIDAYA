@@ -1,3 +1,5 @@
+import type { SafePickupCoordinationDto } from '../../types/pickup';
+
 export type InstitutionFoodOfferDeliveryMethod =
   | 'INSTITUTION_PICKUP'
   | 'RESTAURANT_DELIVER';
@@ -29,6 +31,7 @@ export interface InstitutionFoodOfferItem {
   pickupWindowLabel?: string;
   preferredDeliveryMethod: InstitutionFoodOfferDeliveryMethod;
   targetNeedId: string | null;
+  targetNeedItemId?: string | null;
   targetInstitutionId: string | null;
   targetInstitutionName: string | null;
   hasPhoto: boolean;
@@ -49,6 +52,7 @@ export interface InstitutionFoodOfferItem {
     updatedByRole: string;
     updatedAt: string;
   } | null;
+  pickupCoordination?: SafePickupCoordinationDto;
   receivedQuantity: number | null;
   receiptNotes?: string;
   receiptConfirmedAt: string | null;

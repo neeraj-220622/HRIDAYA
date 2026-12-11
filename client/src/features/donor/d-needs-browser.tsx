@@ -3,11 +3,15 @@ import {
   ArrowRight,
   Building2,
   Flame,
+  Layers,
   MapPin,
+  Navigation,
   PackageOpen,
   Search,
   Sparkles,
 } from 'lucide-react';
+import { CardRefreshButton } from '../../components/common/CardRefreshButton';
+import { formatDonorDistance } from './d-donor.service';
 import type {
   DonorCommunityPreview,
   DonorNeedPreview,
@@ -26,10 +30,13 @@ type InstitutionScopeFilter =
 export interface NeedsBrowserProps {
   needs: DonorNeedPreview[];
   donorName: string;
+  donorLocation?: { latitude: number; longitude: number } | null;
   activeCommunities: DonorCommunityPreview[];
   selectedNeed: DonorNeedPreview | null;
   initialCommunityId?: string;
   onSelectNeed: (need: DonorNeedPreview | null) => void;
+  onRefreshNeed?: (needId: string) => Promise<void>;
+  onRequestLocation?: () => Promise<void>;
   onSubmitDonation: (draft: SubmitDonationDraft) => Promise<boolean>;
 }
 
@@ -43,10 +50,13 @@ const URGENCY_ORDER: Record<NeedUrgency, number> = {
 export function NeedsBrowser({
   needs,
   donorName,
+  donorLocation,
   activeCommunities,
   selectedNeed,
   initialCommunityId,
   onSelectNeed,
+  onRefreshNeed,
+  onRequestLocation,
   onSubmitDonation,
 }: NeedsBrowserProps) {
   const [searchTerm, setSearchTerm] = useState('');
@@ -115,6 +125,7 @@ export function NeedsBrowser({
             activeCommunities={activeCommunities}
             initialCommunityId={initialCommunityId}
             onBack={() => onSelectNeed(null)}
+            onRefreshNeed={onRefreshNeed}
             onSubmitDonation={onSubmitDonation}
           />
         </div>
@@ -134,9 +145,12 @@ export function NeedsBrowser({
             spotlightNeed={spotlightNeed}
             activeNeed={desktopInspectorNeed}
             donorName={donorDisplayNameSafe(donorName)}
+            donorLocation={donorLocation}
             activeCommunities={activeCommunities}
             initialCommunityId={initialCommunityId}
             onSelectNeed={onSelectNeed}
+            onRefreshNeed={onRefreshNeed}
+            onRequestLocation={onRequestLocation}
             onSubmitDonation={onSubmitDonation}
           />
         </div>
@@ -160,9 +174,12 @@ export function NeedsBrowser({
         spotlightNeed={spotlightNeed}
         activeNeed={desktopInspectorNeed}
         donorName={donorName}
+        donorLocation={donorLocation}
         activeCommunities={activeCommunities}
         initialCommunityId={initialCommunityId}
         onSelectNeed={onSelectNeed}
+        onRefreshNeed={onRefreshNeed}
+        onRequestLocation={onRequestLocation}
         onSubmitDonation={onSubmitDonation}
       />
     </section>
@@ -187,9 +204,12 @@ interface ExploreWorkspaceContentProps {
   spotlightNeed: DonorNeedPreview | null;
   activeNeed: DonorNeedPreview | null;
   donorName: string;
+  donorLocation?: { latitude: number; longitude: number } | null;
   activeCommunities: DonorCommunityPreview[];
   initialCommunityId?: string;
   onSelectNeed: (need: DonorNeedPreview | null) => void;
+  onRefreshNeed?: (needId: string) => Promise<void>;
+  onRequestLocation?: () => Promise<void>;
   onSubmitDonation: (draft: SubmitDonationDraft) => Promise<boolean>;
 }
 
@@ -207,11 +227,25 @@ function ExploreWorkspaceContent({
   spotlightNeed,
   activeNeed,
   donorName,
+  donorLocation,
   activeCommunities,
   initialCommunityId,
   onSelectNeed,
+  onRefreshNeed,
+  onRequestLocation,
   onSubmitDonation,
 }: ExploreWorkspaceContentProps) {
+  const [locating, setLocating] = useState(false);
+
+  const handleDetectLocation = async () => {
+    if (!onRequestLocation || locating) return;
+    setLocating(true);
+    try {
+      await onRequestLocation();
+    } finally {
+      setLocating(false);
+    }
+  };
   return (
     <div className="space-y-6">
       {/* Search & Multi-Chip Filter Studio */}
@@ -228,22 +262,43 @@ function ExploreWorkspaceContent({
             </h2>
           </div>
 
-          <div className="relative w-full lg:max-w-sm">
-            <label htmlFor="explore-search-input" className="sr-only">
-              Search needs, institutions, or neighbourhoods
-            </label>
-            <Search
-              className="pointer-events-none absolute top-1/2 left-4 h-4 w-4 -translate-y-1/2 text-[#8A6A5C]"
-              aria-hidden="true"
-            />
-            <input
-              id="explore-search-input"
-              type="search"
-              value={searchTerm}
-              onChange={(e) => onSearchChange(e.target.value)}
-              placeholder="Search items, homes, or area..."
-              className="h-11 w-full rounded-full border border-[#EBD4C6] bg-[#F6E8DF]/75 pr-4 pl-11 text-sm text-[#2B1A12] placeholder:text-[#8A6A5C]/80 focus-visible:border-[#B85F38] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B85F38]"
-            />
+          <div className="flex w-full flex-col gap-2 sm:flex-row sm:items-center lg:max-w-md">
+            <div className="relative flex-1">
+              <label htmlFor="explore-search-input" className="sr-only">
+                Search needs, institutions, or neighbourhoods
+              </label>
+              <Search
+                className="pointer-events-none absolute top-1/2 left-4 h-4 w-4 -translate-y-1/2 text-[#8A6A5C]"
+                aria-hidden="true"
+              />
+              <input
+                id="explore-search-input"
+                type="search"
+                value={searchTerm}
+                onChange={(e) => onSearchChange(e.target.value)}
+                placeholder="Search items, homes, or area..."
+                className="h-11 w-full rounded-full border border-[#EBD4C6] bg-[#F6E8DF]/75 pr-4 pl-11 text-sm text-[#2B1A12] placeholder:text-[#8A6A5C]/80 focus-visible:border-[#B85F38] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B85F38]"
+              />
+            </div>
+
+            {onRequestLocation && (
+              <button
+                type="button"
+                onClick={() => void handleDetectLocation()}
+                disabled={locating}
+                className="inline-flex h-11 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-full border border-[#EBD4C6] bg-[#F6E8DF] px-4 text-xs font-semibold text-[#3A2016] transition-colors hover:border-[#B85F38] hover:bg-[#F2D9C9] disabled:opacity-60"
+                title="Use current location for Haversine distances"
+              >
+                <Navigation className="h-3.5 w-3.5 text-[#B85F38]" aria-hidden="true" />
+                <span>
+                  {locating
+                    ? 'Locating...'
+                    : donorLocation
+                      ? 'Location Active'
+                      : 'Use My Location'}
+                </span>
+              </button>
+            )}
           </div>
         </div>
 
@@ -322,9 +377,11 @@ function ExploreWorkspaceContent({
                   Priority Spotlight · {spotlightNeed.urgency}
                 </span>
                 <span className="rounded-full border border-[#E9B68F]/40 px-3 py-1 text-[11px] font-medium text-[#E9B68F]">
-                  {typeof spotlightNeed.distanceKm === 'number'
-                    ? `${spotlightNeed.distanceKm} km away · ${spotlightNeed.area}`
-                    : `${spotlightNeed.area}, ${spotlightNeed.city}`}
+                  {spotlightNeed.area}, {spotlightNeed.city} ·{' '}
+                  {formatDonorDistance(
+                    spotlightNeed.distanceKm,
+                    spotlightNeed.distanceLabel
+                  )}
                 </span>
               </div>
               <h3 className="font-display text-2xl text-[#FCF4EE] sm:text-3xl">
@@ -399,6 +456,13 @@ function ExploreWorkspaceContent({
                       {need.category}
                     </span>
                     <div className="flex items-center gap-1.5">
+                      {onRefreshNeed && (
+                        <CardRefreshButton
+                          compact
+                          onRefresh={() => onRefreshNeed(need.id)}
+                          title="Refresh request progress"
+                        />
+                      )}
                       {need.occasionTag && (
                         <span className="inline-flex items-center gap-1 rounded-full border border-[#B85F38]/35 bg-[#F6E8DF] px-2.5 py-0.5 text-[11px] font-semibold text-[#B85F38]">
                           <Sparkles className="h-3 w-3" aria-hidden="true" />
@@ -426,16 +490,41 @@ function ExploreWorkspaceContent({
                         className="h-3.5 w-3.5 text-[#B85F38]"
                         aria-hidden="true"
                       />
-                      {need.area}, {need.city}
-                      {typeof need.distanceKm === 'number'
-                        ? ` · ${need.distanceKm} km`
-                        : ''}
+                      {need.area}, {need.city} ·{' '}
+                      {formatDonorDistance(need.distanceKm, need.distanceLabel)}
                     </span>
                   </div>
 
                   <p className="mt-2.5 text-xs leading-relaxed text-[#8A6A5C] sm:text-sm">
                     {need.description}
                   </p>
+
+                  {Array.isArray(need.items) && need.items.length > 0 && (
+                    <div className="mt-3 space-y-1.5 rounded-2xl border border-[#EBD4C6]/80 bg-[#F6E8DF]/60 p-3">
+                      <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#3A2016]">
+                        <Layers className="h-3.5 w-3.5 text-[#B85F38]" aria-hidden="true" />
+                        <span>
+                          {need.items.length}{' '}
+                          {need.items.length === 1 ? 'Requested Item' : 'Items in This Request'}
+                        </span>
+                      </div>
+                      <div className="grid gap-1.5 sm:grid-cols-2">
+                        {need.items.slice(0, 4).map((it) => (
+                          <div
+                            key={it.id}
+                            className="flex items-center justify-between gap-2 rounded-xl bg-[#FCF4EE] px-2.5 py-1.5 text-[11px]"
+                          >
+                            <span className="truncate font-semibold text-[#2B1A12]">
+                              {it.itemName}
+                            </span>
+                            <span className="shrink-0 font-bold text-[#B85F38]">
+                              {it.availableQuantity}/{it.quantityRequired} {it.unit}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
 
                   <div className="mt-4 space-y-2 border-t border-[#EBD4C6] pt-3.5">
                     <div className="flex items-baseline justify-between text-xs">

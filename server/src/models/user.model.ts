@@ -14,6 +14,13 @@ export type UserRole = (typeof USER_ROLES)[number];
 export const AUTH_PROVIDERS = ['LOCAL', 'GOOGLE'] as const;
 export type AuthProvider = (typeof AUTH_PROVIDERS)[number];
 
+export interface IUserLocation {
+  city?: string;
+  area?: string;
+  latitude?: number;
+  longitude?: number;
+}
+
 export interface IUser {
   name: string;
   email: string;
@@ -23,6 +30,7 @@ export interface IUser {
   googleId?: string;
   role: UserRole;
   isActive: boolean;
+  location?: IUserLocation;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -96,6 +104,16 @@ const userSchema = new Schema<IUser>(
     isActive: {
       type: Boolean,
       default: true,
+    },
+    location: {
+      type: {
+        city: { type: String, trim: true },
+        area: { type: String, trim: true },
+        latitude: { type: Number, min: -90, max: 90 },
+        longitude: { type: Number, min: -180, max: 180 },
+      },
+      _id: false,
+      default: undefined,
     },
   },
   {
