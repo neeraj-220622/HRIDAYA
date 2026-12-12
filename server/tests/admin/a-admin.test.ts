@@ -844,9 +844,26 @@ describe('Admin Portal Backend APIs & RBAC', () => {
     );
     assert.equal(adminPdfRes.status, 200);
     assert.equal(adminPdfRes.headers.get('content-type'), 'application/pdf');
+    assert.match(
+      adminPdfRes.headers.get('content-disposition') ?? '',
+      /^attachment;/
+    );
     assert.equal(adminPdfRes.headers.get('cache-control'), 'private, no-store');
     const adminPdfBuf = Buffer.from(await adminPdfRes.arrayBuffer());
     assert.equal(adminPdfBuf.subarray(0, 5).toString('ascii'), '%PDF-');
+
+    const adminInlinePdfRes = await fetch(
+      `${baseUrl}/api/admin/institutions/${instId.toString()}/inspection-report/pdf?inline=true`,
+      { headers: { Authorization: `Bearer ${makeToken(adminId, 'ADMIN')}` } }
+    );
+    assert.equal(adminInlinePdfRes.status, 200);
+    assert.equal(adminInlinePdfRes.headers.get('content-type'), 'application/pdf');
+    assert.match(
+      adminInlinePdfRes.headers.get('content-disposition') ?? '',
+      /^inline;/
+    );
+    const adminInlinePdfBuf = Buffer.from(await adminInlinePdfRes.arrayBuffer());
+    assert.equal(adminInlinePdfBuf.subarray(0, 5).toString('ascii'), '%PDF-');
 
     // Admin evidence stream selects +storageKey cleanly
     const evPath = path.join(tempStorageDir, 'ev-photo.png');

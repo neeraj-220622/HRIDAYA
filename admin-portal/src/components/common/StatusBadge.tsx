@@ -72,28 +72,39 @@ export function DecisionWatermark({
   compact?: boolean;
 }) {
   const normalized = status?.toUpperCase();
-  if (normalized !== 'APPROVED' && normalized !== 'REJECTED') {
+  const displayLabel =
+    normalized === 'VERIFIED' || normalized === 'APPROVED'
+      ? 'APPROVED'
+      : normalized === 'REJECTED'
+      ? 'REJECTED'
+      : null;
+
+  if (!displayLabel) {
     return null;
   }
 
-  const isApproved = normalized === 'APPROVED';
+  const isApproved = displayLabel === 'APPROVED';
   return (
     <div
       aria-hidden="true"
-      className="pointer-events-none absolute inset-0 z-0 flex items-center justify-center overflow-hidden select-none"
+      className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center overflow-hidden select-none"
     >
       <span
-        className={`-rotate-18 rounded-xl border-4 font-display font-bold uppercase tracking-[0.22em] ${
+        style={{
+          transform: 'rotate(-16deg)',
+          opacity: compact ? 0.22 : 0.18,
+        }}
+        className={`rounded-xl border-4 font-display font-bold uppercase tracking-[0.22em] ${
           compact
-            ? 'px-3 py-0.5 text-xl opacity-[0.11]'
-            : 'px-6 py-2 text-3xl opacity-[0.10] sm:text-5xl'
+            ? 'px-3.5 py-0.5 text-lg'
+            : 'px-6 py-2 text-3xl sm:text-5xl'
         } ${
           isApproved
             ? 'border-emerald-700 text-emerald-800'
             : 'border-[#A8382A] text-[#A8382A]'
         }`}
       >
-        {normalized}
+        {displayLabel}
       </span>
     </div>
   );
