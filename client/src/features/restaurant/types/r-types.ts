@@ -4,9 +4,7 @@ export type InstitutionCategory = 'ORPHANAGE' | 'OLD_AGE_HOME';
 
 export type FoodCategory = 'COOKED_MEALS' | 'PACKED_FOOD' | 'RAW_INGREDIENTS';
 
-export type UrgencyLevel = 'URGENT' | 'HIGH' | 'MEDIUM';
-
-export type FoodPreference = 'Vegetarian' | 'Vegan' | 'Vegetarian & Non-Vegetarian';
+export type UrgencyLevel = 'HIGH' | 'MEDIUM' | 'LOW';
 
 export type QuantityUnit = 'Meals' | 'Kg' | 'Packs';
 
@@ -42,7 +40,7 @@ export interface RestaurantInstitution {
   distanceLabel?: string;
   about: string;
   residentsLabel: string;
-  establishedYear: number;
+  establishedYear?: number;
   address: string;
   coverVariant: 'orphanage' | 'old-age-home' | 'care-center';
   galleryItems: Array<{ id: string; title: string; caption: string }>;
@@ -63,14 +61,18 @@ export interface FoodRequestItem {
   description: string;
   totalQuantity: number;
   fulfilledQuantity: number;
+  reservedQuantity: number;
   remainingQuantity: number;
   unit: QuantityUnit;
+  unitLabel: string;
+  city?: string;
+  area?: string;
+  address?: string;
   distanceKm: number | null;
   distanceLabel?: string;
   urgency: UrgencyLevel;
   needByLabel: string;
   needByIso: string;
-  foodPreference: FoodPreference;
   imageVariant: 'rice-curry' | 'sambar-rice' | 'idli-breakfast' | 'dry-rations' | 'packed-snacks';
 }
 
@@ -84,6 +86,9 @@ export interface RequestSearchFilters {
 
 export interface DonationDraft {
   requestId: string;
+  targetNeedId?: string;
+  targetNeedItemId?: string | null;
+  targetInstitutionId?: string;
   foodName: string;
   foodCategory: FoodCategory;
   quantity: number;
@@ -293,10 +298,14 @@ export interface MatchingInstitutionNeed {
   category: string;
   description: string;
   quantityRequired: number;
+  fulfilledQuantity?: number;
+  reservedQuantity?: number;
   unallocatedRemaining: number;
   unit: string;
   urgency: 'HIGH' | 'MEDIUM' | 'LOW';
   requiredByDate: string;
+  institutionDescription?: string;
+  residentCapacity?: number | null;
   matchEvaluation?: MatchingNeedEvaluation;
 }
 

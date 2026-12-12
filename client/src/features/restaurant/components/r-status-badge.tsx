@@ -5,27 +5,27 @@ const URGENCY_STYLES: Record<
   UrgencyLevel,
   { label: string; className: string }
 > = {
-  URGENT: {
-    label: 'Urgent',
-    className: 'bg-[#A8382A]/12 text-[#A8382A] border-[#A8382A]/30',
-  },
   HIGH: {
-    label: 'High',
-    className: 'bg-[#B85F38]/14 text-[#B85F38] border-[#B85F38]/30',
+    label: 'High Urgency',
+    className: 'bg-[#A8382A]/12 text-[#A8382A] border-[#A8382A]/30',
   },
   MEDIUM: {
     label: 'Medium',
+    className: 'bg-[#B85F38]/14 text-[#B85F38] border-[#B85F38]/30',
+  },
+  LOW: {
+    label: 'Low',
     className: 'bg-[#E9B68F]/45 text-[#3A2016] border-[#EBD4C6]',
   },
 };
 
 export function RestaurantUrgencyBadge({ urgency }: { urgency: UrgencyLevel }) {
-  const style = URGENCY_STYLES[urgency];
+  const style = URGENCY_STYLES[urgency] ?? URGENCY_STYLES.MEDIUM;
   return (
     <span
       className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${style.className}`}
     >
-      {urgency === 'URGENT' && <AlertTriangle className="h-3 w-3" aria-hidden="true" />}
+      {urgency === 'HIGH' && <AlertTriangle className="h-3 w-3" aria-hidden="true" />}
       {style.label}
     </span>
   );

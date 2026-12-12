@@ -15,6 +15,8 @@ import type { RestaurantApplicationSummary } from '../../../types/auth';
 import {
   getRestaurantApiErrorMessage,
   mapFoodOfferToDonationCard,
+  mapMatchingNeedToFoodRequestItem,
+  mapMatchingNeedsToInstitutions,
   restaurantService,
 } from '../data/r-service';
 import type {
@@ -92,9 +94,9 @@ interface RestaurantContextValue {
 const RestaurantContext = createContext<RestaurantContextValue | undefined>(undefined);
 
 const URGENCY_RANK: Record<FoodRequestItem['urgency'], number> = {
-  URGENT: 0,
-  HIGH: 1,
-  MEDIUM: 2,
+  HIGH: 0,
+  MEDIUM: 1,
+  LOW: 2,
 };
 
 export function RestaurantProvider({
@@ -141,83 +143,8 @@ export function RestaurantProvider({
       ]);
       setOffers(loadedOffers);
       setMatchingNeeds(loadedNeeds);
-
-      const mappedRequests = loadedNeeds.map((n) => {
-        const mappedCat: FoodRequestItem['foodCategory'] =
-          n.category === 'GROCERIES' ? 'RAW_INGREDIENTS' : 'COOKED_MEALS';
-        const mappedUnit: FoodRequestItem['unit'] = n.unit.toLowerCase().includes('kg')
-          ? 'Kg'
-          : n.unit.toLowerCase().includes('pack')
-            ? 'Packs'
-            : 'Meals';
-        const mappedUrgency: FoodRequestItem['urgency'] =
-          n.urgency === 'HIGH' ? 'URGENT' : n.urgency === 'MEDIUM' ? 'HIGH' : 'MEDIUM';
-
-        const distKm =
-          typeof n.distanceKm === 'number' && Number.isFinite(n.distanceKm)
-            ? n.distanceKm
-            : null;
-        return {
-          id: n.targetNeedId || n.id,
-          targetNeedId: n.targetNeedId || n.id,
-          targetNeedItemId: n.targetNeedItemId ?? null,
-          itemName: n.itemName,
-          institutionId: n.institutionId,
-          institutionName: n.institutionName,
-          institutionCategory: n.institutionType,
-          institutionTypeLabel:
-            n.institutionType === 'ORPHANAGE' ? 'Orphanage' : 'Old-Age Home',
-          foodTitle: n.itemName ? `${n.title} (${n.itemName})` : n.title,
-          foodCategory: mappedCat,
-          foodCategoryLabel: n.category.replace(/_/g, ' '),
-          description: n.description,
-          totalQuantity: n.quantityRequired,
-          fulfilledQuantity: Math.max(0, n.quantityRequired - n.unallocatedRemaining),
-          remainingQuantity: n.unallocatedRemaining,
-          unit: mappedUnit,
-          distanceKm: distKm,
-          distanceLabel: n.distanceLabel ?? 'Distance unavailable',
-          urgency: mappedUrgency,
-          needByLabel: new Date(n.requiredByDate).toLocaleDateString('en-IN', {
-            day: '2-digit',
-            month: 'short',
-            year: 'numeric',
-          }),
-          needByIso: n.requiredByDate,
-          foodPreference: 'Vegetarian' as const,
-          imageVariant: 'rice-curry' as const,
-        };
-      });
-      setRequests(mappedRequests);
-
-      const instMap = new Map<string, RestaurantInstitution>();
-      for (const n of loadedNeeds) {
-        if (instMap.has(n.institutionId)) continue;
-        const instDist =
-          typeof n.distanceKm === 'number' && Number.isFinite(n.distanceKm)
-            ? n.distanceKm
-            : null;
-        instMap.set(n.institutionId, {
-          id: n.institutionId,
-          name: n.institutionName,
-          category: n.institutionType,
-          categoryLabel:
-            n.institutionType === 'ORPHANAGE'
-              ? 'Verified Orphanage'
-              : 'Verified Old-Age Home',
-          verified: true,
-          distanceKm: instDist,
-          distanceLabel: n.distanceLabel ?? 'Distance unavailable',
-          about: `Verified care facility in ${n.city || 'Bengaluru'}.`,
-          residentsLabel: 'Verified Partner',
-          establishedYear: 2026,
-          address: n.address || `${n.area}, ${n.city}`,
-          coverVariant:
-            n.institutionType === 'ORPHANAGE' ? 'orphanage' : 'old-age-home',
-          galleryItems: [],
-        });
-      }
-      setInstitutions(Array.from(instMap.values()));
+      setRequests(loadedNeeds.map(mapMatchingNeedToFoodRequestItem));
+      setInstitutions(mapMatchingNeedsToInstitutions(loadedNeeds));
     } catch (err) {
       setWorkspaceError(
         getRestaurantApiErrorMessage(err, 'Unable to load restaurant offers and needs.')

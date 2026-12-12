@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Clock, Share2, Utensils } from 'lucide-react';
+import { Clock, Package, Share2 } from 'lucide-react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Button } from '../../../components/common/Button';
 import { FoodRequestIllustration } from '../components/r-illustrations';
@@ -41,11 +41,14 @@ export function RestaurantFoodRequestDetailsPage() {
     );
   }
 
-  const unitLower = request.unit.toLowerCase();
-  const progressPercent = Math.min(
-    100,
-    Math.max(0, Math.round((request.fulfilledQuantity / request.totalQuantity) * 100))
-  );
+  const unitLower = (request.unitLabel || request.unit).toLowerCase();
+  const progressPercent =
+    request.totalQuantity > 0
+      ? Math.min(
+          100,
+          Math.max(0, Math.round((request.fulfilledQuantity / request.totalQuantity) * 100))
+        )
+      : 0;
 
   const handleShare = async () => {
     try {
@@ -113,7 +116,7 @@ export function RestaurantFoodRequestDetailsPage() {
             <div className="r-progress-track h-2.5 w-full">
               <div
                 className={`r-progress-fill h-full ${
-                  request.urgency === 'URGENT' ? 'r-progress-fill-urgent' : ''
+                  request.urgency === 'HIGH' ? 'r-progress-fill-urgent' : ''
                 }`}
                 style={{ width: `${progressPercent}%` }}
               />
@@ -133,13 +136,13 @@ export function RestaurantFoodRequestDetailsPage() {
             </div>
 
             <div className="flex items-center gap-2.5">
-              <Utensils className="h-4 w-4 shrink-0 text-[#B85F38]" aria-hidden="true" />
+              <Package className="h-4 w-4 shrink-0 text-[#B85F38]" aria-hidden="true" />
               <div>
                 <p className="text-[11px] font-medium text-[#8A6A5C]">
-                  Food Preference
+                  Request Category
                 </p>
                 <p className="text-xs font-bold text-[#2B1A12]">
-                  {request.foodPreference}
+                  {request.foodCategoryLabel}
                 </p>
               </div>
             </div>
@@ -160,8 +163,16 @@ export function RestaurantFoodRequestDetailsPage() {
                   {request.fulfilledQuantity} {unitLower}
                 </dd>
               </div>
+              {request.reservedQuantity > 0 && (
+                <div className="flex items-center justify-between">
+                  <dt className="text-[#8A6A5C]">Reserved / In Progress</dt>
+                  <dd className="font-bold text-[#2B1A12]">
+                    {request.reservedQuantity} {unitLower}
+                  </dd>
+                </div>
+              )}
               <div className="flex items-center justify-between border-t border-[#EBD4C6] pt-2">
-                <dt className="font-semibold text-[#3A2016]">Remaining</dt>
+                <dt className="font-semibold text-[#3A2016]">Remaining Open</dt>
                 <dd className="font-bold text-[#B85F38]">
                   {request.remainingQuantity} {unitLower}
                 </dd>

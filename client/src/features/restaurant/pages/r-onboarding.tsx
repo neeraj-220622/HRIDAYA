@@ -553,7 +553,7 @@ export function RestaurantOnboardingPage() {
                     rows={3}
                     value={form.description}
                     onChange={(e) => updateField('description', e.target.value)}
-                    placeholder="Freshly prepared vegetarian and South Indian meals..."
+                    placeholder="Freshly prepared meals, snacks, and packaged kitchen surplus..."
                     className="mt-1.5 w-full rounded-[14px] border border-[#EBD4C6] bg-[#FCF4EE] p-3.5 text-sm text-[#2B1A12] placeholder:text-[#8A6A5C]/70 focus-visible:border-[#B85F38] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B85F38]"
                   />
                 </div>

@@ -917,10 +917,14 @@ export interface MatchingInstitutionNeedView {
   category: string;
   description: string;
   quantityRequired: number;
+  fulfilledQuantity: number;
+  reservedQuantity: number;
   unallocatedRemaining: number;
   unit: string;
   urgency: 'HIGH' | 'MEDIUM' | 'LOW';
   requiredByDate: string;
+  institutionDescription?: string;
+  residentCapacity?: number | null;
   matchEvaluation?: ExplainableNeedMatchResult;
 }
 
@@ -1068,10 +1072,14 @@ export async function listMatchingVerifiedNeedsForRestaurant(params: {
           category: item.category,
           description: item.description?.trim() || n.description,
           quantityRequired: item.quantityRequired,
+          fulfilledQuantity: item.fulfilledQuantity ?? 0,
+          reservedQuantity: item.reservedQuantity ?? 0,
           unallocatedRemaining: itemUnallocated,
           unit: item.unit,
           urgency: n.urgency,
           requiredByDate: new Date(n.requiredByDate).toISOString(),
+          institutionDescription: inst.description,
+          residentCapacity: inst.residentCapacity ?? null,
           ...(matchEvaluation ? { matchEvaluation } : {}),
         });
       }
@@ -1131,10 +1139,14 @@ export async function listMatchingVerifiedNeedsForRestaurant(params: {
       category: n.category,
       description: n.description,
       quantityRequired: n.quantityRequired,
+      fulfilledQuantity: n.fulfilledQuantity ?? 0,
+      reservedQuantity: n.reservedQuantity ?? 0,
       unallocatedRemaining,
       unit: n.unit,
       urgency: n.urgency,
       requiredByDate: new Date(n.requiredByDate).toISOString(),
+      institutionDescription: inst.description,
+      residentCapacity: inst.residentCapacity ?? null,
       ...(matchEvaluation ? { matchEvaluation } : {}),
     });
   }
