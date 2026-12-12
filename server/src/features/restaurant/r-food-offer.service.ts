@@ -436,6 +436,35 @@ async function resolveOptionalTargetNeedAndInstitution(params: {
   };
 }
 
+async function notifyTargetedInstitutionOfFoodOffer(
+  offer: {
+    _id: Types.ObjectId;
+    itemName: string;
+    quantity: number;
+    unit: string;
+    targetNeedId?: Types.ObjectId | null;
+    targetNeedItemId?: Types.ObjectId | null;
+    targetInstitutionId?: Types.ObjectId | null;
+  },
+  restaurantName: string
+): Promise<void> {
+  if (!offer.targetInstitutionId) {
+    return;
+  }
+  await notifyInstitutionRepresentatives(offer.targetInstitutionId, (uid) => ({
+    eventKey: `offer-submitted-${offer._id.toString()}-${uid}`,
+    eventType: 'FOOD_OFFER_SUBMITTED',
+    toastType: 'INFO',
+    title: 'New restaurant food offer received',
+    message: `${restaurantName} offered ${offer.quantity} ${offer.unit} of ${offer.itemName}.`,
+    relatedRequestId: offer.targetNeedId ?? null,
+    relatedItemId: offer.targetNeedItemId ?? null,
+    relatedOfferId: offer._id,
+    relatedInstitutionId: offer.targetInstitutionId,
+    destinationPath: '/institution/offers',
+  }));
+}
+
 export async function createFoodOffer(params: {
   userId: string;
   input: CreateFoodOfferInput;
@@ -545,6 +574,10 @@ export async function createFoodOffer(params: {
       offerStatus,
       idempotencyKey: effectiveKey,
     });
+
+    if (offerStatus === 'PUBLISHED') {
+      await notifyTargetedInstitutionOfFoodOffer(created, restaurant.restaurantName);
+    }
 
     return { offer: serializeFoodOffer(created), deduplicated: false };
   } catch (err: unknown) {
@@ -776,6 +809,7 @@ export async function publishRestaurantDraftOffer(
 
   offer.offerStatus = 'PUBLISHED';
   await offer.save();
+  await notifyTargetedInstitutionOfFoodOffer(offer, restaurant.restaurantName);
   return serializeFoodOffer(offer);
 }
 
@@ -905,19 +939,7 @@ export async function submitOfferAgainstInstitutionNeed(params: {
   offer.offerStatus = 'PUBLISHED';
   await offer.save();
 
-  if (target.institutionId) {
-    await notifyInstitutionRepresentatives(target.institutionId, (uid) => ({
-      eventKey: `offer-submitted-${offer._id.toString()}-${uid}`,
-      eventType: 'FOOD_OFFER_SUBMITTED',
-      toastType: 'INFO',
-      title: 'New restaurant food offer received',
-      message: `${restaurant.restaurantName} offered ${offer.quantity} ${offer.unit} of ${offer.itemName}.`,
-      relatedRequestId: target.needId,
-      relatedItemId: target.needItemId,
-      relatedOfferId: offer._id,
-      destinationPath: '/institution/food-offers',
-    }));
-  }
+  await notifyTargetedInstitutionOfFoodOffer(offer, restaurant.restaurantName);
 
   return serializeFoodOffer(offer);
 }
