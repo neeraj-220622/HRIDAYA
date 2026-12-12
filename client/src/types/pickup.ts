@@ -1,6 +1,13 @@
 export type PickupTargetType = 'donation' | 'food-offer';
 export type PickupParticipantRole = 'DONOR' | 'RESTAURANT' | 'INSTITUTION';
-export type PickupHandoverStage = 'PICKUP_IN_PROGRESS' | 'PICKED_UP' | 'DELIVERED';
+export type CanonicalFulfillmentMethod = 'INSTITUTION_PICKUP' | 'SELF_DELIVERY';
+export type PickupHandoverStage =
+  | 'PICKUP_INITIATED'
+  | 'PICKUP_IN_PROGRESS'
+  | 'PICKED_UP'
+  | 'OUT_FOR_DELIVERY'
+  | 'DELIVERED'
+  | 'COMPLETED';
 
 export type PickupCoordinationStatus =
   | 'NOT_SCHEDULED'
@@ -9,8 +16,10 @@ export type PickupCoordinationStatus =
   | 'REJECTED'
   | 'RESCHEDULE_REQUESTED'
   | 'CONFIRMED'
+  | 'PICKUP_INITIATED'
   | 'PICKUP_IN_PROGRESS'
   | 'PICKED_UP'
+  | 'OUT_FOR_DELIVERY'
   | 'DELIVERED'
   | 'COMPLETED';
 
@@ -35,6 +44,7 @@ export interface SafePickupCoordinationDto {
   targetType: PickupTargetType;
   targetId: string;
   recordStatus: string;
+  fulfillmentMethod?: CanonicalFulfillmentMethod;
   status: PickupCoordinationStatus;
   currentVersion: number;
   awaitingResponseFrom: PickupParticipantRole | null;

@@ -33,12 +33,17 @@ export function deriveDonationWorkflowStage(
   }
   if (
     coordStatus === 'PICKED_UP' ||
-    coordStatus === 'PICKUP_IN_PROGRESS' ||
+    coordStatus === 'OUT_FOR_DELIVERY' ||
     upper === 'IN_TRANSIT'
   ) {
     return 'PICKED_UP';
   }
-  if (coordStatus === 'CONFIRMED' || coordStatus === 'ACCEPTED') {
+  if (
+    coordStatus === 'CONFIRMED' ||
+    coordStatus === 'ACCEPTED' ||
+    coordStatus === 'PICKUP_INITIATED' ||
+    coordStatus === 'PICKUP_IN_PROGRESS'
+  ) {
     return 'PICKUP_CONFIRMED';
   }
   if (coordStatus === 'PROPOSED' || coordStatus === 'RESCHEDULE_REQUESTED') {

@@ -31,7 +31,14 @@ const respondPickupSchema = z.object({
 });
 
 const stageSchema = z.object({
-  stage: z.enum(['PICKUP_IN_PROGRESS', 'PICKED_UP', 'DELIVERED']),
+  stage: z.enum([
+    'PICKUP_INITIATED',
+    'PICKUP_IN_PROGRESS',
+    'PICKED_UP',
+    'OUT_FOR_DELIVERY',
+    'DELIVERED',
+    'COMPLETED',
+  ]),
 });
 
 const router = Router();

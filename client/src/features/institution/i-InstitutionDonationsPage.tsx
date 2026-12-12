@@ -13,6 +13,7 @@ import { Link } from 'react-router-dom';
 import { Button } from '../../components/common/Button';
 import { Card } from '../../components/common/Card';
 import { useAuth } from '../../context/AuthContext';
+import { useAutoSync } from '../../hooks/useAutoSync';
 import {
   ContributionKindBadge,
   ContributionSourceBadge,
@@ -62,8 +63,14 @@ function ContributionsListContent() {
   const [error, setError] = useState<string | null>(null);
 
   const loadContributions = useCallback(
-    async (filterGroup: ContributionFilterGroup, donationKind: 'ALL' | DonationKind) => {
-      setIsLoading(true);
+    async (
+      filterGroup: ContributionFilterGroup,
+      donationKind: 'ALL' | DonationKind,
+      silent = false
+    ) => {
+      if (!silent) {
+        setIsLoading(true);
+      }
       setError(null);
       try {
         const result = await fetchInstitutionContributions({
@@ -92,6 +99,8 @@ function ContributionsListContent() {
   useEffect(() => {
     void loadContributions(activeFilter, kindFilter);
   }, [activeFilter, kindFilter, loadContributions]);
+
+  useAutoSync(() => loadContributions(activeFilter, kindFilter, true));
 
   return (
     <div className="space-y-6">
@@ -266,9 +275,13 @@ function ContributionsListContent() {
           </div>
         </Card>
       ) : (
-        <div className="grid gap-4 lg:grid-cols-2">
+        <div
+          className={`grid gap-4 ${
+            contributions.length === 1 ? 'grid-cols-1' : 'lg:grid-cols-2'
+          }`}
+        >
           {contributions.map((item) => (
-            <Card key={item.id} className="flex flex-col justify-between p-5 sm:p-6">
+            <Card key={item.id} className="flex w-full flex-col justify-between p-5 sm:p-6">
               <div className="space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-1.5">

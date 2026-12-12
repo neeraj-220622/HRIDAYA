@@ -71,6 +71,8 @@ export interface FoodRequestItem {
   needByLabel: string;
   needByIso: string;
   foodPreference: FoodPreference;
+  requestAudience?: 'ANY_ELIGIBLE_RESTAURANT' | 'SPECIFIC_RESTAURANT' | null;
+  isDirectRequestToMe?: boolean;
   imageVariant: 'rice-curry' | 'sambar-rice' | 'idli-breakfast' | 'dry-rations' | 'packed-snacks';
 }
 
@@ -297,6 +299,8 @@ export interface MatchingInstitutionNeed {
   unit: string;
   urgency: 'HIGH' | 'MEDIUM' | 'LOW';
   requiredByDate: string;
+  requestAudience?: 'ANY_ELIGIBLE_RESTAURANT' | 'SPECIFIC_RESTAURANT' | null;
+  isDirectRequestToMe?: boolean;
   matchEvaluation?: MatchingNeedEvaluation;
 }
 
