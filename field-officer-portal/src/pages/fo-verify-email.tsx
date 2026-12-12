@@ -8,6 +8,7 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { OfficerBackgroundBubbles } from '../components/fo-background-bubbles';
 import { parseApiError } from '../services/api';
 import {
   resendOfficerVerificationApi,
@@ -119,6 +120,7 @@ export function OfficerVerifyEmailPage() {
 
   return (
     <div className="relative flex min-h-screen flex-col items-center justify-center overflow-x-hidden bg-[#F6E8DF] px-4 py-10 text-[#2B1A12]">
+      <OfficerBackgroundBubbles />
       <div className="relative z-10 w-full max-w-md rounded-[28px] border border-[#EBD4C6] bg-[#FCF4EE]/95 p-7 shadow-[0_10px_32px_rgba(58,32,22,0.10)] sm:p-8">
         <div className="flex items-center gap-3">
           <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#E9B68F] text-[#3A2016]">

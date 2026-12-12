@@ -1,5 +1,33 @@
 import { Building2, CheckCircle2, ClipboardCheck, ShieldCheck } from 'lucide-react';
 import { Card } from '../common/Card';
+import {
+  InteractiveBubbleField,
+  type InteractiveBubbleSpec,
+} from '../common/InteractiveBubbleField';
+import { LandingDoodleArt } from './LandingDoodleArt';
+
+const INSTITUTION_SECTION_BUBBLES: ReadonlyArray<InteractiveBubbleSpec> = [
+  {
+    className: '-top-20 -right-16 h-56 w-56 rounded-[50%_40%_60%_45%] bg-[#F2D9C9]/65',
+    xPct: 92,
+    yPct: 14,
+    depth: 1.15,
+    ampX: 13,
+    ampY: 14,
+    speed: 0.44,
+    phase: 0.9,
+  },
+  {
+    className: 'bottom-12 left-[6%] h-16 w-16 rounded-full bg-[#E9B68F]/32',
+    xPct: 8,
+    yPct: 82,
+    depth: 1.35,
+    ampX: 11,
+    ampY: 12,
+    speed: 0.52,
+    phase: 3.1,
+  },
+];
 
 const INSTITUTION_LIFECYCLE = [
   {
@@ -28,9 +56,15 @@ export function InstitutionsSection() {
   return (
     <section
       id="institutions"
-      className="bg-[#FCF4EE] py-16 sm:py-20 lg:py-24 border-b border-[#EBD4C6]"
+      className="relative overflow-hidden bg-[#FCF4EE] py-16 sm:py-20 lg:py-24 border-b border-[#EBD4C6]"
     >
-      <div className="mx-auto grid max-w-6xl grid-cols-1 items-center gap-10 px-4 sm:px-6 lg:grid-cols-12 lg:gap-12 lg:px-8">
+      <InteractiveBubbleField
+        positionMode="absolute"
+        showRipples={false}
+        specs={INSTITUTION_SECTION_BUBBLES}
+      />
+      <LandingDoodleArt section="institutions" />
+      <div className="relative z-10 mx-auto grid max-w-6xl grid-cols-1 items-center gap-10 px-4 sm:px-6 lg:grid-cols-12 lg:gap-12 lg:px-8">
         <div className="lg:col-span-6">
           <p className="text-xs font-bold uppercase tracking-widest text-[#B85F38]">
             Institutional Support

@@ -1,5 +1,33 @@
 import { Package, Shirt, Utensils } from 'lucide-react';
 import { Card } from '../common/Card';
+import {
+  InteractiveBubbleField,
+  type InteractiveBubbleSpec,
+} from '../common/InteractiveBubbleField';
+import { LandingDoodleArt } from './LandingDoodleArt';
+
+const CATEGORY_BUBBLES: ReadonlyArray<InteractiveBubbleSpec> = [
+  {
+    className: '-bottom-16 -left-16 h-52 w-52 rounded-[46%_54%_50%_50%] bg-[#EBC9B4]/60',
+    xPct: 8,
+    yPct: 88,
+    depth: 1.15,
+    ampX: 14,
+    ampY: 12,
+    speed: 0.42,
+    phase: 1.1,
+  },
+  {
+    className: 'top-12 right-[12%] h-14 w-14 rounded-full bg-[#C26A3F]/16',
+    xPct: 88,
+    yPct: 18,
+    depth: 1.4,
+    ampX: 11,
+    ampY: 12,
+    speed: 0.55,
+    phase: 2.7,
+  },
+];
 
 const CATEGORIES = [
   {
@@ -38,9 +66,15 @@ export function CategoriesSection() {
   return (
     <section
       id="what-we-support"
-      className="bg-[#F6E8DF] py-16 sm:py-20 lg:py-24 border-b border-[#EBD4C6]"
+      className="relative overflow-hidden bg-[#F6E8DF] py-16 sm:py-20 lg:py-24 border-b border-[#EBD4C6]"
     >
-      <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
+      <InteractiveBubbleField
+        positionMode="absolute"
+        showRipples={false}
+        specs={CATEGORY_BUBBLES}
+      />
+      <LandingDoodleArt section="categories" />
+      <div className="relative z-10 mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
         <div className="max-w-2xl">
           <p className="text-xs font-bold uppercase tracking-widest text-[#B85F38]">
             Donation Categories

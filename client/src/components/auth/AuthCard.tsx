@@ -1,5 +1,6 @@
 import { ArrowLeft, HeartHandshake } from 'lucide-react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
+import { InteractiveBubbleField } from '../common/InteractiveBubbleField';
 import { useAuth } from '../../context/AuthContext';
 import { getRoleHomePath } from '../../routes/roleRedirect';
 import { AUTH_LEFT_COPY, AuthPanel, type AuthMode } from './AuthPanel';
@@ -26,14 +27,7 @@ export function AuthCard({ mode }: AuthCardProps) {
 
   return (
     <div className="relative min-h-screen overflow-hidden bg-[#F6E8DF] text-[#2B1A12] flex flex-col">
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute -top-24 -right-24 h-72 w-72 rounded-[50%_40%_60%_45%] bg-[#EBC9B4]/75 sm:h-96 sm:w-96"
-      />
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute -bottom-24 -left-24 h-64 w-64 rounded-[46%_54%_50%_50%] bg-[#F2D9C9]/80 sm:h-80 sm:w-80"
-      />
+      <InteractiveBubbleField />
 
       <header className="relative z-10 border-b border-[#EBD4C6] bg-[#FCF4EE]/90 backdrop-blur-sm">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3.5 sm:px-6 lg:px-8">
