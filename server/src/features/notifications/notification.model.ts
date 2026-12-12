@@ -25,6 +25,15 @@ export const NOTIFICATION_EVENT_TYPES = [
   'PICKUP_STAGE_UPDATED',
   'REQUEST_APPROACHING_EXPIRY',
   'REQUEST_EXPIRED',
+  'INSPECTION_ASSIGNED',
+  'INSPECTION_REASSIGNED',
+  'INSPECTION_RESCHEDULED',
+  'VISIT_RESCHEDULE_REQUESTED',
+  'VISIT_ACKNOWLEDGED',
+  'REINSPECTION_REQUESTED',
+  'INSPECTION_REPORT_REVIEWED',
+  'VISIT_STARTED',
+  'INSPECTION_REPORT_SUBMITTED',
 ] as const;
 export type NotificationEventType = (typeof NOTIFICATION_EVENT_TYPES)[number];
 
@@ -39,6 +48,8 @@ export interface INotification {
   relatedItemId?: Types.ObjectId | null;
   relatedContributionId?: Types.ObjectId | null;
   relatedOfferId?: Types.ObjectId | null;
+  relatedAssignmentId?: Types.ObjectId | null;
+  relatedInstitutionId?: Types.ObjectId | null;
   destinationPath?: string | null;
   isRead: boolean;
   readAt?: Date | null;
@@ -106,6 +117,16 @@ const notificationSchema = new Schema<INotification>(
     relatedOfferId: {
       type: Schema.Types.ObjectId,
       ref: 'FoodOffer',
+      default: null,
+    },
+    relatedAssignmentId: {
+      type: Schema.Types.ObjectId,
+      ref: 'InspectionAssignment',
+      default: null,
+    },
+    relatedInstitutionId: {
+      type: Schema.Types.ObjectId,
+      ref: 'Institution',
       default: null,
     },
     destinationPath: {

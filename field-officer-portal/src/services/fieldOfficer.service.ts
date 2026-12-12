@@ -9,6 +9,7 @@ import type {
   EvidenceItem,
   InspectionHistoryItem,
   InspectionReportDetail,
+  OfficerProfileResponse,
   OfficerUser,
   VisitWorkspace,
 } from '../types/fieldOfficer';
@@ -32,6 +33,38 @@ export async function verifyOfficerSession(token: string): Promise<OfficerUser> 
     headers: { Authorization: `Bearer ${token}` },
   });
   return res.data.data.user;
+}
+
+export async function fetchOfficerProfile(): Promise<OfficerProfileResponse> {
+  const res = await api.get<{ success: boolean; data: OfficerProfileResponse }>(
+    '/field-officer/profile'
+  );
+  return res.data.data;
+}
+
+export async function updateOfficerProfile(payload: {
+  name?: string;
+  phone?: string;
+  address?: {
+    houseAndStreet?: string;
+    city?: string;
+    district?: string;
+    state?: string;
+    pinCode?: string;
+  };
+}): Promise<OfficerProfileResponse> {
+  const res = await api.patch<{ success: boolean; data: OfficerProfileResponse }>(
+    '/field-officer/profile',
+    payload
+  );
+  return res.data.data;
+}
+
+export async function fetchOfficerOwnDocumentBlob(documentId: string): Promise<Blob> {
+  const res = await api.get<Blob>(`/field-officer/profile/documents/${documentId}`, {
+    responseType: 'blob',
+  });
+  return res.data;
 }
 
 export async function fetchOfficerDashboard(): Promise<DashboardData> {

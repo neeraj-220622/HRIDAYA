@@ -18,6 +18,7 @@ import {
   resolvePrivateEvidencePath,
 } from '../middleware/evidenceUpload.middleware';
 import type { StoredPrivateDocument } from '../middleware/upload.middleware';
+import { FieldOfficerMeta } from '../features/admin/a-inspection.models';
 import { FieldOfficerProfile } from '../models/fieldOfficerProfile.model';
 import {
   ChecklistResult,
@@ -35,6 +36,7 @@ import {
   canExecuteModelMethod,
   syncInstitutionVerificationTrackingFromCanonical,
 } from './canonicalVerification.service';
+import { notifyInstitutionRepresentatives } from '../features/notifications/notification.service';
 import type { FieldOfficerRegisterInput } from '../validators/fieldOfficerAuth.validator';
 import {
   checkPrivateBinaryExists,
@@ -672,6 +674,17 @@ export async function startAssignedVisit(assignmentId: string, officerId: string
 
   await syncInstitutionVerificationTrackingFromCanonical(assignment.institutionId);
 
+  await notifyInstitutionRepresentatives(assignment.institutionId, (uid) => ({
+    eventKey: `visit-started:${visit._id.toString()}:${uid}`,
+    eventType: 'VISIT_STARTED',
+    toastType: 'INFO',
+    title: 'Verification Visit Started',
+    message: `Field verification officer has started the physical inspection for ${instDto.name}.`,
+    relatedAssignmentId: assignment._id,
+    relatedInstitutionId: assignment.institutionId,
+    destinationPath: '/institution/pending',
+  }));
+
   return {
     assignmentStatus: assignment.status,
     visitId: visit._id.toString(),
@@ -1067,6 +1080,17 @@ export async function submitInspectionVisitReport(
   await assignment.save({ validateModifiedOnly: true });
   await syncInstitutionVerificationTrackingFromCanonical(assignment.institutionId);
 
+  await notifyInstitutionRepresentatives(assignment.institutionId, (uid) => ({
+    eventKey: `inspection-report-submitted:${report._id.toString()}:${uid}`,
+    eventType: 'INSPECTION_REPORT_SUBMITTED',
+    toastType: 'SUCCESS',
+    title: 'Inspection Report Submitted',
+    message: `Field verification report (${report.reportCode}) for ${instDto.name} has been submitted for Admin review.`,
+    relatedAssignmentId: assignment._id,
+    relatedInstitutionId: assignment.institutionId,
+    destinationPath: '/institution/pending',
+  }));
+
   return {
     id: report._id.toString(),
     reportCode: report.reportCode,
@@ -1195,30 +1219,266 @@ export async function registerFieldOfficerProfile(
       experienceCertificateDocument: docs.experienceCertificate,
     });
 
-    return {
-      user: toSafeUser(createdUser),
-      profile: {
-        id: createdProfile._id.toString(),
-        fullName: createdProfile.fullName,
-        dateOfBirth: createdProfile.dateOfBirth.toISOString(),
-        phone: createdProfile.phone,
-        address: createdProfile.address,
-        qualification: createdProfile.qualification,
-        experience: createdProfile.experience,
-        qualificationCertificateDocumentId:
-          createdProfile.qualificationCertificateDocumentId,
-        experienceCertificateDocumentId:
-          createdProfile.experienceCertificateDocumentId ?? null,
-        createdAt: createdProfile.createdAt.toISOString(),
-      },
-    };
-  } catch (error) {
-    if (createdUserId) {
-      await User.deleteOne({ _id: createdUserId }).catch(() => undefined);
-    }
-    if (isMongoDuplicateKeyError(error)) {
-      throw new AppError('An account with this email already exists', 409);
-    }
-    throw error;
+  return {
+    user: toSafeUser(createdUser),
+    profile: {
+      id: createdProfile._id.toString(),
+      fullName: createdProfile.fullName,
+      dateOfBirth: createdProfile.dateOfBirth.toISOString(),
+      phone: createdProfile.phone,
+      address: createdProfile.address,
+      qualification: createdProfile.qualification,
+      experience: createdProfile.experience,
+      qualificationCertificateDocumentId:
+        createdProfile.qualificationCertificateDocumentId,
+      experienceCertificateDocumentId:
+        createdProfile.experienceCertificateDocumentId ?? null,
+      createdAt: createdProfile.createdAt.toISOString(),
+    },
+  };
+} catch (error) {
+  if (createdUserId) {
+    await User.deleteOne({ _id: createdUserId }).catch(() => undefined);
   }
+  if (isMongoDuplicateKeyError(error)) {
+    throw new AppError('An account with this email already exists', 409);
+  }
+  throw error;
+}
+}
+
+export async function getFieldOfficerProfile(officerId: string) {
+  if (!Types.ObjectId.isValid(officerId)) {
+    throw new AppError('Invalid officer identifier', 401);
+  }
+
+  const officerObjId = new Types.ObjectId(officerId);
+  const user = await User.findById(officerObjId)
+    .select('name email phone role isActive createdAt')
+    .lean();
+
+  if (!user) {
+    throw new AppError('Field Officer account not found', 404);
+  }
+
+  const [profile, meta, assignments, reports] = await Promise.all([
+    canExecuteModelMethod(FieldOfficerProfile, 'findOne')
+      ? FieldOfficerProfile.findOne({ userId: officerObjId })
+          .select(
+            '+qualificationCertificateDocument.storageKey +experienceCertificateDocument.storageKey'
+          )
+          .lean()
+      : null,
+    canExecuteModelMethod(FieldOfficerMeta, 'findOne')
+      ? FieldOfficerMeta.findOne({ userId: officerObjId }).lean()
+      : null,
+    canExecuteModelMethod(InspectionAssignment, 'find')
+      ? InspectionAssignment.find({ officerId: officerObjId })
+          .select('status')
+          .lean()
+      : [],
+    canExecuteModelMethod(InspectionReport, 'find')
+      ? InspectionReport.find({ officerId: officerObjId })
+          .select('overallOutcome')
+          .lean()
+      : [],
+  ]);
+
+  const checkDocAvailable = async (storageKey?: string) => {
+    if (!storageKey) return false;
+    try {
+      return await checkPrivateBinaryExists({
+        storageKey,
+        extraLocalRoots: [env.UPLOAD_DIR],
+      });
+    } catch {
+      return false;
+    }
+  };
+
+  const [qualAvailable, expAvailable] = await Promise.all([
+    checkDocAvailable(profile?.qualificationCertificateDocument?.storageKey),
+    checkDocAvailable(profile?.experienceCertificateDocument?.storageKey),
+  ]);
+
+  const assignedRegion =
+    meta?.assignedRegion ??
+    (profile?.address
+      ? [profile.address.city, profile.address.district, profile.address.state]
+          .filter(Boolean)
+          .join(', ')
+      : null);
+
+  return {
+    user: {
+      id: user._id.toString(),
+      name: user.name,
+      email: user.email,
+      phone: user.phone,
+      role: user.role,
+      isActive: Boolean(user.isActive),
+      createdAt: user.createdAt ? new Date(user.createdAt).toISOString() : null,
+    },
+    assignedRegion,
+    profile: profile
+      ? {
+          id: profile._id.toString(),
+          fullName: profile.fullName,
+          dateOfBirth: profile.dateOfBirth
+            ? new Date(profile.dateOfBirth).toISOString()
+            : null,
+          phone: profile.phone,
+          address: profile.address,
+          qualification: profile.qualification,
+          experience: profile.experience,
+          qualificationCertificate: profile.qualificationCertificateDocument
+            ? {
+                documentId: profile.qualificationCertificateDocument.documentId,
+                originalName: profile.qualificationCertificateDocument.originalName,
+                mimeType: profile.qualificationCertificateDocument.mimeType,
+                sizeBytes: profile.qualificationCertificateDocument.sizeBytes,
+                fileAvailable: qualAvailable,
+              }
+            : null,
+          experienceCertificate: profile.experienceCertificateDocument
+            ? {
+                documentId: profile.experienceCertificateDocument.documentId,
+                originalName: profile.experienceCertificateDocument.originalName,
+                mimeType: profile.experienceCertificateDocument.mimeType,
+                sizeBytes: profile.experienceCertificateDocument.sizeBytes,
+                fileAvailable: expAvailable,
+              }
+            : null,
+          createdAt: profile.createdAt
+            ? new Date(profile.createdAt).toISOString()
+            : null,
+        }
+      : null,
+    stats: {
+      assigned: assignments.filter((a) => a.status !== 'CANCELLED').length,
+      scheduled: assignments.filter((a) =>
+        ['SCHEDULED', 'PENDING', 'ASSIGNED'].includes(a.status)
+      ).length,
+      inProgress: assignments.filter((a) => a.status === 'IN_PROGRESS').length,
+      completedReports: reports.length,
+      compliantReports: reports.filter((r) => r.overallOutcome === 'COMPLIANT').length,
+      issuesFoundReports: reports.filter((r) => r.overallOutcome === 'ISSUES_FOUND')
+        .length,
+    },
+  };
+}
+
+export async function updateFieldOfficerProfile(
+  officerId: string,
+  input: {
+    name?: string;
+    phone?: string;
+    address?: {
+      houseAndStreet?: string;
+      city?: string;
+      district?: string;
+      state?: string;
+      pinCode?: string;
+    };
+  }
+) {
+  if (!Types.ObjectId.isValid(officerId)) {
+    throw new AppError('Invalid officer identifier', 401);
+  }
+
+  const officerObjId = new Types.ObjectId(officerId);
+  const userSet: Record<string, unknown> = {};
+  if (input.name !== undefined) userSet.name = input.name.trim();
+  if (input.phone !== undefined) userSet.phone = input.phone.trim();
+
+  if (Object.keys(userSet).length > 0) {
+    const updatedUser = await User.findByIdAndUpdate(
+      officerObjId,
+      { $set: userSet },
+      { new: true, runValidators: true }
+    );
+    if (!updatedUser) {
+      throw new AppError('Field Officer account not found', 404);
+    }
+  }
+
+  if (canExecuteModelMethod(FieldOfficerProfile, 'findOneAndUpdate')) {
+    const profileSet: Record<string, unknown> = {};
+    if (input.name !== undefined) profileSet.fullName = input.name.trim();
+    if (input.phone !== undefined) profileSet.phone = input.phone.trim();
+    if (input.address) {
+      if (input.address.houseAndStreet !== undefined) {
+        profileSet['address.houseAndStreet'] = input.address.houseAndStreet.trim();
+      }
+      if (input.address.city !== undefined) {
+        profileSet['address.city'] = input.address.city.trim();
+      }
+      if (input.address.district !== undefined) {
+        profileSet['address.district'] = input.address.district.trim();
+      }
+      if (input.address.state !== undefined) {
+        profileSet['address.state'] = input.address.state.trim();
+      }
+      if (input.address.pinCode !== undefined) {
+        profileSet['address.pinCode'] = input.address.pinCode.trim();
+      }
+    }
+
+    if (Object.keys(profileSet).length > 0) {
+      await FieldOfficerProfile.findOneAndUpdate(
+        { userId: officerObjId },
+        { $set: profileSet },
+        { runValidators: true }
+      );
+    }
+  }
+
+  return getFieldOfficerProfile(officerId);
+}
+
+export async function getFieldOfficerOwnDocument(
+  officerId: string,
+  documentId: string
+): Promise<{
+  binary: ResolvedPrivateBinary;
+  mimeType: string;
+  originalName: string;
+}> {
+  if (!Types.ObjectId.isValid(officerId)) {
+    throw new AppError('Invalid officer identifier', 401);
+  }
+
+  const profile = await FieldOfficerProfile.findOne({
+    userId: new Types.ObjectId(officerId),
+  })
+    .select(
+      '+qualificationCertificateDocument.storageKey +experienceCertificateDocument.storageKey'
+    )
+    .lean();
+
+  if (!profile) {
+    throw new AppError('Field Officer profile record not found', 404);
+  }
+
+  const candidates = [
+    profile.qualificationCertificateDocument,
+    profile.experienceCertificateDocument,
+  ].filter(Boolean);
+
+  const matched = candidates.find((d) => d?.documentId === documentId);
+  if (!matched || !matched.storageKey) {
+    throw new AppError('Verification certificate document not found', 404);
+  }
+
+  const binary = await openPrivateBinaryForDelivery({
+    storageKey: matched.storageKey,
+    originalFileName: matched.originalName,
+    extraLocalRoots: [env.UPLOAD_DIR],
+  });
+
+  return {
+    binary,
+    mimeType: matched.mimeType,
+    originalName: matched.originalName,
+  };
 }

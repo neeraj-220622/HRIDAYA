@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { OfficerShell } from '../components/fo-shell';
+import { useNotifications } from '../hooks/useNotifications';
 import { parseApiError } from '../services/api';
 import {
   fetchVisitWorkspace,
@@ -17,6 +18,7 @@ import type { VisitWorkspace } from '../types/fieldOfficer';
 export function OfficerReportPreviewPage() {
   const { visitId } = useParams<{ visitId: string }>();
   const navigate = useNavigate();
+  const { showToast } = useNotifications();
 
   const [workspace, setWorkspace] = useState<VisitWorkspace | null>(null);
   const [overallSummary, setOverallSummary] = useState('');
@@ -46,6 +48,11 @@ export function OfficerReportPreviewPage() {
     try {
       const report = await submitInspectionReport(visitId, {
         overallObservations: overallSummary.trim(),
+      });
+      showToast({
+        toastType: 'SUCCESS',
+        title: 'Inspection Report Submitted',
+        message: `Report ${report.reportCode} has been submitted for Admin review.`,
       });
       navigate(`/history/${report.id}`, { replace: true });
     } catch (err) {
