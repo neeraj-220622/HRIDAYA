@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import http from 'node:http';
 import path from 'node:path';
-import test, { after, before, describe } from 'node:test';
+import test, { after, before, describe, mock } from 'node:test';
 import dotenv from 'dotenv';
 import jwt from 'jsonwebtoken';
 import mongoose, { Types } from 'mongoose';
@@ -12,10 +12,13 @@ import { NeedModel } from '../src/features/institution/i-need.model';
 import { Notification } from '../src/features/notifications/notification.model';
 import { createNotificationSafe } from '../src/features/notifications/notification.service';
 import { FoodOffer } from '../src/features/restaurant/r-food-offer.model';
+import { SupportTicket } from '../src/features/support/support.model';
 import { Donation } from '../src/models/donation.model';
+import { EmailVerification } from '../src/models/emailVerification.model';
 import { Institution } from '../src/models/institution.model';
 import { Restaurant } from '../src/models/restaurant.model';
 import { User, type UserRole } from '../src/models/user.model';
+import { emailDeliveryStore } from '../src/services/email.service';
 import {
   calculateHaversineDistanceKm,
   extractCoordinatesFromTextOrUrl,
@@ -132,6 +135,8 @@ describe('End-to-End Multi-Item, Distance, Notifications, Expiry, History, Cance
       Donation.init(),
       FoodOffer.init(),
       Notification.init(),
+      EmailVerification.init(),
+      SupportTicket.init(),
     ]);
 
     const app = createApp();
@@ -153,6 +158,8 @@ describe('End-to-End Multi-Item, Distance, Notifications, Expiry, History, Cance
     if (dbConnected) {
       await Promise.all([
         Notification.deleteMany({ recipientUserId: { $in: createdUserIds } }),
+        EmailVerification.deleteMany({ userId: { $in: createdUserIds } }),
+        SupportTicket.deleteMany({ userId: { $in: createdUserIds } }),
         Donation.deleteMany({ _id: { $in: createdDonationIds } }),
         FoodOffer.deleteMany({ _id: { $in: createdOfferIds } }),
         NeedModel.deleteMany({ _id: { $in: createdNeedIds } }),
@@ -1161,5 +1168,161 @@ describe('End-to-End Multi-Item, Distance, Notifications, Expiry, History, Cance
     assert.equal(wfReceipt.body.data!.linkedNeed.reservedQuantity, 0);
     assert.equal(wfReceipt.body.data!.linkedNeed.fulfilledQuantity, 10);
     assert.equal(wfReceipt.body.data!.linkedNeed.remainingQuantity, 20);
+  });
+
+  test('Real DB Email Verification (phone-free signup, OTP verify, reuse block, login gate) & Support Ticket workflow', async (t) => {
+    if (!dbConnected) {
+      t.skip('MONGODB_URI not configured for isolated DB test');
+      return;
+    }
+
+    const capturedTexts: string[] = [];
+    const sendMock = mock.method(emailDeliveryStore, 'sendEmail', async (payload) => {
+      capturedTexts.push(payload.text);
+      return { delivered: true, provider: 'dev-log' as const };
+    });
+
+    try {
+      const testEmail = `${RUN_TAG}-verify-flow@example.com`;
+      const regRes = await requestJson<{
+        user: { id: string; emailVerified?: boolean; role: UserRole };
+        requiresEmailVerification?: boolean;
+      }>(baseUrl, '/api/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({
+          name: `${RUN_TAG} Verify Donor`,
+          email: testEmail,
+          password: 'VerifyPassword123!',
+          role: 'DONOR',
+        }),
+      });
+      assert.equal(regRes.status, 201);
+      assert.equal(regRes.body.data!.requiresEmailVerification, true);
+      assert.equal(regRes.body.data!.user.emailVerified, false);
+
+      const newUserId = new Types.ObjectId(regRes.body.data!.user.id);
+      createdUserIds.push(newUserId);
+
+      // Login must be blocked until email is verified
+      const blockedLogin = await requestJson(baseUrl, '/api/auth/login', {
+        method: 'POST',
+        body: JSON.stringify({
+          email: testEmail,
+          password: 'VerifyPassword123!',
+        }),
+      });
+      assert.equal(blockedLogin.status, 403);
+      assert.equal(blockedLogin.body.code, 'EMAIL_NOT_VERIFIED');
+
+      // Extract OTP sent to email provider
+      const lastEmail = capturedTexts[capturedTexts.length - 1] ?? '';
+      const otpMatch = lastEmail.match(/\b(\d{6})\b/);
+      assert.ok(otpMatch, 'Expected 6-digit OTP in verification email body');
+      const otp = otpMatch[1];
+
+      // Immediate resend hits cooldown 429
+      const cooldownRes = await requestJson(baseUrl, '/api/auth/resend-verification', {
+        method: 'POST',
+        body: JSON.stringify({ email: testEmail }),
+      });
+      assert.equal(cooldownRes.status, 429);
+
+      // Wrong OTP fails with 400
+      const wrongOtp = otp === '000000' ? '111111' : '000000';
+      const wrongRes = await requestJson(baseUrl, '/api/auth/verify-email', {
+        method: 'POST',
+        body: JSON.stringify({ email: testEmail, otp: wrongOtp }),
+      });
+      assert.equal(wrongRes.status, 400);
+
+      // Valid OTP verifies account & issues session JWT
+      const verifyRes = await requestJson<{
+        user: { id: string; emailVerified: boolean };
+        token: string;
+      }>(baseUrl, '/api/auth/verify-email', {
+        method: 'POST',
+        body: JSON.stringify({ email: testEmail, otp }),
+      });
+      assert.equal(verifyRes.status, 200);
+      assert.equal(verifyRes.body.data!.user.emailVerified, true);
+      assert.ok(verifyRes.body.data!.token);
+
+      // Token/OTP cannot be reused
+      const reuseRes = await requestJson(baseUrl, '/api/auth/verify-email', {
+        method: 'POST',
+        body: JSON.stringify({ email: testEmail, otp }),
+      });
+      assert.equal(reuseRes.status, 400);
+
+      // Login succeeds once verified
+      const loginOk = await requestJson(baseUrl, '/api/auth/login', {
+        method: 'POST',
+        body: JSON.stringify({
+          email: testEmail,
+          password: 'VerifyPassword123!',
+        }),
+      });
+      assert.equal(loginOk.status, 200);
+
+      // Support ticket creation, retrieval, and Admin triage workflow
+      const donorJwt = verifyRes.body.data!.token;
+      const createTicketRes = await requestJson<{
+        ticket: { id: string; status: string; subject: string };
+      }>(baseUrl, '/api/support/tickets', {
+        method: 'POST',
+        token: donorJwt,
+        body: JSON.stringify({
+          category: 'Contribution & Pickup',
+          subject: `${RUN_TAG} Pickup slot inquiry`,
+          message: 'Need confirmation on drop-off timing at Koramangala gate.',
+        }),
+      });
+      assert.equal(createTicketRes.status, 201);
+      const ticketId = createTicketRes.body.data!.ticket.id;
+      assert.equal(createTicketRes.body.data!.ticket.status, 'OPEN');
+
+      const myTicketsRes = await requestJson<{
+        tickets: Array<{ id: string; status: string }>;
+      }>(baseUrl, '/api/support/tickets/my', { token: donorJwt });
+      assert.equal(myTicketsRes.status, 200);
+      assert.ok(myTicketsRes.body.data!.tickets.some((tk) => tk.id === ticketId));
+
+      // Non-admin cannot access admin ticket queue
+      const forbiddenQueue = await requestJson(baseUrl, '/api/support/admin/tickets', {
+        token: donorJwt,
+      });
+      assert.equal(forbiddenQueue.status, 403);
+
+      // Admin resolves ticket
+      const adminUser = await User.create({
+        name: `${RUN_TAG} Admin`,
+        email: `${RUN_TAG}-admin@example.com`,
+        passwordHash: 'hash',
+        role: 'ADMIN',
+        isActive: true,
+        emailVerified: true,
+      });
+      createdUserIds.push(adminUser._id);
+      const adminToken = signToken(adminUser._id.toString(), 'ADMIN');
+
+      const patchTicketRes = await requestJson<{
+        ticket: { id: string; status: string; adminNotes?: string | null };
+      }>(baseUrl, `/api/support/admin/tickets/${ticketId}`, {
+        method: 'PATCH',
+        token: adminToken,
+        body: JSON.stringify({
+          status: 'RESOLVED',
+          adminNotes: 'Confirmed gate entry hours with Institution.',
+        }),
+      });
+      assert.equal(patchTicketRes.status, 200);
+      assert.equal(patchTicketRes.body.data!.ticket.status, 'RESOLVED');
+      assert.equal(
+        patchTicketRes.body.data!.ticket.adminNotes,
+        'Confirmed gate entry hours with Institution.'
+      );
+    } finally {
+      sendMock.mock.restore();
+    }
   });
 });

@@ -31,6 +31,7 @@ import {
 import { Institution, InstitutionType } from '../models/institution.model';
 import { User } from '../models/user.model';
 import { toSafeUser } from './auth.service';
+import { issueAndSendVerificationEmail } from './emailVerification.service';
 import {
   canExecuteModelMethod,
   syncInstitutionVerificationTrackingFromCanonical,
@@ -1160,6 +1161,7 @@ export async function registerFieldOfficerProfile(
       authProvider: 'LOCAL',
       role: 'VERIFICATION_OFFICER',
       isActive: true,
+      emailVerified: false,
     });
     createdUserId = createdUser._id;
 
@@ -1193,6 +1195,13 @@ export async function registerFieldOfficerProfile(
       experienceCertificateDocumentId: docs.experienceCertificate?.documentId,
       qualificationCertificateDocument: docs.qualificationCertificate,
       experienceCertificateDocument: docs.experienceCertificate,
+    });
+
+    await issueAndSendVerificationEmail({
+      userId: createdUser._id.toString(),
+      email: createdUser.email,
+      name: createdUser.name,
+      role: createdUser.role,
     });
 
     return {

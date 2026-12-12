@@ -285,19 +285,19 @@ export function RestaurantOnboardingPage() {
       if (isTraditionalFlow && pendingRestaurantSignup) {
         formData.append('name', pendingRestaurantSignup.name);
         formData.append('email', pendingRestaurantSignup.email);
-        formData.append('phone', pendingRestaurantSignup.phone);
+        if (pendingRestaurantSignup.phone) {
+          formData.append('phone', pendingRestaurantSignup.phone);
+        }
         formData.append('password', pendingRestaurantSignup.password);
         formData.append('role', 'RESTAURANT_REPRESENTATIVE');
 
+        const submittedEmail = pendingRestaurantSignup.email;
         await registerTraditionalRestaurant(formData);
         logout();
-        navigate('/login', {
-          replace: true,
-          state: {
-            successMessage:
-              'Restaurant application submitted successfully. Please log in to track your application.',
-          },
-        });
+        navigate(
+          `/verify-email?email=${encodeURIComponent(submittedEmail)}&sent=1`,
+          { replace: true }
+        );
       } else if (isGoogleFlow) {
         await submitGoogleRestaurantOnboarding(formData);
         logout();

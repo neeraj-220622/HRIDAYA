@@ -395,8 +395,8 @@ describe('Donor Donations, Over-Fulfilment & Community Safety', () => {
         occasionDate: '2026-12-26',
         description: 'Celebrating with the children',
         contributionTypes: ['Donate Items'],
-        proposedActivities: ['Cake Cutting'],
-        itinerary: [{ id: 's1', time: '10:00 AM', activity: 'Cake Cutting' }],
+        proposedActivities: ['Games / Fun Activities'],
+        itinerary: [{ id: 's1', time: '10:00 AM', activity: 'Meal & Sharing Session' }],
         institutionId: instId.toString(),
       }),
     });

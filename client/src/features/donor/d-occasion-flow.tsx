@@ -42,14 +42,14 @@ const OCCASION_OPTIONS: ReadonlyArray<{
 const CONTRIBUTION_CHOICES = [
   'Donate Items (Food, Clothes, etc.)',
   'Organize an Activity (Games, Session)',
-  'Miscellaneous Support (Gifts, Cake, etc.)',
+  'Miscellaneous Support (Gifts, Decor, etc.)',
 ];
 
 const ACTIVITY_CHOICES = [
-  'Cake Cutting',
   'Games / Fun Activities',
   'Interaction Session',
   'Skill Activity (Drawing, Craft, etc.)',
+  'Meal & Refreshment Sharing',
   'Other',
 ];
 
@@ -86,14 +86,13 @@ export function SpecialOccasionFlow({
     CONTRIBUTION_CHOICES[1],
   ]);
   const [proposedActivities, setProposedActivities] = useState<string[]>([
-    'Cake Cutting',
     'Games / Fun Activities',
     'Interaction Session',
   ]);
   const [itinerary, setItinerary] = useState<OccasionScheduleItem[]>([
     { id: 'slot-1', time: '10:00 AM', activity: 'Arrival & Setup' },
     { id: 'slot-2', time: '10:30 AM', activity: 'Activities' },
-    { id: 'slot-3', time: '12:00 PM', activity: 'Cake Cutting & Food' },
+    { id: 'slot-3', time: '12:00 PM', activity: 'Meal & Sharing Session' },
   ]);
   const [newSlotTime, setNewSlotTime] = useState('01:00 PM');
   const [newSlotActivity, setNewSlotActivity] = useState('');

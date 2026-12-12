@@ -350,7 +350,14 @@ export const createOccasionSchema = z.object({
   occasionDate: z.string().trim().min(1, 'Occasion date is required'),
   description: z.string().trim().max(800).default(''),
   contributionTypes: z.array(z.string().trim().min(1)).default([]),
-  proposedActivities: z.array(z.string().trim().min(1)).default([]),
+  proposedActivities: z
+    .array(z.string().trim().min(1))
+    .default([])
+    .refine(
+      (activities) =>
+        !activities.some((act) => act.toLowerCase().includes('cake cutting')),
+      'Cake Cutting option has been retired from Special Occasions'
+    ),
   itinerary: z
     .array(
       z.object({

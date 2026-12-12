@@ -31,18 +31,28 @@ export const authenticate: RequestHandler = asyncHandler(
                 id?: string;
                 role: UserRole;
                 isActive: boolean;
+                emailVerified?: boolean;
               } | null>;
             }
-          ).select('role isActive')
+          ).select('role isActive emailVerified')
         : await (userQuery as unknown as Promise<{
             _id?: { toString(): string };
             id?: string;
             role: UserRole;
             isActive: boolean;
+            emailVerified?: boolean;
           } | null>);
 
     if (!currentUser || !currentUser.isActive) {
       throw new AppError('Account is inactive or no longer exists', 401);
+    }
+
+    if (currentUser.emailVerified === false) {
+      throw new AppError(
+        'Please verify your email address before accessing your account.',
+        403,
+        'EMAIL_NOT_VERIFIED'
+      );
     }
 
     const resolvedId =

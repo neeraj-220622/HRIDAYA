@@ -32,13 +32,14 @@ export interface AuthUser {
   name: string;
   email: string;
   role: UserRole;
+  emailVerified?: boolean;
   restaurantApplicationStatus?: RestaurantApplicationStatus | null;
 }
 
 export interface PendingRestaurantSignupAccount {
   name: string;
   email: string;
-  phone: string;
+  phone?: string;
   password: string;
 }
 
@@ -86,7 +87,7 @@ export interface LoginRequest {
 export interface RegisterRequest {
   name: string;
   email: string;
-  phone: string;
+  phone?: string;
   password: string;
   role: SignupRole;
 }
@@ -102,14 +103,22 @@ export interface AuthSuccessData {
   token: string;
 }
 
+export interface GoogleAuthResponseData {
+  user: AuthUser;
+  token?: string;
+  requiresEmailVerification?: boolean;
+  verificationToken?: string;
+}
+
 export interface AuthApiResponse {
   success: boolean;
   message: string;
-  data?: AuthSuccessData;
+  data?: AuthSuccessData | GoogleAuthResponseData;
 }
 
 export interface RegisterSuccessData {
   user: AuthUser;
+  requiresEmailVerification?: boolean;
 }
 
 export interface RegisterApiResponse {

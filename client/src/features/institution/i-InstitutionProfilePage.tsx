@@ -19,6 +19,7 @@ import {
 import { Link, useNavigate } from 'react-router-dom';
 import { Button } from '../../components/common/Button';
 import { Card } from '../../components/common/Card';
+import { HelpSupportPanel } from '../../components/common/HelpSupportPanel';
 import { useAuth } from '../../context/AuthContext';
 import { DocumentPreviewModal } from './i-DocumentPreviewModal';
 import { InstitutionDashboardLayout } from './i-InstitutionDashboardLayout';
@@ -471,17 +472,11 @@ export function InstitutionProfileContent({
     {
       id: 'support',
       label: 'Help & Support',
-      description: 'Available support information and onboarding guidance.',
+      description: 'Verification, request management, contributions, and direct support.',
       icon: HelpCircle,
       content: (
-        <div className="space-y-2 rounded-xl border border-[#EBD4C6] bg-[#FCF4EE] p-3.5 text-xs text-[#6E5043]">
-          <p className="leading-relaxed">
-            Need help with physical verification scheduling, document access, or
-            publishing institutional requirements?
-          </p>
-          <p className="font-semibold text-[#2B1A12]">
-            Institution Support Desk: support@hridaya.org
-          </p>
+        <div className="rounded-xl border border-[#EBD4C6] bg-[#F6E8DF]/55 p-4">
+          <HelpSupportPanel role="INSTITUTION_REPRESENTATIVE" />
         </div>
       ),
     },

@@ -296,7 +296,8 @@ export function toSafeInstitutionDto(
       contactPhone:
         institution.representativeProfile?.contactPhone ??
         fallback.representativeContactPhone ??
-        representative.phone,
+        representative.phone ??
+        '',
     },
     documents: storedDocuments,
     declarationAccepted:
@@ -349,7 +350,7 @@ async function loadAuthorizedRepresentative(
     userId: resolveEntityId(representative) || authenticatedUserId,
     fullName: representative.name,
     email: representative.email,
-    phone: representative.phone,
+    phone: representative.phone ?? '',
   };
 }
 
@@ -591,7 +592,9 @@ export async function createInstitutionApplication(
     input.description?.trim() ||
     `${institutionLabel} serving ${input.residentCapacity} residents in ${input.address.district}, ${input.address.state}.`;
   const resolvedRepresentativePhone =
-    input.representativeContactPhone?.trim() || representative.phone;
+    input.representativeContactPhone?.trim() ||
+    representative.phone?.trim() ||
+    input.contactPhone.trim();
   const submittedAt = new Date();
 
   try {
