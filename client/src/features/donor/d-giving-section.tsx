@@ -83,6 +83,18 @@ export function GivingSection({
   const activeDonation =
     donations.find((d) => d.id === selectedDonationId) ?? null;
 
+  useEffect(() => {
+    if (!selectedDonationId) {
+      setViewMode('history');
+      return;
+    }
+    if (activeDonation) {
+      setViewMode(
+        isCompletedStatus(activeDonation.status) ? 'receipt' : 'details'
+      );
+    }
+  }, [selectedDonationId, activeDonation?.id, activeDonation?.status]);
+
   const [photoPreviewUrl, setPhotoPreviewUrl] = useState<string | null>(null);
 
   useEffect(() => {

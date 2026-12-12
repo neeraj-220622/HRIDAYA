@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { AlertCircle, RefreshCw, X } from 'lucide-react';
-import { Navigate } from 'react-router-dom';
+import { Navigate, useLocation, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useAutoSync } from '../../hooks/useAutoSync';
 import { DonorBackgroundBubbles } from './d-background-bubbles';
@@ -15,6 +15,7 @@ import {
   createDriveApi,
   createOccasionApi,
   fetchCommunityDetailsApi,
+  fetchDonationByIdApi,
   fetchNeedByIdApi,
   getDonorApiErrorMessage,
   getDonorOnboardingState,
@@ -53,8 +54,26 @@ import { DonorProfileSection } from './d-profile-section';
 export function DonorDashboard() {
   const { user, isLoading: isAuthLoading, authError, refreshCurrentUser, logout } =
     useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const location = useLocation();
 
-  const [activeTab, setActiveTab] = useState<DonorWorkspaceTab>('home');
+  const [activeTab, setActiveTab] = useState<DonorWorkspaceTab>(() => {
+    const tabParam = searchParams.get('tab');
+    const donationParam = searchParams.get('donationId');
+    const needParam = searchParams.get('needId');
+    if (donationParam) return 'giving';
+    if (needParam) return 'explore';
+    if (
+      tabParam === 'home' ||
+      tabParam === 'explore' ||
+      tabParam === 'community' ||
+      tabParam === 'giving' ||
+      tabParam === 'profile'
+    ) {
+      return tabParam;
+    }
+    return 'home';
+  });
   const [occasionMode, setOccasionMode] = useState<
     'none' | 'wizard' | 'tracking'
   >('none');
@@ -97,9 +116,91 @@ export function DonorDashboard() {
   >(null);
   const [selectedDriveId, setSelectedDriveId] = useState<string | null>(null);
   const [selectedDonationId, setSelectedDonationId] = useState<string | null>(
-    null
+    () => searchParams.get('donationId')
   );
   const [isNewDonationModalOpen, setIsNewDonationModalOpen] = useState(false);
+
+  const notificationNonce = (location.state as { notificationNonce?: number } | null)
+    ?.notificationNonce;
+
+  useEffect(() => {
+    const tabParam = searchParams.get('tab');
+    const donationParam = searchParams.get('donationId');
+    const needParam = searchParams.get('needId');
+
+    if (
+      !tabParam &&
+      !donationParam &&
+      !needParam &&
+      notificationNonce === undefined
+    ) {
+      return;
+    }
+
+    setOccasionMode('none');
+    setIsNewDonationModalOpen(false);
+    setSelectedCommunityId(null);
+    setSelectedDriveId(null);
+    setWorkspaceError(null);
+
+    if (donationParam) {
+      setActiveTab('giving');
+      setSelectedDonationId(donationParam);
+      setSelectedNeedId(null);
+      void fetchDonationByIdApi(donationParam)
+        .then((fresh) => {
+          setDonations((prev) => {
+            const exists = prev.some((d) => d.id === fresh.id);
+            return exists
+              ? prev.map((d) => (d.id === fresh.id ? fresh : d))
+              : [fresh, ...prev];
+          });
+        })
+        .catch(() => {
+          // Keep existing snapshot if single-record fetch fails
+        });
+      return;
+    }
+
+    if (needParam) {
+      setActiveTab('explore');
+      setSelectedNeedId(needParam);
+      setSelectedDonationId(null);
+      void fetchNeedByIdApi(
+        needParam,
+        donorLocation
+          ? { lat: donorLocation.latitude, lng: donorLocation.longitude }
+          : undefined
+      )
+        .then((fresh) => {
+          setNeeds((prev) => {
+            const exists = prev.some((n) => n.id === fresh.id);
+            return exists
+              ? prev.map((n) => (n.id === fresh.id ? fresh : n))
+              : [fresh, ...prev];
+          });
+        })
+        .catch(() => {
+          // Keep existing snapshot if single-record fetch fails
+        });
+      return;
+    }
+
+    if (
+      tabParam === 'home' ||
+      tabParam === 'explore' ||
+      tabParam === 'community' ||
+      tabParam === 'giving' ||
+      tabParam === 'profile'
+    ) {
+      setActiveTab(tabParam);
+      setSelectedDonationId(null);
+      setSelectedNeedId(null);
+      if (notificationNonce !== undefined) {
+        void loadWorkspace(true);
+      }
+    }
+  }, [searchParams, notificationNonce]);
 
   const donorDisplayName =
     onboardingState.profile?.name ?? user?.name ?? 'Donor';
@@ -247,6 +348,7 @@ export function DonorDashboard() {
     if (tab !== 'explore') {
       setPreselectedCommunityId(undefined);
     }
+    setSearchParams(tab === 'home' ? {} : { tab }, { replace: true });
   };
 
   const handleNewDonationFromHeader = () => {
@@ -277,6 +379,10 @@ export function DonorDashboard() {
       setPreselectedCommunityId(undefined);
       setSelectedDonationId(donation.id);
       setActiveTab('giving');
+      setSearchParams(
+        { tab: 'giving', donationId: donation.id },
+        { replace: true }
+      );
       return true;
     } catch (error: unknown) {
       setWorkspaceError(
@@ -558,6 +664,10 @@ export function DonorDashboard() {
                 onSelectNeed={(need) => {
                   setSelectedNeedId(need.id);
                   setActiveTab('explore');
+                  setSearchParams(
+                    { tab: 'explore', needId: need.id },
+                    { replace: true }
+                  );
                 }}
                 onViewOccasionRequests={() => {
                   if (!isCommunityRep) {
@@ -575,7 +685,16 @@ export function DonorDashboard() {
                 activeCommunities={activeCommunities}
                 selectedNeed={selectedNeed}
                 initialCommunityId={preselectedCommunityId}
-                onSelectNeed={(need) => setSelectedNeedId(need ? need.id : null)}
+                onSelectNeed={(need) => {
+                  const nextId = need ? need.id : null;
+                  setSelectedNeedId(nextId);
+                  setSearchParams(
+                    nextId
+                      ? { tab: 'explore', needId: nextId }
+                      : { tab: 'explore' },
+                    { replace: true }
+                  );
+                }}
                 onRefreshNeed={handleRefreshSingleNeed}
                 onRequestLocation={handleRequestLocation}
                 onSubmitDonation={handleSubmitDonation}
@@ -614,10 +733,17 @@ export function DonorDashboard() {
                     void handleUpdateMemberStatus(cid, mid, status)
                   }
                   onContributeForCommunity={(communityId) => {
+                    const firstNeedId = needs[0]?.id ?? null;
                     setPreselectedCommunityId(communityId);
                     setSelectedCommunityId(null);
-                    setSelectedNeedId(needs[0]?.id ?? null);
+                    setSelectedNeedId(firstNeedId);
                     setActiveTab('explore');
+                    setSearchParams(
+                      firstNeedId
+                        ? { tab: 'explore', needId: firstNeedId }
+                        : { tab: 'explore' },
+                      { replace: true }
+                    );
                   }}
                 />
               ) : (
@@ -637,7 +763,15 @@ export function DonorDashboard() {
               <GivingSection
                 donations={donations}
                 selectedDonationId={selectedDonationId}
-                onSelectDonation={setSelectedDonationId}
+                onSelectDonation={(donationId) => {
+                  setSelectedDonationId(donationId);
+                  setSearchParams(
+                    donationId
+                      ? { tab: 'giving', donationId }
+                      : { tab: 'giving' },
+                    { replace: true }
+                  );
+                }}
                 onScheduleDelivery={handleScheduleDelivery}
                 onConfirmReceipt={handleConfirmReceipt}
                 onDonationUpdated={(updated) =>

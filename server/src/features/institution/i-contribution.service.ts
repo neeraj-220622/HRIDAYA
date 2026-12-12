@@ -1124,7 +1124,7 @@ export async function acceptInstitutionContribution(
         title: 'Direct offer accepted',
         message: `${ctx.institution.name} accepted your direct offer of ${updatedContribution.quantity} ${updatedContribution.unit ?? 'units'}.`,
         relatedContributionId: contributionId,
-        destinationPath: '/donor',
+        destinationPath: `/donor?tab=giving&donationId=${encodeURIComponent(contributionId)}`,
       });
     }
 
@@ -1239,7 +1239,7 @@ export async function acceptInstitutionContribution(
         relatedRequestId: needIdStr,
         relatedItemId: needItemIdStr,
         relatedContributionId: contributionId,
-        destinationPath: '/donor',
+        destinationPath: `/donor?tab=giving&donationId=${encodeURIComponent(contributionId)}`,
       });
     }
 
@@ -1322,7 +1322,7 @@ export async function rejectInstitutionContribution(
       relatedRequestId: needIdStr || null,
       relatedItemId: needItemIdStr,
       relatedContributionId: contributionId,
-      destinationPath: '/donor',
+      destinationPath: `/donor?tab=giving&donationId=${encodeURIComponent(contributionId)}`,
     });
   }
 
@@ -1398,7 +1398,7 @@ export async function recordContributionDelivery(
       relatedRequestId: needIdStr || null,
       relatedItemId: needItemIdStr,
       relatedContributionId: contributionId,
-      destinationPath: '/donor',
+      destinationPath: `/donor?tab=giving&donationId=${encodeURIComponent(contributionId)}`,
     });
   }
 
@@ -1496,7 +1496,7 @@ export async function confirmContributionReceipt(
         title: 'Donation receipt confirmed',
         message: `${ctx.institution.name} confirmed receipt of ${input.receivedQuantity} ${claimed.unit ?? 'units'} (${claimed.itemName || claimed.needTitle || 'Direct Offer'}).`,
         relatedContributionId: contributionId,
-        destinationPath: '/donor',
+        destinationPath: `/donor?tab=giving&donationId=${encodeURIComponent(contributionId)}`,
       });
     }
     await notifyInstitutionRepresentatives(ctx.institutionObjectId, (uid) => ({
@@ -1571,7 +1571,7 @@ export async function confirmContributionReceipt(
         relatedRequestId: needIdStr,
         relatedItemId: needItemIdStr,
         relatedContributionId: contributionId,
-        destinationPath: '/donor',
+        destinationPath: `/donor?tab=giving&donationId=${encodeURIComponent(contributionId)}`,
       });
     }
     await notifyInstitutionRepresentatives(ctx.institutionObjectId, (uid) => ({

@@ -134,7 +134,7 @@ export async function expireOverdueNeeds(now: Date = new Date()): Promise<{
               title: 'Linked request expired',
               message: `"${need.title}" has reached its deadline (${deadlineLabel}). Existing accepted contributions remain active.`,
               relatedRequestId: needIdStr,
-              destinationPath: '/donor',
+              destinationPath: '/donor?tab=giving',
             });
           }
         } catch {
