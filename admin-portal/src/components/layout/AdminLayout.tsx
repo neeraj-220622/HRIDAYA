@@ -5,10 +5,9 @@ import {
   HandHeart,
   HeartHandshake,
   LayoutDashboard,
-  LogOut,
   Menu,
   Package,
-  Settings,
+  User,
   UserCheck,
   Users,
   UtensilsCrossed,
@@ -33,11 +32,11 @@ const MOBILE_MORE_LINKS = [
   { to: '/field-officers', label: 'Field Officers', icon: UserCheck },
   { to: '/users', label: 'User Management', icon: Users },
   { to: '/needs', label: 'Institutional Needs', icon: Package },
-  { to: '/settings', label: 'Platform Settings', icon: Settings },
+  { to: '/profile', label: 'Admin Profile', icon: User },
 ] as const;
 
 export function AdminLayout() {
-  const { user, logout } = useAdminAuth();
+  const { user } = useAdminAuth();
   const location = useLocation();
   const navigate = useNavigate();
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
@@ -118,32 +117,25 @@ export function AdminLayout() {
             })}
           </nav>
 
-          {/* Right Settings & Logout */}
+          {/* Right Profile Navigation (Sign out lives inside Profile) */}
           <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
             <NavLink
-              to="/settings"
-              title="Settings & Session"
-              aria-label="Platform Settings"
-              className={({ isActive }) =>
-                `hidden h-8 w-8 items-center justify-center rounded-full border transition-colors md:inline-flex ${
-                  isActive
+              to="/profile"
+              title={user?.email ? `Admin Profile (${user.email})` : 'Admin Profile'}
+              aria-label="Admin Profile"
+              className={({ isActive }) => {
+                const profileActive =
+                  isActive || location.pathname.startsWith('/settings');
+                return `inline-flex h-8 items-center justify-center gap-1.5 rounded-full border px-2.5 text-xs font-semibold transition-colors ${
+                  profileActive
                     ? 'border-[#3A2016] bg-[#3A2016] text-[#FCF4EE]'
                     : 'border-[#EBD4C6] bg-[#FCF4EE] text-[#3A2016] hover:border-[#B85F38]'
-                }`
-              }
+                }`;
+              }}
             >
-              <Settings className="h-3.5 w-3.5" aria-hidden="true" />
+              <User className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span className="hidden sm:inline">Profile</span>
             </NavLink>
-
-            <button
-              type="button"
-              onClick={logout}
-              title={`Sign out (${user?.email ?? 'Admin'})`}
-              aria-label="Sign out"
-              className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border border-[#EBD4C6] bg-[#FCF4EE] text-[#3A2016] transition-colors hover:border-[#A8382A] hover:text-[#A8382A]"
-            >
-              <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-            </button>
           </div>
         </div>
 
@@ -230,17 +222,6 @@ export function AdminLayout() {
                 );
               })}
 
-              <button
-                type="button"
-                onClick={() => {
-                  setMobileMoreOpen(false);
-                  logout();
-                }}
-                className="mt-1 flex w-full cursor-pointer items-center gap-3 rounded-2xl border border-[#A8382A]/30 bg-[#A8382A]/8 px-3.5 py-2.5 text-left text-sm font-semibold text-[#A8382A]"
-              >
-                <LogOut className="h-4 w-4 shrink-0" aria-hidden="true" />
-                <span>Sign Out</span>
-              </button>
             </div>
           </div>
         </div>
