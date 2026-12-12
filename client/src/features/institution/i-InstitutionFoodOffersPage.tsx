@@ -28,6 +28,7 @@ import { useAutoSync } from '../../hooks/useAutoSync';
 import { InstitutionDashboardLayout } from './i-InstitutionDashboardLayout';
 import {
   acceptInstitutionFoodOffer,
+  cancelInstitutionFoodOffer,
   confirmInstitutionFoodOfferReceipt,
   coordinateInstitutionFoodOfferPickup,
   fetchFoodOfferPhotoBlob,
@@ -345,6 +346,23 @@ function FoodOffersContent() {
       setDetailError(
         parseInstitutionServiceError(err, 'Failed to confirm physical receipt.').message
       );
+    } finally {
+      setMutatingOfferId(null);
+    }
+  };
+
+  const handleCancelOffer = async (offer: InstitutionFoodOfferItem) => {
+    setErrorMessage(null);
+    setDetailError(null);
+    setStatusMessage(null);
+    setMutatingOfferId(offer.id);
+    try {
+      const updated = await cancelInstitutionFoodOffer(offer.id);
+      setSelectedOffer(updated);
+      setStatusMessage(`Cancelled "${offer.itemName}". The restaurant was notified.`);
+      await loadOffers(true);
+    } catch (err) {
+      setDetailError(parseInstitutionServiceError(err, 'Could not cancel food offer.').message);
     } finally {
       setMutatingOfferId(null);
     }
@@ -997,6 +1015,17 @@ function FoodOffersContent() {
                                 className="flex-1 text-xs"
                               >
                                 Confirm Food Receipt
+                              </Button>
+                            )}
+                            {canConfirmReceipt && (
+                              <Button
+                                type="button"
+                                variant="secondary"
+                                disabled={busy}
+                                onClick={() => void handleCancelOffer(selectedOffer)}
+                                className="text-xs"
+                              >
+                                {busy ? 'Cancelling...' : 'Cancel Offer'}
                               </Button>
                             )}
                           </div>

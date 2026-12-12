@@ -132,6 +132,22 @@ export interface DashboardContributionSummaryDto {
   createdAt: string;
 }
 
+export interface DashboardOccasionRequestDto {
+  id: string;
+  donorId: string;
+  donorName: string;
+  title: string;
+  occasionCategory: string;
+  occasionDate: string;
+  description: string;
+  contributionTypes: string[];
+  proposedActivities: string[];
+  itinerary: Array<{ id: string; time: string; activity: string }>;
+  status: 'PENDING' | 'APPROVED' | 'REJECTED';
+  submittedAtLabel: string;
+  institutionRemarks?: string;
+}
+
 export interface InstitutionDashboardSummaryDto {
   institution: SafeInstitutionApplicationDto;
   stats: {
@@ -141,4 +157,5 @@ export interface InstitutionDashboardSummaryDto {
   };
   recentRequests: DashboardNeedSummaryDto[];
   recentContributions: DashboardContributionSummaryDto[];
+  occasionRequests: DashboardOccasionRequestDto[];
 }

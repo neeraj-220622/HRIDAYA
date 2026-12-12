@@ -81,6 +81,19 @@ export async function acceptInstitutionContribution(
   return body.data;
 }
 
+export async function cancelInstitutionContribution(
+  contributionId: string
+): Promise<InstitutionContributionDetailData> {
+  const response = await api.patch<ApiEnvelope<InstitutionContributionDetailData>>(
+    `/institutions/contributions/${contributionId}/cancel`
+  );
+  const body = response.data;
+  if (!body?.success || !body.data?.contribution) {
+    throw new Error(body?.message || 'Unexpected response while cancelling contribution.');
+  }
+  return body.data;
+}
+
 export async function rejectInstitutionContribution(
   contributionId: string,
   rejectionReason: string

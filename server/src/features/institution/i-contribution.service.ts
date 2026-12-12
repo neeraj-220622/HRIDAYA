@@ -225,7 +225,7 @@ function toSafeContributionDto(
   const sourceType = normalizeSourceType(doc);
   const donorAttribution =
     doc.communityName?.trim() && sourceType === 'COMMUNITY'
-      ? doc.donorName?.trim() || doc.communityName.trim()
+      ? doc.communityName.trim()
       : doc.organizationName?.trim() ||
         doc.donorName?.trim() ||
         (sourceType === 'RESTAURANT' ? 'Hospitality Partner' : 'HRIDAYA Donor');
@@ -572,6 +572,7 @@ export const contributionStore = {
     needItemId?: string | null;
     institutionObjectId: Types.ObjectId;
     quantity: number;
+    session?: ClientSession;
   }): Promise<void> {
     if (params.needItemId && Types.ObjectId.isValid(params.needItemId)) {
       await NeedModel.updateOne(
@@ -591,7 +592,8 @@ export const contributionStore = {
             reservedQuantity: -params.quantity,
             'items.$.reservedQuantity': -params.quantity,
           },
-        }
+        },
+        { ...(params.session ? { session: params.session } : {}) }
       );
       return;
     }
@@ -604,7 +606,8 @@ export const contributionStore = {
       },
       {
         $inc: { reservedQuantity: -params.quantity },
-      }
+      },
+      { ...(params.session ? { session: params.session } : {}) }
     );
   },
 
@@ -650,6 +653,27 @@ export const contributionStore = {
       }
     );
 
+    return (result as unknown as StoredContributionDoc | null) ?? null;
+  },
+
+  async cancelContributionAtomic(params: {
+    contributionId: string;
+    institutionObjectId: Types.ObjectId;
+    expectedStatus: string;
+    session?: ClientSession;
+  }): Promise<StoredContributionDoc | null> {
+    const col = getDonationsCollection();
+    if (!col) return null;
+    const result = await col.findOneAndUpdate(
+      {
+        _id: new Types.ObjectId(params.contributionId),
+        institutionId: params.institutionObjectId,
+        status: params.expectedStatus,
+        receiptConfirmedAt: null,
+      },
+      { $set: { status: 'CANCELLED', cancelledAt: new Date(), updatedAt: new Date() } },
+      { returnDocument: 'after', ...(params.session ? { session: params.session } : {}) }
+    );
     return (result as unknown as StoredContributionDoc | null) ?? null;
   },
 
@@ -1330,6 +1354,82 @@ export async function rejectInstitutionContribution(
     contribution: toSafeContributionDto(updated, linkedNeed?.title),
     linkedNeed: linkedNeed ? toLinkedNeedSnapshot(linkedNeed) : null,
   };
+}
+
+export async function cancelInstitutionContribution(
+  authenticatedUserId: string,
+  contributionId: string
+): Promise<InstitutionContributionDetailResponseDto> {
+  const ctx = await requireApprovedInstitutionContext(authenticatedUserId);
+  if (!Types.ObjectId.isValid(contributionId)) {
+    throw new AppError('Invalid contribution identifier', 400, 'INVALID_CONTRIBUTION_ID');
+  }
+  const existing = await contributionStore.findById(contributionId);
+  if (!existing) throw new AppError('Incoming contribution not found', 404, 'CONTRIBUTION_NOT_FOUND');
+  if (resolveIdString(existing.institutionId) !== ctx.institutionId) {
+    throw new AppError('You do not have permission to manage this contribution', 403, 'CONTRIBUTION_ACCESS_DENIED');
+  }
+  const currentStatus = normalizeStatus(existing.status, existing);
+  const cancellableStatuses = new Set(['SUBMITTED', 'ACCEPTED', 'PICKUP_ARRANGED', 'IN_TRANSIT', 'DELIVERED']);
+  if (!cancellableStatuses.has(currentStatus) || existing.receiptConfirmedAt) {
+    throw new AppError('This contribution can no longer be cancelled', 409, 'INVALID_CONTRIBUTION_TRANSITION');
+  }
+  const needId = existing.needId ? resolveIdString(existing.needId) : '';
+  const needItemId = existing.needItemId ? resolveIdString(existing.needItemId) : null;
+  const claimed = await contributionStore.runInOptionalTransaction(async (session) => {
+    const updated = await contributionStore.cancelContributionAtomic({
+      contributionId,
+      institutionObjectId: ctx.institutionObjectId,
+      expectedStatus: existing.status,
+      session,
+    });
+    if (!updated) {
+      throw new AppError('This contribution changed before cancellation could be saved', 409, 'INVALID_CONTRIBUTION_TRANSITION');
+    }
+    if (currentStatus !== 'SUBMITTED' && needId) {
+      await contributionStore.releaseNeedCapacityAtomic({
+        needId,
+        needItemId,
+        institutionObjectId: ctx.institutionObjectId,
+        quantity: existing.quantity,
+        session,
+      });
+    }
+    return updated;
+  });
+
+  const sourceType = normalizeSourceType(claimed);
+  const contributorName = sourceType === 'COMMUNITY'
+    ? claimed.communityName?.trim() || claimed.donorName || 'Community'
+    : sourceType === 'RESTAURANT'
+      ? claimed.organizationName?.trim() || claimed.donorName || 'Restaurant'
+      : claimed.donorName || 'Contributor';
+  const contributorPath = sourceType === 'RESTAURANT' ? '/restaurant/offers' : '/donor';
+  const cancellationMessage = `${ctx.institution.name} cancelled the contribution from ${contributorName} (${claimed.itemName || claimed.needTitle || 'contribution'}).`;
+  if (claimed.donorId) {
+    await createNotificationSafe({
+      recipientUserId: String(claimed.donorId),
+      eventKey: `contribution-cancelled-${contributionId}-${String(claimed.donorId)}`,
+      eventType: 'CONTRIBUTION_CANCELLED',
+      toastType: 'WARNING',
+      title: 'Contribution cancelled',
+      message: cancellationMessage,
+      relatedContributionId: contributionId,
+      destinationPath: contributorPath,
+    });
+  }
+  await notifyInstitutionRepresentatives(ctx.institutionObjectId, (uid) => ({
+    eventKey: `contribution-cancelled-${contributionId}-${uid}`,
+    eventType: 'CONTRIBUTION_CANCELLED',
+    toastType: 'WARNING',
+    title: 'Contribution cancelled',
+    message: `Contribution from ${contributorName} was cancelled.`,
+    relatedRequestId: needId || null,
+    relatedContributionId: contributionId,
+    destinationPath: `/institution/donations/${contributionId}`,
+  }));
+  const linkedNeed = needId ? await contributionStore.findNeedById(needId) : null;
+  return { contribution: toSafeContributionDto(claimed, linkedNeed?.title), linkedNeed: linkedNeed ? toLinkedNeedSnapshot(linkedNeed) : null };
 }
 
 export async function recordContributionDelivery(

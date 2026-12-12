@@ -16,6 +16,8 @@ import { InstitutionDocumentModel } from '../../src/features/institution/i-insti
 import { NeedModel } from '../../src/features/institution/i-need.model';
 import { Institution } from '../../src/models/institution.model';
 import { User, UserRole } from '../../src/models/user.model';
+import { Notification } from '../../src/features/notifications/notification.model';
+import { SpecialOccasionRequest } from '../../src/features/donor/d-occasion.model';
 
 dotenv.config();
 
@@ -1647,6 +1649,7 @@ describe('Incoming Contributions API (/api/institutions/contributions)', () => {
     assert.equal(listRes.body.data?.contributions.length, 1);
     assert.equal(listRes.body.data?.contributions[0].sourceType, 'COMMUNITY');
     assert.equal(listRes.body.data?.contributions[0].needTitle, 'Monthly Rice Requirement');
+    assert.equal(listRes.body.data?.contributions[0].donorName, 'Greenwoods Residency');
     assert.equal('donorEmail' in listRes.body.data!.contributions[0], false);
     assert.equal('donorPhone' in listRes.body.data!.contributions[0], false);
 
@@ -2965,5 +2968,163 @@ describe('Delivery, Receipt Confirmation, Profile Update & History APIs', () => 
     assert.equal(okJson.data?.document.originalFileName, 'CN_new.pdf');
     assert.equal(okJson.data?.document.fileAvailable, true);
     assert.ok(typeof updatedDocRecord?.storageKey === 'string');
+  });
+});
+
+describe('Scoped occasion decisions and contribution cancellation', () => {
+  function mockApprovedAccount(repId: Types.ObjectId, institutionId: Types.ObjectId) {
+    mock.method(User, 'findById', async () => ({
+      _id: repId, name: 'Priya Nair', email: 'priya@example.org', phone: '9000000000',
+      role: 'INSTITUTION_REPRESENTATIVE', isActive: true,
+    }));
+    mock.method(Institution, 'findOne', async () => ({
+      _id: institutionId, name: 'Asha Kiran Home', institutionType: 'ORPHANAGE',
+      verificationStatus: 'APPROVED', isActive: true,
+    }));
+  }
+
+  test('institution decision updates the donor request and creates a donor notification', async () => {
+    const repId = new Types.ObjectId();
+    const institutionId = new Types.ObjectId();
+    const donorId = new Types.ObjectId();
+    const occasionId = new Types.ObjectId();
+    const token = signTestJwt(repId.toString(), 'INSTITUTION_REPRESENTATIVE');
+    mockApprovedAccount(repId, institutionId);
+    const request = {
+      _id: occasionId, donorId, donorName: 'Asha Rao', title: 'Birthday lunch',
+      occasionCategory: 'BIRTHDAY', occasionDate: '2020-01-01', description: 'Lunch',
+      contributionTypes: ['FOOD'], proposedActivities: [], itinerary: [], status: 'APPROVED',
+      submittedAtLabel: '01 Jan 2020', institutionRemarks: undefined,
+    };
+    let decisionScope: Record<string, unknown> | null = null;
+    mock.method(SpecialOccasionRequest, 'findOneAndUpdate', async (filter, update) => {
+      decisionScope = filter as Record<string, unknown>;
+      return { ...request, _id: filter._id, status: update.$set.status };
+    });
+    const notificationWrites: Array<Record<string, unknown>> = [];
+    mock.method(Notification, 'findOneAndUpdate', async (_filter, update) => {
+      notificationWrites.push(update.$setOnInsert as Record<string, unknown>);
+      return null;
+    });
+
+    const response = await requestJson<{ occasionRequest: { status: string } }>(
+      `/api/institutions/occasions/${occasionId.toString()}/decision`,
+      { method: 'PATCH', headers: { Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ decision: 'APPROVED' }) }
+    );
+    assert.equal(response.status, 200);
+    assert.equal(response.body.data?.occasionRequest.status, 'APPROVED');
+    assert.equal(notificationWrites.length, 1);
+    assert.equal(notificationWrites[0].recipientUserId, donorId);
+    assert.match(String(notificationWrites[0].message), /accepted your request/);
+    assert.equal(String(decisionScope?.institutionId), institutionId.toString());
+  });
+
+  test('cancels an eligible community contribution with community attribution and institution notification', async () => {
+    const repId = new Types.ObjectId();
+    const institutionId = new Types.ObjectId();
+    const donorId = new Types.ObjectId();
+    const contributionId = new Types.ObjectId();
+    const token = signTestJwt(repId.toString(), 'INSTITUTION_REPRESENTATIVE');
+    mockApprovedAccount(repId, institutionId);
+    const contribution = {
+      _id: contributionId, institutionId, donorId, donorName: 'Community Member',
+      communityName: 'Greenwoods Residency', sourceType: 'COMMUNITY', needId: null,
+      quantity: 4, unit: 'kg', itemName: 'Rice', status: 'SUBMITTED',
+      receiptConfirmedAt: null,
+    } as StoredContributionDoc;
+    mock.method(contributionStore, 'findById', async () => contribution);
+    mock.method(contributionStore, 'runInOptionalTransaction', async (work: (session?: unknown) => Promise<unknown>) => work());
+    let expectedStatus = '';
+    mock.method(contributionStore, 'cancelContributionAtomic', async (params: { expectedStatus: string }) => {
+      expectedStatus = params.expectedStatus;
+      return { ...contribution, status: 'CANCELLED' };
+    });
+    mock.method(contributionStore, 'findNeedById', async () => null);
+    const notificationWrites: Array<Record<string, unknown>> = [];
+    mock.method(Notification, 'findOneAndUpdate', async (_filter, update) => {
+      notificationWrites.push(update.$setOnInsert as Record<string, unknown>);
+      return null;
+    });
+    const institutionQuery = {
+      select() { return this; },
+      async lean() { return { representatives: [repId] }; },
+    };
+    mock.method(Institution, 'findById', () => institutionQuery);
+
+    const response = await requestJson<{ contribution: { status: string } }>(
+      `/api/institutions/contributions/${contributionId.toString()}/cancel`,
+      { method: 'PATCH', headers: { Authorization: `Bearer ${token}` } }
+    );
+    assert.equal(response.status, 200);
+    assert.equal(response.body.data?.contribution.status, 'CANCELLED');
+    assert.equal(expectedStatus, 'SUBMITTED');
+    assert.ok(notificationWrites.some((item) => String(item.recipientUserId) === donorId.toString() && /Greenwoods Residency/.test(String(item.message))));
+    assert.ok(notificationWrites.some((item) => /institution representatives/i.test(String(item.title)) || /cancelled/i.test(String(item.title))));
+  });
+
+  test('receipt-confirmed contributions cannot be cancelled', async () => {
+    const repId = new Types.ObjectId();
+    const institutionId = new Types.ObjectId();
+    const contributionId = new Types.ObjectId();
+    const token = signTestJwt(repId.toString(), 'INSTITUTION_REPRESENTATIVE');
+    mockApprovedAccount(repId, institutionId);
+    mock.method(contributionStore, 'findById', async () => ({
+      _id: contributionId, institutionId, donorId: new Types.ObjectId(),
+      donorName: 'Donor', quantity: 1, status: 'RECEIPT_CONFIRMED',
+      receiptConfirmedAt: new Date(),
+    } as StoredContributionDoc));
+    const response = await requestJson(
+      `/api/institutions/contributions/${contributionId.toString()}/cancel`,
+      { method: 'PATCH', headers: { Authorization: `Bearer ${token}` } }
+    );
+    assert.equal(response.status, 409);
+    assert.equal(response.body.code, 'INVALID_CONTRIBUTION_TRANSITION');
+  });
+
+  test('cancelling an accepted contribution releases its reserved need quantity', async () => {
+    const repId = new Types.ObjectId();
+    const institutionId = new Types.ObjectId();
+    const needId = new Types.ObjectId();
+    const contributionId = new Types.ObjectId();
+    const token = signTestJwt(repId.toString(), 'INSTITUTION_REPRESENTATIVE');
+    mockApprovedAccount(repId, institutionId);
+    const contribution = {
+      _id: contributionId, institutionId, donorId: new Types.ObjectId(),
+      donorName: 'Donor', needId, quantity: 3, unit: 'kg', status: 'ACCEPTED',
+      receiptConfirmedAt: null,
+    } as StoredContributionDoc;
+    mock.method(contributionStore, 'findById', async () => contribution);
+    mock.method(contributionStore, 'runInOptionalTransaction', async (work: (session?: unknown) => Promise<unknown>) => work());
+    mock.method(contributionStore, 'cancelContributionAtomic', async () => ({ ...contribution, status: 'CANCELLED' }));
+    let releasedQuantity = 0;
+    mock.method(contributionStore, 'releaseNeedCapacityAtomic', async (params: { quantity: number }) => { releasedQuantity = params.quantity; });
+    mock.method(contributionStore, 'findNeedById', async () => null);
+    const response = await requestJson(
+      `/api/institutions/contributions/${contributionId.toString()}/cancel`,
+      { method: 'PATCH', headers: { Authorization: `Bearer ${token}` } }
+    );
+    assert.equal(response.status, 200);
+    assert.equal(releasedQuantity, 3);
+  });
+
+  test('loses an accept/cancel race when the conditional cancellation update no longer matches', async () => {
+    const repId = new Types.ObjectId();
+    const institutionId = new Types.ObjectId();
+    const contributionId = new Types.ObjectId();
+    const token = signTestJwt(repId.toString(), 'INSTITUTION_REPRESENTATIVE');
+    mockApprovedAccount(repId, institutionId);
+    mock.method(contributionStore, 'findById', async () => ({
+      _id: contributionId, institutionId, donorId: new Types.ObjectId(),
+      donorName: 'Donor', quantity: 1, status: 'SUBMITTED', receiptConfirmedAt: null,
+    } as StoredContributionDoc));
+    mock.method(contributionStore, 'runInOptionalTransaction', async (work: (session?: unknown) => Promise<unknown>) => work());
+    mock.method(contributionStore, 'cancelContributionAtomic', async () => null);
+    const response = await requestJson(
+      `/api/institutions/contributions/${contributionId.toString()}/cancel`,
+      { method: 'PATCH', headers: { Authorization: `Bearer ${token}` } }
+    );
+    assert.equal(response.status, 409);
+    assert.equal(response.body.code, 'INVALID_CONTRIBUTION_TRANSITION');
   });
 });
