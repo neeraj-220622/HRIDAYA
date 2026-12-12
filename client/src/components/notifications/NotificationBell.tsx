@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { Bell, CheckCheck } from 'lucide-react';
+import { ArrowRight, Bell, CheckCheck } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useNotifications } from '../../hooks/useNotifications';
+import { resolveNotificationDestination } from '../../utils/notificationDestination';
 
 function formatRelativeTime(isoDate: string): string {
   const diffSec = Math.max(
@@ -104,43 +105,54 @@ export function NotificationBell({ className = '' }: { className?: string }) {
                 No notifications yet. Live updates on requests, pickups, and approvals will appear here.
               </p>
             ) : (
-              notifications.map((notif) => (
-                <button
-                  key={notif.id}
-                  type="button"
-                  onClick={() => {
-                    if (!notif.isRead) {
-                      void markAsRead(notif.id);
-                    }
-                    setOpen(false);
-                    if (notif.destinationPath) {
-                      navigate(notif.destinationPath);
-                    }
-                  }}
-                  className={`flex w-full cursor-pointer items-start gap-2.5 px-4 py-3 text-left transition-colors hover:bg-[#F2D9C9]/45 ${
-                    notif.isRead ? 'opacity-75' : 'bg-[#FFF9F4]'
-                  }`}
-                >
-                  <span
-                    className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${
-                      notif.isRead ? 'bg-transparent' : 'bg-[#B85F38]'
+              notifications.map((notif) => {
+                const destination = resolveNotificationDestination(notif);
+                return (
+                  <button
+                    key={notif.id}
+                    type="button"
+                    onClick={() => {
+                      if (!notif.isRead) {
+                        void markAsRead(notif.id);
+                      }
+                      setOpen(false);
+                      if (destination) {
+                        navigate(destination, {
+                          state: { notificationNonce: Date.now() },
+                        });
+                      }
+                    }}
+                    className={`group flex w-full cursor-pointer items-start gap-2.5 px-4 py-3 text-left transition-colors hover:bg-[#F2D9C9]/45 ${
+                      notif.isRead ? 'opacity-80 hover:opacity-100' : 'bg-[#FFF9F4]'
                     }`}
-                  />
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="truncate text-xs font-bold text-[#2B1A12]">
-                        {notif.title}
-                      </span>
-                      <span className="shrink-0 text-[10px] text-[#8A6A5C]">
-                        {formatRelativeTime(notif.createdAt)}
-                      </span>
+                  >
+                    <span
+                      className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${
+                        notif.isRead ? 'bg-transparent' : 'bg-[#B85F38]'
+                      }`}
+                    />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="truncate text-xs font-bold text-[#2B1A12] group-hover:text-[#B85F38]">
+                          {notif.title}
+                        </span>
+                        <span className="shrink-0 text-[10px] text-[#8A6A5C]">
+                          {formatRelativeTime(notif.createdAt)}
+                        </span>
+                      </div>
+                      <p className="mt-0.5 line-clamp-2 text-xs text-[#5E453B]">
+                        {notif.message}
+                      </p>
+                      {destination && (
+                        <span className="mt-1 inline-flex items-center gap-1 text-[11px] font-semibold text-[#B85F38] group-hover:underline">
+                          View details
+                          <ArrowRight className="h-3 w-3" aria-hidden="true" />
+                        </span>
+                      )}
                     </div>
-                    <p className="mt-0.5 line-clamp-2 text-xs text-[#5E453B]">
-                      {notif.message}
-                    </p>
-                  </div>
-                </button>
-              ))
+                  </button>
+                );
+              })
             )}
           </div>
         </div>

@@ -26,8 +26,7 @@ import { UrgencyBadge } from './d-status-badge';
 type InstitutionScopeFilter =
   | 'ALL'
   | 'ORPHANAGE'
-  | 'OLD_AGE_HOME'
-  | 'OCCASION';
+  | 'OLD_AGE_HOME';
 
 export interface NeedsBrowserProps {
   needs: DonorNeedPreview[];
@@ -88,9 +87,6 @@ export function NeedsBrowser({
           institutionScope === 'OLD_AGE_HOME' &&
           need.institutionType !== 'OLD_AGE_HOME'
         ) {
-          return false;
-        }
-        if (institutionScope === 'OCCASION' && !need.occasionTag) {
           return false;
         }
         if (selectedCategory !== 'ALL' && need.category !== selectedCategory) {
@@ -208,10 +204,10 @@ function FloatingNeedDetailModal({
           role="dialog"
           aria-modal="false"
           aria-labelledby={titleId}
-          className="pointer-events-auto relative flex max-h-[calc(100vh-9.5rem)] w-full max-w-2xl flex-col overflow-hidden rounded-[28px] border border-[#FCF4EE]/90 bg-[#FCF4EE]/95 shadow-[0_20px_56px_rgba(43,26,18,0.22)] backdrop-blur-md sm:max-h-[calc(100vh-8rem)]"
+          className="pointer-events-auto relative flex max-h-[calc(100vh-9.5rem)] w-full max-w-3xl flex-col overflow-hidden rounded-[28px] border border-[#FCF4EE]/90 bg-[#FCF4EE]/95 shadow-[0_20px_56px_rgba(43,26,18,0.22)] backdrop-blur-md sm:max-h-[calc(100vh-8rem)]"
         >
-          <div className="shrink-0 border-b border-[#EBD4C6] bg-[#FAF0E8]/92 px-5 py-4 backdrop-blur-sm sm:px-7">
-            <div className="flex items-start justify-between gap-3">
+          <div className="shrink-0 border-b border-[#EBD4C6] bg-[#FAF0E8]/92 px-6 py-5 backdrop-blur-sm sm:px-8">
+            <div className="flex items-start justify-between gap-4">
               <div className="min-w-0 flex-1 space-y-2">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="rounded-full bg-[#F2D9C9] px-3 py-1 text-[11px] font-semibold text-[#3A2016]">
@@ -256,7 +252,7 @@ function FloatingNeedDetailModal({
 
           <div
             ref={scrollBodyRef}
-            className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-5 sm:px-7 sm:py-6"
+            className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 py-6 sm:px-8 sm:py-7"
           >
             <NeedDetailPanel
               key={need.id}
@@ -390,7 +386,6 @@ function ExploreWorkspaceContent({
               { key: 'ALL', label: 'All Institutions' },
               { key: 'ORPHANAGE', label: 'Orphanages' },
               { key: 'OLD_AGE_HOME', label: 'Old-Age Homes' },
-              { key: 'OCCASION', label: 'Celebrate with Purpose' },
             ] as const
           ).map((scope) => {
             const active = institutionScope === scope.key;
@@ -450,15 +445,15 @@ function ExploreWorkspaceContent({
 
       {/* Priority Spotlight Card */}
       {spotlightNeed && (
-        <div className="rounded-[26px] border border-[#3A2016] bg-[#3A2016] p-6 text-[#FCF4EE] shadow-[0_14px_30px_rgba(58,32,22,0.18)] sm:p-7">
-          <div className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
-            <div className="space-y-2">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-[#B85F38] px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-[#FCF4EE]">
+        <div className="rounded-[26px] border border-[#3A2016] bg-[#3A2016] p-6 text-[#FCF4EE] shadow-[0_14px_30px_rgba(58,32,22,0.18)] sm:p-8">
+          <div className="flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between">
+            <div className="min-w-0 flex-1 space-y-3">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-[#B85F38] px-3.5 py-1 text-[11px] font-bold uppercase tracking-wider text-[#FCF4EE]">
                   <Flame className="h-3.5 w-3.5" aria-hidden="true" />
                   Priority Spotlight · {spotlightNeed.urgency}
                 </span>
-                <span className="rounded-full border border-[#E9B68F]/40 px-3 py-1 text-[11px] font-medium text-[#E9B68F]">
+                <span className="rounded-full border border-[#E9B68F]/40 px-3.5 py-1 text-xs font-medium text-[#E9B68F]">
                   {spotlightNeed.area}, {spotlightNeed.city} ·{' '}
                   {formatDonorDistance(
                     spotlightNeed.distanceKm,
@@ -466,11 +461,14 @@ function ExploreWorkspaceContent({
                   )}
                 </span>
               </div>
-              <h3 className="font-display text-2xl text-[#FCF4EE] sm:text-3xl">
+              <h3 className="font-display text-2xl leading-snug text-[#FCF4EE] sm:text-3xl">
                 {spotlightNeed.title}
               </h3>
-              <p className="max-w-2xl text-sm text-[#F2D9C9]/90">
-                {spotlightNeed.institutionName} still needs{' '}
+              <p className="max-w-2xl text-sm leading-relaxed text-[#F2D9C9]/90">
+                <strong className="font-semibold text-[#FCF4EE]">
+                  {spotlightNeed.institutionName}
+                </strong>{' '}
+                still needs{' '}
                 <strong className="text-[#E9B68F]">
                   {spotlightNeed.remainingQuantity} {spotlightNeed.unit}
                 </strong>{' '}
@@ -506,7 +504,7 @@ function ExploreWorkspaceContent({
           </p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+        <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
           {filteredNeeds.map((need) => {
             const isSelected = activeNeed?.id === need.id;
             const fulfilled = Math.max(
@@ -520,6 +518,9 @@ function ExploreWorkspaceContent({
                     Math.round((fulfilled / need.requiredQuantity) * 100)
                   )
                 : 0;
+            const itemsList = Array.isArray(need.items) ? need.items : [];
+            const visibleItems = itemsList.slice(0, 3);
+            const remainingItemsCount = Math.max(0, itemsList.length - visibleItems.length);
 
             return (
               <article
@@ -534,22 +535,31 @@ function ExploreWorkspaceContent({
                     onSelectNeed(need);
                   }
                 }}
-                className={`hridaya-card-interactive flex h-full w-full cursor-pointer flex-col justify-between rounded-[22px] border bg-[#FCF4EE] p-5 text-left transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B85F38] sm:p-6 ${
+                className={`hridaya-card-interactive flex h-full w-full cursor-pointer flex-col justify-between rounded-[24px] border bg-[#FCF4EE] p-6 text-left transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B85F38] sm:p-7 ${
                   isSelected
                     ? 'border-[#B85F38] shadow-[0_10px_28px_rgba(184,95,56,0.2)] ring-2 ring-[#B85F38]/25'
                     : 'border-[#EBD4C6] shadow-[0_2px_10px_rgba(80,40,20,0.06)] hover:border-[#B85F38]'
                 }`}
               >
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="rounded-full bg-[#F2D9C9] px-3 py-1 text-[11px] font-semibold text-[#3A2016]">
-                      {need.category}
-                    </span>
+                <div className="min-w-0 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="rounded-full bg-[#F2D9C9] px-3 py-1 text-[11px] font-semibold text-[#3A2016]">
+                        {need.category}
+                      </span>
+                      {need.occasionTag && (
+                        <span className="inline-flex items-center gap-1 rounded-full border border-[#B85F38]/35 bg-[#F6E8DF] px-2.5 py-0.5 text-[11px] font-semibold text-[#B85F38]">
+                          <Sparkles className="h-3 w-3" aria-hidden="true" />
+                          Occasion
+                        </span>
+                      )}
+                    </div>
                     <div
-                      className="flex flex-wrap items-center gap-1.5"
+                      className="flex flex-wrap items-center gap-2"
                       onClick={(e) => e.stopPropagation()}
                       onKeyDown={(e) => e.stopPropagation()}
                     >
+                      <UrgencyBadge urgency={need.urgency} />
                       {onRefreshNeed && (
                         <CardRefreshButton
                           compact
@@ -557,60 +567,61 @@ function ExploreWorkspaceContent({
                           title="Refresh request progress"
                         />
                       )}
-                      {need.occasionTag && (
-                        <span className="inline-flex items-center gap-1 rounded-full border border-[#B85F38]/35 bg-[#F6E8DF] px-2.5 py-0.5 text-[11px] font-semibold text-[#B85F38]">
-                          <Sparkles className="h-3 w-3" aria-hidden="true" />
-                          Occasion
-                        </span>
-                      )}
-                      <UrgencyBadge urgency={need.urgency} />
                     </div>
                   </div>
 
-                  <h3 className="mt-3 font-display text-xl leading-snug text-[#2B1A12] break-words">
-                    {need.title}
-                  </h3>
+                  <div className="space-y-2">
+                    <h3 className="font-display text-xl leading-snug text-[#2B1A12] break-words sm:text-[22px]">
+                      {need.title}
+                    </h3>
 
-                  <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-medium text-[#8A6A5C]">
-                    <span className="inline-flex items-center gap-1.5 text-[#3A2016]">
-                      <Building2
-                        className="h-3.5 w-3.5 shrink-0 text-[#B85F38]"
-                        aria-hidden="true"
-                      />
-                      <span className="break-words">{need.institutionName}</span>
-                    </span>
-                    <span className="inline-flex items-center gap-1">
-                      <MapPin
-                        className="h-3.5 w-3.5 shrink-0 text-[#B85F38]"
-                        aria-hidden="true"
-                      />
-                      <span>
-                        {need.area}, {need.city} ·{' '}
-                        {formatDonorDistance(need.distanceKm, need.distanceLabel)}
-                      </span>
-                    </span>
+                    <div className="space-y-1 text-xs font-medium text-[#8A6A5C]">
+                      <p className="flex items-center gap-2 text-[#3A2016]">
+                        <Building2
+                          className="h-3.5 w-3.5 shrink-0 text-[#B85F38]"
+                          aria-hidden="true"
+                        />
+                        <span className="break-words">{need.institutionName}</span>
+                      </p>
+                      <p className="flex items-center gap-2">
+                        <MapPin
+                          className="h-3.5 w-3.5 shrink-0 text-[#B85F38]"
+                          aria-hidden="true"
+                        />
+                        <span>
+                          {need.area}, {need.city} ·{' '}
+                          {formatDonorDistance(need.distanceKm, need.distanceLabel)}
+                        </span>
+                      </p>
+                    </div>
                   </div>
 
-                  <p className="mt-2.5 line-clamp-3 text-xs leading-relaxed text-[#8A6A5C] sm:text-sm">
-                    {need.description}
-                  </p>
+                  {need.description && (
+                    <p className="line-clamp-2 text-sm leading-relaxed text-[#6F5044]">
+                      {need.description}
+                    </p>
+                  )}
 
-                  {Array.isArray(need.items) && need.items.length > 0 && (
-                    <div className="mt-3 space-y-1.5 rounded-2xl border border-[#EBD4C6]/80 bg-[#F6E8DF]/60 p-3">
-                      <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#3A2016]">
-                        <Layers className="h-3.5 w-3.5 text-[#B85F38]" aria-hidden="true" />
-                        <span>
-                          {need.items.length}{' '}
-                          {need.items.length === 1 ? 'Requested Item' : 'Items in This Request'}
+                  {visibleItems.length > 0 && (
+                    <div className="space-y-2 rounded-2xl border border-[#EBD4C6]/80 bg-[#F6E8DF]/55 p-3.5">
+                      <div className="flex items-center justify-between gap-2 text-[11px] font-bold uppercase tracking-wider text-[#6F5044]">
+                        <span className="inline-flex items-center gap-1.5">
+                          <Layers className="h-3.5 w-3.5 text-[#B85F38]" aria-hidden="true" />
+                          Requested Items ({itemsList.length})
                         </span>
+                        {remainingItemsCount > 0 && (
+                          <span className="rounded-full bg-[#FCF4EE] px-2 py-0.5 text-[10px] font-semibold normal-case tracking-normal text-[#8A6A5C]">
+                            +{remainingItemsCount} more
+                          </span>
+                        )}
                       </div>
-                      <div className="grid gap-1.5 sm:grid-cols-2">
-                        {need.items.slice(0, 4).map((it) => (
+                      <div className="space-y-1.5">
+                        {visibleItems.map((it) => (
                           <div
                             key={it.id}
-                            className="flex items-center justify-between gap-2 rounded-xl bg-[#FCF4EE] px-2.5 py-1.5 text-[11px]"
+                            className="flex items-center justify-between gap-3 rounded-xl bg-[#FCF4EE] px-3 py-2 text-xs"
                           >
-                            <span className="truncate font-semibold text-[#2B1A12]">
+                            <span className="min-w-0 flex-1 truncate font-semibold text-[#2B1A12]">
                               {it.itemName}
                             </span>
                             <span className="shrink-0 font-bold text-[#B85F38]">
@@ -623,13 +634,13 @@ function ExploreWorkspaceContent({
                   )}
                 </div>
 
-                <div className="mt-4 space-y-2.5 border-t border-[#EBD4C6] pt-3.5">
-                  <div className="flex flex-wrap items-baseline justify-between gap-2 text-xs">
-                    <span className="font-bold text-[#B85F38]">
-                      {need.remainingQuantity} {need.unit} still needed
+                <div className="mt-5 space-y-3 border-t border-[#EBD4C6] pt-4">
+                  <div className="flex items-baseline justify-between gap-3 text-xs">
+                    <span className="text-sm font-bold text-[#B85F38]">
+                      {need.remainingQuantity} {need.unit} needed
                     </span>
-                    <span className="text-[#8A6A5C]">
-                      {fulfilled} / {need.requiredQuantity} {need.unit} ({progressPct}%)
+                    <span className="font-medium text-[#8A6A5C]">
+                      {fulfilled} / {need.requiredQuantity} fulfilled ({progressPct}%)
                     </span>
                   </div>
                   <div className="h-2 w-full overflow-hidden rounded-full bg-[#F2D9C9]">
@@ -638,10 +649,10 @@ function ExploreWorkspaceContent({
                       style={{ width: `${progressPct}%` }}
                     />
                   </div>
-                  <div className="flex items-center justify-end pt-0.5 text-xs font-semibold text-[#B85F38]">
-                    <span className="inline-flex items-center gap-1">
+                  <div className="flex items-center justify-end pt-1">
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-[#F6E8DF] px-3.5 py-1.5 text-xs font-semibold text-[#3A2016] transition-colors">
                       Inspect &amp; Contribute
-                      <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                      <ArrowRight className="h-3.5 w-3.5 text-[#B85F38]" aria-hidden="true" />
                     </span>
                   </div>
                 </div>
