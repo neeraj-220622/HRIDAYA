@@ -4,6 +4,7 @@ import { asyncHandler } from '../../utils/asyncHandler';
 import { getFoodEligibilityConfig } from './r-food-eligibility.service';
 import {
   acceptFoodOfferByInstitution,
+  cancelFoodOfferByInstitution,
   cancelRestaurantFoodOffer,
   confirmFoodOfferReceiptByInstitution,
   coordinateFoodOfferDeliveryByRestaurant,
@@ -300,5 +301,16 @@ export const confirmFoodOfferReceiptInstitutionController = asyncHandler(
       message: 'Food receipt confirmed.',
       data: { offer },
     });
+  }
+);
+
+export const cancelFoodOfferInstitutionController = asyncHandler(
+  async (req: Request, res: Response): Promise<void> => {
+    if (!req.user) throw new AppError('Authentication required.', 401);
+    const offer = await cancelFoodOfferByInstitution({
+      userId: req.user.id,
+      offerId: readOfferIdParam(req),
+    });
+    res.status(200).json({ success: true, message: 'Food offer cancelled.', data: { offer } });
   }
 );

@@ -287,6 +287,17 @@ export async function fetchInstitutionDashboard(): Promise<InstitutionDashboardD
   return body.data;
 }
 
+export async function decideInstitutionOccasionRequest(
+  occasionId: string,
+  decision: 'APPROVED' | 'REJECTED',
+  remarks?: string
+): Promise<InstitutionDashboardData['occasionRequests'][number]> {
+  const response = await api.patch<{
+    data: { occasionRequest: InstitutionDashboardData['occasionRequests'][number] };
+  }>(`/institutions/occasions/${occasionId}/decision`, { decision, remarks });
+  return response.data.data.occasionRequest;
+}
+
 export interface UpdateInstitutionProfilePayload {
   description?: string;
   contactEmail?: string;

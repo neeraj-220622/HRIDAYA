@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { authenticate, authorizeRoles } from '../../middleware/auth.middleware';
 import {
   acceptContributionHandler,
+  cancelContributionHandler,
   confirmReceiptHandler,
   getContributionDetailHandler,
   getContributionPhotoHandler,
@@ -15,6 +16,7 @@ import {
   acknowledgeMyInstitutionVisit,
   downloadDocumentContent,
   getInstitutionDashboard,
+  decideInstitutionOccasion,
   getMyInstitution,
   listEligibleRestaurantsHandler,
   registerInstitution,
@@ -26,6 +28,7 @@ import {
 } from './i-institution.controller';
 import {
   acceptFoodOfferInstitutionController,
+  cancelFoodOfferInstitutionController,
   confirmFoodOfferReceiptInstitutionController,
   coordinateFoodOfferPickupInstitutionController,
   listInstitutionFoodOffersController,
@@ -88,6 +91,11 @@ router.get(
   '/dashboard',
   authorizeRoles('INSTITUTION_REPRESENTATIVE'),
   getInstitutionDashboard
+);
+router.patch(
+  '/occasions/:occasionId/decision',
+  authorizeRoles('INSTITUTION_REPRESENTATIVE'),
+  decideInstitutionOccasion
 );
 router.patch(
   '/profile',
@@ -158,6 +166,11 @@ router.patch(
   acceptContributionHandler
 );
 router.patch(
+  '/contributions/:contributionId/cancel',
+  authorizeRoles('INSTITUTION_REPRESENTATIVE'),
+  cancelContributionHandler
+);
+router.patch(
   '/contributions/:contributionId/reject',
   authorizeRoles('INSTITUTION_REPRESENTATIVE'),
   rejectContributionHandler
@@ -197,6 +210,11 @@ router.patch(
   '/food-offers/:offerId/confirm-receipt',
   authorizeRoles('INSTITUTION_REPRESENTATIVE'),
   confirmFoodOfferReceiptInstitutionController
+);
+router.patch(
+  '/food-offers/:offerId/cancel',
+  authorizeRoles('INSTITUTION_REPRESENTATIVE'),
+  cancelFoodOfferInstitutionController
 );
 
 export default router;

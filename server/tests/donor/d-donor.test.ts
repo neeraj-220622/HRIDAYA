@@ -13,6 +13,7 @@ import { DonorProfile } from '../../src/features/donor/d-donor-profile.model';
 import { CommunityDrive } from '../../src/features/donor/d-drive.model';
 import { NeedModel } from '../../src/features/institution/i-need.model';
 import { SpecialOccasionRequest } from '../../src/features/donor/d-occasion.model';
+import { Notification } from '../../src/features/notifications/notification.model';
 
 dotenv.config();
 
@@ -229,6 +230,57 @@ describe('Donor Donations, Over-Fulfilment & Community Safety', () => {
     assert.equal(capturedDonation?.sourceType, 'INDIVIDUAL');
   });
 
+  test('community contribution notification uses the community identity', async () => {
+    const donorId = new Types.ObjectId();
+    const needId = new Types.ObjectId();
+    const institutionId = new Types.ObjectId();
+    const communityId = new Types.ObjectId();
+    mockAuthenticatedUser(donorId, 'DONOR', 'Asha Rao');
+    const token = makeToken(donorId, 'DONOR');
+    mock.method(DonorProfile, 'findOne', async () => null);
+    mock.method(DonorCommunity, 'findById', async () => ({
+      _id: communityId,
+      name: 'Greenwoods Residency',
+      isActive: true,
+      members: [{ userId: donorId, status: 'ACTIVE' }],
+    }));
+    const need = {
+      _id: needId, institutionId, title: 'Rice', category: 'GROCERIES',
+      itemName: 'Rice', quantityRequired: 20, fulfilledQuantity: 0,
+      reservedQuantity: 0, remainingQuantity: 20, unit: 'kg', status: 'ACTIVE',
+    };
+    mock.method(NeedModel, 'findById', () => ({ session: async () => need }));
+    const institution = {
+      _id: institutionId, name: 'Hope Home', institutionType: 'ORPHANAGE',
+      isActive: true, verificationStatus: 'APPROVED',
+      address: { street: 'Main Road', city: 'Bengaluru', district: 'Bengaluru' },
+    };
+    const institutionQuery = {
+      session: async () => institution,
+      select() { return this; },
+      async lean() { return { representatives: [new Types.ObjectId()] }; },
+    };
+    mock.method(Institution, 'findById', () => institutionQuery);
+    mock.method(DonorCommunity, 'updateOne', async () => ({ modifiedCount: 1 }));
+    mock.method(Donation, 'create', async (docs: Record<string, unknown>[]) => [
+      { _id: new Types.ObjectId(), ...docs[0] },
+    ]);
+    const messages: string[] = [];
+    mock.method(Notification, 'findOneAndUpdate', async (_filter, update) => {
+      messages.push(String(update.$setOnInsert.message));
+      return null;
+    });
+
+    const response = await requestJson('/api/donor/donations', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ needId: needId.toString(), quantity: 2, contributionType: 'COMMUNITY', communityId: communityId.toString() }),
+    });
+    assert.equal(response.status, 201);
+    assert.ok(messages.some((message) => message.startsWith('Greenwoods Residency pledged')));
+    assert.ok(messages.every((message) => !message.startsWith('Asha Rao pledged')));
+  });
+
   test('prevents over-fulfilment with HTTP 409 when remainingQuantity < requested quantity', async () => {
     const donorId = new Types.ObjectId();
     const needId = new Types.ObjectId();
@@ -408,6 +460,27 @@ describe('Donor Donations, Over-Fulfilment & Community Safety', () => {
       body.data?.occasionRequest.institutionName,
       'Sunrise Children Home'
     );
+  });
+
+  test('donor occasion list shows institution decisions and does not auto-complete past dates', async () => {
+    const donorId = new Types.ObjectId();
+    mockAuthenticatedUser(donorId, 'DONOR', 'Asha Rao');
+    const token = makeToken(donorId, 'DONOR');
+    const requestDoc = {
+      _id: new Types.ObjectId(), donorId, title: 'Past birthday',
+      occasionCategory: 'BIRTHDAY', occasionDate: '2020-01-01',
+      description: '', contributionTypes: [], proposedActivities: [], itinerary: [],
+      institutionId: new Types.ObjectId(), institutionName: 'Sunrise Children Home',
+      status: 'APPROVED', submittedAtLabel: '01 Jan 2020', institutionRemarks: 'Welcome',
+    };
+    mock.method(SpecialOccasionRequest, 'find', () => ({ sort: async () => [requestDoc] }));
+    const response = await requestJson<{ occasionRequests: Array<{ status: string; institutionRemarks?: string }> }>(
+      '/api/donor/occasions',
+      { headers: { Authorization: `Bearer ${token}` } }
+    );
+    assert.equal(response.status, 200);
+    assert.equal(response.body.data?.occasionRequests[0].status, 'APPROVED');
+    assert.equal(response.body.data?.occasionRequests[0].institutionRemarks, 'Welcome');
   });
 });
 

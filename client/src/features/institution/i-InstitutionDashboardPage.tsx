@@ -8,12 +8,14 @@ import {
   PlusCircle,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { useEffect, useState } from 'react';
 import { Card } from '../../components/common/Card';
 import { InstitutionDashboardLayout } from './i-InstitutionDashboardLayout';
 import { INSTITUTION_ROUTES } from './i-institution.routes';
 import { getLatestDashboardContributions } from './i-dashboard-contributions';
 import type { InstitutionDashboardData } from './i-institution.types';
 import { NEED_CATEGORY_LABELS, type NeedCategory } from './i-need.types';
+import { decideInstitutionOccasionRequest } from './i-institution.service';
 
 function getTimeBasedGreeting(): string {
   const hour = new Date().getHours();
@@ -61,6 +63,22 @@ export interface InstitutionDashboardHomeContentProps {
 export function InstitutionDashboardHomeContent({
   dashboard,
 }: InstitutionDashboardHomeContentProps) {
+  const [occasionRequests, setOccasionRequests] = useState(dashboard.occasionRequests);
+  const [occasionDecisionId, setOccasionDecisionId] = useState<string | null>(null);
+  const [occasionError, setOccasionError] = useState<string | null>(null);
+  useEffect(() => setOccasionRequests(dashboard.occasionRequests), [dashboard.occasionRequests]);
+  const decideOccasion = async (id: string, decision: 'APPROVED' | 'REJECTED') => {
+    setOccasionDecisionId(id);
+    setOccasionError(null);
+    try {
+      const updated = await decideInstitutionOccasionRequest(id, decision);
+      setOccasionRequests((current) => current.map((item) => item.id === updated.id ? updated : item));
+    } catch {
+      setOccasionError('Unable to save this decision. Refresh the dashboard and try again.');
+    } finally {
+      setOccasionDecisionId(null);
+    }
+  };
   const { institution, recentRequests, recentContributions } = dashboard;
   const latestContributions = getLatestDashboardContributions(recentContributions);
   const greeting = getTimeBasedGreeting();
@@ -387,6 +405,38 @@ export function InstitutionDashboardHomeContent({
           )}
         </Card>
       </div>
+      <Card className="p-5 sm:p-7">
+        <div className="border-b border-[#EBD4C6] pb-4">
+          <h2 className="font-display text-2xl text-[#2B1A12]">Special Occasion Requests</h2>
+          <p className="mt-1 text-xs text-[#8A6A5C]">Requests submitted by donors for your institution.</p>
+        </div>
+        {occasionError && <p role="alert" className="mt-3 text-sm text-[#8E2A1E]">{occasionError}</p>}
+        {occasionRequests.length === 0 ? (
+          <p className="py-5 text-sm text-[#8A6A5C]">No special occasion requests yet.</p>
+        ) : (
+          <ul className="mt-4 space-y-3">
+            {occasionRequests.map((request) => (
+              <li key={request.id} className="rounded-2xl border border-[#EBD4C6] bg-[#F6E8DF]/55 p-4">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <h3 className="font-semibold text-[#2B1A12]">{request.title}</h3>
+                    <p className="mt-1 text-sm text-[#6E5043]">From {request.donorName} · {request.occasionDate}</p>
+                    {request.description && <p className="mt-2 text-sm text-[#8A6A5C]">{request.description}</p>}
+                    {request.institutionRemarks && <p className="mt-2 text-sm text-[#8A6A5C]">Decision note: {request.institutionRemarks}</p>}
+                  </div>
+                  <span className="rounded-full border border-[#EBD4C6] bg-[#FCF4EE] px-3 py-1 text-xs font-semibold text-[#3A2016]">{request.status}</span>
+                </div>
+                {request.status === 'PENDING' && (
+                  <div className="mt-3 flex gap-2">
+                    <button type="button" disabled={occasionDecisionId !== null} onClick={() => void decideOccasion(request.id, 'APPROVED')} className="rounded-full bg-[#B85F38] px-4 py-2 text-xs font-semibold text-white disabled:opacity-50">{occasionDecisionId === request.id ? 'Saving...' : 'Accept'}</button>
+                    <button type="button" disabled={occasionDecisionId !== null} onClick={() => void decideOccasion(request.id, 'REJECTED')} className="rounded-full border border-[#B85F38]/40 px-4 py-2 text-xs font-semibold text-[#3A2016] disabled:opacity-50">Reject</button>
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
     </div>
   );
 }

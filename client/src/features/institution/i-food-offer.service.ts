@@ -74,6 +74,15 @@ export async function confirmInstitutionFoodOfferReceipt(
   return response.data.data.offer;
 }
 
+export async function cancelInstitutionFoodOffer(
+  offerId: string
+): Promise<InstitutionFoodOfferItem> {
+  const response = await api.patch<{ data: { offer: InstitutionFoodOfferItem } }>(
+    `/institutions/food-offers/${offerId}/cancel`
+  );
+  return response.data.data.offer;
+}
+
 export async function fetchFoodOfferPhotoBlob(photoUrl: string): Promise<string> {
   const cleaned = photoUrl.startsWith('/api/') ? photoUrl.slice(4) : photoUrl;
   const response = await api.get<Blob>(cleaned, { responseType: 'blob' });

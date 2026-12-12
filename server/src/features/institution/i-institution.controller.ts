@@ -8,6 +8,7 @@ import {
   createInstitutionApplication,
   deleteInstitutionDocument,
   getInstitutionDashboardSummary,
+  decideInstitutionOccasionRequest,
   getInstitutionDocumentContent,
   listEligibleRestaurantsForInstitution,
   getMyInstitutionApplication,
@@ -171,6 +172,29 @@ export const getInstitutionDashboard = asyncHandler(
       success: true,
       message: 'Institution dashboard fetched successfully',
       data: dashboard,
+    });
+  }
+);
+
+export const decideInstitutionOccasion = asyncHandler(
+  async (req: Request, res: Response): Promise<void> => {
+    if (!req.user) throw new AppError('Authentication required', 401);
+    const decision = req.body?.decision;
+    const remarks = req.body?.remarks;
+    if (!['APPROVED', 'REJECTED'].includes(decision) ||
+        (remarks !== undefined && typeof remarks !== 'string')) {
+      throw new AppError('Invalid occasion decision', 400);
+    }
+    const request = await decideInstitutionOccasionRequest(
+      req.user.id,
+      String(req.params.occasionId),
+      decision,
+      remarks
+    );
+    res.status(200).json({
+      success: true,
+      message: 'Special occasion request decision saved',
+      data: { occasionRequest: request },
     });
   }
 );

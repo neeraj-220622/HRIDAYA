@@ -1276,7 +1276,7 @@ export async function createDonation(
         eventType: 'CONTRIBUTION_SUBMITTED',
         toastType: 'INFO',
         title: 'New donor contribution received',
-        message: `${donorName} pledged ${input.quantity} ${targetUnit} of ${targetItemName} toward ${need.title}.`,
+        message: `${verifiedCommunity?.name ?? donorName} pledged ${input.quantity} ${targetUnit} of ${targetItemName} toward ${need.title}.`,
         relatedRequestId: need._id,
         relatedItemId: targetItem?._id ?? null,
         relatedContributionId: createdDonation._id,

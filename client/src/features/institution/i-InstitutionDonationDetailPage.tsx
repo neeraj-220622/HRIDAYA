@@ -28,6 +28,7 @@ import {
 import { InstitutionDashboardLayout } from './i-InstitutionDashboardLayout';
 import {
   acceptInstitutionContribution,
+  cancelInstitutionContribution,
   confirmContributionReceipt,
   fetchInstitutionContributionById,
   recordContributionDelivery,
@@ -53,6 +54,7 @@ function ContributionDetailContent({
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const [isAccepting, setIsAccepting] = useState(false);
+  const [isCancelling, setIsCancelling] = useState(false);
   const [isRejectFormOpen, setIsRejectFormOpen] = useState(false);
   const [rejectionReason, setRejectionReason] = useState('');
   const [reasonValidationError, setReasonValidationError] = useState<string | null>(
@@ -134,7 +136,7 @@ function ContributionDetailContent({
   }, [loadContribution]);
 
   const handleAccept = async () => {
-    if (!donationId || isAccepting || isRejecting) {
+    if (!donationId || isAccepting || isRejecting || isCancelling) {
       return;
     }
 
@@ -168,7 +170,7 @@ function ContributionDetailContent({
   };
 
   const handleReject = async () => {
-    if (!donationId || isAccepting || isRejecting) {
+    if (!donationId || isAccepting || isRejecting || isCancelling) {
       return;
     }
 
@@ -204,6 +206,25 @@ function ContributionDetailContent({
       setActionError(parsed.message);
     } finally {
       setIsRejecting(false);
+    }
+  };
+
+  const handleCancel = async () => {
+    if (!donationId || isCancelling) return;
+    setIsCancelling(true);
+    setActionError(null);
+    setActionSuccess(null);
+    try {
+      const updated = await cancelInstitutionContribution(donationId);
+      setDetail(updated);
+      setActionSuccess('Contribution cancelled. The contributor and institution representatives were notified.');
+      void onDashboardMutated();
+    } catch (err) {
+      const parsed = parseInstitutionServiceError(err, 'Unable to cancel this contribution right now.');
+      if (parsed.status === 401) { logout(); return; }
+      setActionError(parsed.message);
+    } finally {
+      setIsCancelling(false);
     }
   };
 
@@ -338,6 +359,7 @@ function ContributionDetailContent({
     workflowStage === 'CONTRIBUTION_SUBMITTED' && !contribution.acceptedAt;
   const canRecordDelivery = workflowStage === 'PICKED_UP';
   const canConfirmReceipt = workflowStage === 'DELIVERED';
+  const canCancel = !['RECEIPT_CONFIRMED', 'RECEIVED', 'CANCELLED', 'REJECTED'].includes(contribution.status);
   const showPickupCoordination = [
     'CONTRIBUTION_ACCEPTED',
     'PICKUP_PROPOSED',
@@ -433,7 +455,7 @@ function ContributionDetailContent({
             <div className="flex flex-wrap gap-2.5">
               <Button
                 type="button"
-                disabled={isAccepting || isRejecting}
+                disabled={isAccepting || isRejecting || isCancelling}
                 onClick={() => void handleAccept()}
                 className="min-h-[42px] px-5 py-2 text-xs"
               >
@@ -441,7 +463,7 @@ function ContributionDetailContent({
               </Button>
               <button
                 type="button"
-                disabled={isAccepting || isRejecting}
+                disabled={isAccepting || isRejecting || isCancelling}
                 onClick={() => {
                   setIsRejectFormOpen((prev) => !prev);
                   setReasonValidationError(null);
@@ -453,6 +475,12 @@ function ContributionDetailContent({
                 {isRejectFormOpen ? 'Cancel Rejection' : 'Reject Contribution'}
               </button>
             </div>
+          )}
+
+          {canCancel && (
+            <Button type="button" disabled={isCancelling} onClick={() => void handleCancel()} className="min-h-[42px] border border-[#A8382A]/40 bg-[#F9E3DF] px-5 py-2 text-xs text-[#8E2A1E]">
+              {isCancelling ? 'Cancelling...' : 'Cancel Contribution'}
+            </Button>
           )}
 
           {(canRecordDelivery || canConfirmReceipt) && (
