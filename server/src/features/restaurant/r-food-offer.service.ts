@@ -33,6 +33,7 @@ import {
 import { expireOverdueNeeds } from '../../services/needExpiry.service';
 import {
   type SafePickupCoordinationDto,
+  resolveCanonicalFulfillmentMethod,
   serializePickupCoordination,
 } from '../../services/pickupCoordination.service';
 import type { IPickupCoordination } from '../../models/pickupCoordination.subschema';
@@ -174,7 +175,13 @@ export function serializeFoodOffer(doc: FoodOfferDocument | Record<string, unkno
       'food-offer',
       id,
       raw.offerStatus,
-      raw.pickupCoordination
+      raw.pickupCoordination,
+      resolveCanonicalFulfillmentMethod({
+        targetType: 'food-offer',
+        preferredDeliveryMethod: raw.preferredDeliveryMethod,
+        method: raw.pickupDetails?.method,
+        confirmedMethod: raw.pickupCoordination?.confirmedDetails?.method,
+      })
     ),
     rejectedByInstitutions: (raw.rejectedByInstitutions ?? []).map((rej) => ({
       institutionId: String(rej.institutionId),
@@ -284,6 +291,7 @@ async function resolveOptionalTargetNeedAndInstitution(params: {
   targetNeedId?: string;
   targetNeedItemId?: string;
   targetInstitutionId?: string;
+  restaurantId?: Types.ObjectId;
 }): Promise<{
   needId: Types.ObjectId | null;
   needItemId: Types.ObjectId | null;
@@ -309,6 +317,18 @@ async function resolveOptionalTargetNeedAndInstitution(params: {
       throw new AppError(
         'Target institutional need is no longer open for fulfilment.',
         409
+      );
+    }
+    if (
+      need.requestAudience === 'SPECIFIC_RESTAURANT' &&
+      (!params.restaurantId ||
+        !need.targetRestaurantId ||
+        String(need.targetRestaurantId) !== String(params.restaurantId))
+    ) {
+      throw new AppError(
+        'This food request is targeted to a specific restaurant.',
+        403,
+        'TARGETED_REQUEST_FORBIDDEN'
       );
     }
     const inst = await Institution.findById(need.institutionId);
@@ -445,6 +465,7 @@ export async function createFoodOffer(params: {
     targetNeedId: input.targetNeedId,
     targetNeedItemId: input.targetNeedItemId,
     targetInstitutionId: input.targetInstitutionId,
+    restaurantId: restaurant._id,
   });
 
   const resolvedPickupAddress =
@@ -664,6 +685,7 @@ export async function updateRestaurantFoodOffer(params: {
         targetNeedId: input.targetNeedId ?? undefined,
         targetNeedItemId: input.targetNeedItemId ?? undefined,
         targetInstitutionId: input.targetInstitutionId ?? undefined,
+        restaurantId: restaurant._id,
       });
       offer.targetNeedId = target.needId;
       offer.targetNeedItemId = target.needItemId;
@@ -873,6 +895,7 @@ export async function submitOfferAgainstInstitutionNeed(params: {
     targetNeedId: params.targetNeedId,
     targetNeedItemId: params.targetNeedItemId,
     targetInstitutionId: params.targetInstitutionId,
+    restaurantId: restaurant._id,
   });
 
   offer.targetNeedId = target.needId;
@@ -923,6 +946,8 @@ export interface MatchingInstitutionNeedView {
   unit: string;
   urgency: 'HIGH' | 'MEDIUM' | 'LOW';
   requiredByDate: string;
+  requestAudience?: 'ANY_ELIGIBLE_RESTAURANT' | 'SPECIFIC_RESTAURANT' | null;
+  isDirectRequestToMe?: boolean;
   institutionDescription?: string;
   residentCapacity?: number | null;
   matchEvaluation?: ExplainableNeedMatchResult;
@@ -984,9 +1009,22 @@ export async function listMatchingVerifiedNeedsForRestaurant(params: {
   const openNeeds = await NeedModel.find({
     institutionId: { $in: instIds },
     status: { $in: ['ACTIVE', 'PARTIALLY_FULFILLED'] },
-    $or: [
-      { category: { $in: ['FOOD', 'GROCERIES', 'CELEBRATE_WITH_PURPOSE'] } },
-      { 'items.category': { $in: ['FOOD', 'GROCERIES', 'CELEBRATE_WITH_PURPOSE'] } },
+    $and: [
+      {
+        $or: [
+          { category: { $in: ['FOOD', 'GROCERIES', 'CELEBRATE_WITH_PURPOSE'] } },
+          { 'items.category': { $in: ['FOOD', 'GROCERIES', 'CELEBRATE_WITH_PURPOSE'] } },
+        ],
+      },
+      {
+        $or: [
+          { requestAudience: { $ne: 'SPECIFIC_RESTAURANT' } },
+          {
+            requestAudience: 'SPECIFIC_RESTAURANT',
+            targetRestaurantId: restaurant._id,
+          },
+        ],
+      },
     ],
   })
     .sort({ createdAt: -1 })
@@ -995,6 +1033,12 @@ export async function listMatchingVerifiedNeedsForRestaurant(params: {
   const nowMs = Date.now();
   const results: MatchingInstitutionNeedView[] = [];
   for (const n of openNeeds as Array<INeed & { _id: Types.ObjectId }>) {
+    if (
+      n.requestAudience === 'SPECIFIC_RESTAURANT' &&
+      String(n.targetRestaurantId ?? '') !== String(restaurant._id)
+    ) {
+      continue;
+    }
     if (n.requiredByDate && new Date(n.requiredByDate).getTime() <= nowMs) {
       continue;
     }
@@ -1078,6 +1122,8 @@ export async function listMatchingVerifiedNeedsForRestaurant(params: {
           unit: item.unit,
           urgency: n.urgency,
           requiredByDate: new Date(n.requiredByDate).toISOString(),
+          requestAudience: n.requestAudience ?? null,
+          isDirectRequestToMe: n.requestAudience === 'SPECIFIC_RESTAURANT',
           institutionDescription: inst.description,
           residentCapacity: inst.residentCapacity ?? null,
           ...(matchEvaluation ? { matchEvaluation } : {}),
@@ -1145,6 +1191,8 @@ export async function listMatchingVerifiedNeedsForRestaurant(params: {
       unit: n.unit,
       urgency: n.urgency,
       requiredByDate: new Date(n.requiredByDate).toISOString(),
+      requestAudience: n.requestAudience ?? null,
+      isDirectRequestToMe: n.requestAudience === 'SPECIFIC_RESTAURANT',
       institutionDescription: inst.description,
       residentCapacity: inst.residentCapacity ?? null,
       ...(matchEvaluation ? { matchEvaluation } : {}),
@@ -1361,6 +1409,53 @@ export async function acceptFoodOfferByInstitution(params: {
       409,
       'OFFER_ALREADY_ALLOCATED'
     );
+  }
+
+  if (updated.targetNeedId) {
+    try {
+      const needDoc = await NeedModel.findById(updated.targetNeedId)
+        .select('items')
+        .lean();
+      if (needDoc) {
+        const { contributionStore } = await import(
+          '../institution/i-contribution.service'
+        );
+        const reserved = await contributionStore.reserveNeedCapacityAtomic({
+          needId: String(updated.targetNeedId),
+          needItemId: updated.targetNeedItemId
+            ? String(updated.targetNeedItemId)
+            : null,
+          institutionObjectId: institution._id,
+          quantity: requestedQty,
+          hasItemSubdocs: Array.isArray(needDoc.items) && needDoc.items.length > 0,
+        });
+        if (!reserved) {
+          await FoodOffer.updateOne(
+            { _id: offerObjId },
+            {
+              $inc: {
+                allocatedQuantity: -requestedQty,
+                remainingQuantity: requestedQty,
+              },
+              $set: {
+                offerStatus: 'PUBLISHED',
+                acceptedInstitutionId: null,
+                acceptedInstitutionName: null,
+                acceptedQuantity: 0,
+                acceptedAt: null,
+              },
+            }
+          );
+          throw new AppError(
+            'Linked institution requirement no longer has enough remaining quantity.',
+            409,
+            'INSUFFICIENT_NEED_CAPACITY'
+          );
+        }
+      }
+    } catch (err) {
+      if (err instanceof AppError) throw err;
+    }
   }
 
   await createNotificationSafe({
@@ -1595,6 +1690,21 @@ export async function confirmFoodOfferReceiptByInstitution(params: {
     };
   }
   await offer.save();
+
+  if (offer.targetNeedId) {
+    const { contributionStore } = await import(
+      '../institution/i-contribution.service'
+    );
+    await contributionStore
+      .settleNeedOnReceipt({
+        needId: String(offer.targetNeedId),
+        needItemId: offer.targetNeedItemId ? String(offer.targetNeedItemId) : null,
+        institutionObjectId: institution._id,
+        pledgedQuantity: offer.acceptedQuantity,
+        receivedQuantity: params.receivedQuantity,
+      })
+      .catch(() => undefined);
+  }
 
   await createNotificationSafe({
     recipientUserId: offer.restaurantUserId,

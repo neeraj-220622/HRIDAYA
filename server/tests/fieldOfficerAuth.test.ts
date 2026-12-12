@@ -149,7 +149,7 @@ test('POST /api/field-officer/auth/register rejects duplicate email with 409', a
   }
 });
 
-test('POST /api/field-officer/auth/register registers fresher, hashes password, forces VERIFICATION_OFFICER, and allows login', async () => {
+test('POST /api/field-officer/auth/register creates an unverified fresher and blocks login until email verification', async () => {
   const origUserFindOne = User.findOne;
   const origUserCreate = User.create;
   const origProfileCreate = FieldOfficerProfile.create;
@@ -220,9 +220,9 @@ test('POST /api/field-officer/auth/register registers fresher, hashes password, 
       email: 'aarav.officer@example.com',
       password: 'Password@123',
     });
-    assert.equal(loginRes.status, 200);
-    assert.equal(loginRes.data.data.user.role, 'VERIFICATION_OFFICER');
-    assert.ok(loginRes.data.data.token);
+    assert.equal(loginRes.status, 403);
+    assert.equal(loginRes.data.code, 'EMAIL_NOT_VERIFIED');
+    assert.match(loginRes.data.message, /verify your email/i);
   } finally {
     (User as unknown as { findOne: unknown }).findOne = origUserFindOne;
     (User as unknown as { create: unknown }).create = origUserCreate;

@@ -268,3 +268,64 @@ export async function registerFieldOfficerAccount(formData: FormData): Promise<{
     user: res.data.data.user,
   };
 }
+
+export async function verifyOfficerEmailApi(payload: {
+  email?: string;
+  otp?: string;
+  token?: string;
+}): Promise<{ message: string; email: string }> {
+  const res = await api.post<{
+    success: boolean;
+    message: string;
+    data: { user: { email: string } };
+  }>('/auth/verify-email', payload);
+  return {
+    message: res.data.message,
+    email: res.data.data.user.email,
+  };
+}
+
+export async function resendOfficerVerificationApi(email: string): Promise<{
+  message: string;
+  cooldownSeconds: number;
+}> {
+  const res = await api.post<{
+    success: boolean;
+    message: string;
+    data: { cooldownSeconds: number };
+  }>('/auth/resend-verification', { email });
+  return {
+    message: res.data.message,
+    cooldownSeconds: res.data.data.cooldownSeconds ?? 60,
+  };
+}
+
+export interface OfficerSupportTicket {
+  id: string;
+  category: string;
+  subject: string;
+  message: string;
+  status: 'OPEN' | 'IN_REVIEW' | 'RESOLVED';
+  adminNotes: string | null;
+  createdAt: string;
+}
+
+export async function fetchMyOfficerSupportTicketsApi(): Promise<OfficerSupportTicket[]> {
+  const res = await api.get<{
+    success: boolean;
+    data: { tickets: OfficerSupportTicket[] };
+  }>('/support/tickets/my');
+  return res.data.data.tickets ?? [];
+}
+
+export async function createOfficerSupportTicketApi(payload: {
+  category: string;
+  subject: string;
+  message: string;
+}): Promise<OfficerSupportTicket> {
+  const res = await api.post<{
+    success: boolean;
+    data: { ticket: OfficerSupportTicket };
+  }>('/support/tickets', payload);
+  return res.data.data.ticket;
+}

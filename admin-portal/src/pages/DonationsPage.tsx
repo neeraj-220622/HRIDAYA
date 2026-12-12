@@ -34,11 +34,21 @@ interface DonationsPageProps {
 }
 
 const INITIAL_TAB_STATUS = 'ALL';
+type DonationLifecycleFilter = 'ALL' | 'PENDING' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED';
+
+function classifyDonationLifecycle(status: string): Exclude<DonationLifecycleFilter, 'ALL'> {
+  const normalized = status.toUpperCase();
+  if (['RECEIPT_CONFIRMED', 'RECEIVED', 'COMPLETED'].includes(normalized)) return 'COMPLETED';
+  if (['CANCELLED', 'REJECTED'].includes(normalized)) return 'CANCELLED';
+  if (['CONTRIBUTION_SUBMITTED', 'SUBMITTED', 'PENDING', 'OFFER_SUBMITTED'].includes(normalized)) return 'PENDING';
+  return 'IN_PROGRESS';
+}
 
 export function DonationsPage({ defaultTab = 'donations' }: DonationsPageProps) {
   const [tab, setTab] = useState<OpsTab>(defaultTab);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>(INITIAL_TAB_STATUS);
+  const [donationLifecycleFilter, setDonationLifecycleFilter] = useState<DonationLifecycleFilter>('ALL');
 
   const [donationsState, setDonationsState] = useState<
     AdminApiResult<AdminDonationRow[]>
@@ -129,6 +139,7 @@ export function DonationsPage({ defaultTab = 'donations' }: DonationsPageProps) 
   const filteredDonations = useMemo(() => {
     return donations.filter((row) => {
       if (statusFilter !== 'ALL' && row.status !== statusFilter) return false;
+      if (donationLifecycleFilter !== 'ALL' && classifyDonationLifecycle(row.status) !== donationLifecycleFilter) return false;
       if (!query) return true;
       return (
         row.donorName.toLowerCase().includes(query) ||
@@ -138,7 +149,7 @@ export function DonationsPage({ defaultTab = 'donations' }: DonationsPageProps) 
         (row.communityName?.toLowerCase().includes(query) ?? false)
       );
     });
-  }, [donations, query, statusFilter]);
+  }, [donations, donationLifecycleFilter, query, statusFilter]);
 
   const filteredNeeds = useMemo(() => {
     return needs.filter((row) => {
@@ -350,6 +361,27 @@ export function DonationsPage({ defaultTab = 'donations' }: DonationsPageProps) 
           </div>
         </div>
       </div>
+
+      {tab === 'donations' && (
+        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filter donations by lifecycle stage">
+          {([
+            ['ALL', 'All stages'],
+            ['PENDING', 'Pending'],
+            ['IN_PROGRESS', 'Pickup & delivery'],
+            ['COMPLETED', 'Completed'],
+            ['CANCELLED', 'Cancelled / rejected'],
+          ] as const).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => setDonationLifecycleFilter(key)}
+              className={`cursor-pointer rounded-full border px-3 py-1 text-xs font-semibold transition-colors ${donationLifecycleFilter === key ? 'border-[#B85F38] bg-[#B85F38] text-white' : 'border-[#EBD4C6] bg-[#FCF4EE] text-[#8A6A5C] hover:text-[#3A2016]'}`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
 
       {/* Main Operations Data View */}
       {loading ? (

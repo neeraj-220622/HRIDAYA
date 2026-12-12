@@ -16,6 +16,7 @@ import foodOfferRoutes from './features/restaurant/r-food-offer.routes';
 import notificationRoutes from './features/notifications/notification.routes';
 import pickupCoordinationRoutes from './routes/pickupCoordination.routes';
 import restaurantRoutes from './routes/restaurant.routes';
+import supportRoutes from './features/support/support.routes';
 
 export function createApp(): Application {
   const app = express();
@@ -56,6 +57,7 @@ export function createApp(): Application {
   app.use('/api/field-officer', fieldOfficerRoutes);
   app.use('/api/notifications', notificationRoutes);
   app.use('/api/pickup', pickupCoordinationRoutes);
+  app.use('/api/support', supportRoutes);
 
   app.use(notFoundHandler);
   app.use(errorHandler);

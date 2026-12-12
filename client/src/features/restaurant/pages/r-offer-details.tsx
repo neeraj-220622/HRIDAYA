@@ -387,6 +387,7 @@ export function RestaurantOfferDetailsPage() {
                 currentRole="RESTAURANT"
                 initialCoordination={offer.pickupCoordination}
                 defaultLocation={offer.pickupAddress}
+                defaultMethod={offer.preferredDeliveryMethod}
                 allowsScheduling={canCoordinateDelivery}
                 onUpdated={() => {
                   void restaurantService.getFoodOfferById(offer.id).then(setOffer);

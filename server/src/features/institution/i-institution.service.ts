@@ -297,7 +297,8 @@ export function toSafeInstitutionDto(
       contactPhone:
         institution.representativeProfile?.contactPhone ??
         fallback.representativeContactPhone ??
-        representative.phone,
+        representative.phone ??
+        '',
     },
     documents: storedDocuments,
     declarationAccepted:
@@ -350,7 +351,7 @@ async function loadAuthorizedRepresentative(
     userId: resolveEntityId(representative) || authenticatedUserId,
     fullName: representative.name,
     email: representative.email,
-    phone: representative.phone,
+    phone: representative.phone ?? '',
   };
 }
 
@@ -592,7 +593,9 @@ export async function createInstitutionApplication(
     input.description?.trim() ||
     `${institutionLabel} serving ${input.residentCapacity} residents in ${input.address.district}, ${input.address.state}.`;
   const resolvedRepresentativePhone =
-    input.representativeContactPhone?.trim() || representative.phone;
+    input.representativeContactPhone?.trim() ||
+    representative.phone?.trim() ||
+    input.contactPhone.trim();
   const submittedAt = new Date();
 
   try {
@@ -926,7 +929,10 @@ async function queryInstitutionOperationalData(
       status: { $nin: ['CANCELLED', 'REJECTED'] },
     }),
     needsCol
-      .find({ institutionId: institutionObjectId })
+      .find({
+        institutionId: institutionObjectId,
+        status: { $in: ACTIVE_NEED_STATUSES },
+      })
       .sort({ createdAt: -1 })
       .limit(5)
       .toArray(),
@@ -1375,4 +1381,43 @@ export async function requestInstitutionVisitReschedule(
     assignedOfficerName: hydrated.assignedOfficerName,
     verificationTracking: hydrated.tracking,
   });
+}
+
+export async function listEligibleRestaurantsForInstitution(
+  authenticatedUserId: string,
+  search?: string
+): Promise<
+  Array<{
+    id: string;
+    restaurantName: string;
+    businessType: string;
+    city: string;
+    state: string;
+  }>
+> {
+  await requireApprovedInstitutionContext(authenticatedUserId);
+
+  const { Restaurant } = await import('../../models/restaurant.model');
+  const query: Record<string, unknown> = {
+    applicationStatus: 'APPROVED',
+    isActive: true,
+  };
+  if (search && search.trim()) {
+    const escaped = search.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    query.restaurantName = { $regex: escaped, $options: 'i' };
+  }
+
+  const docs = await Restaurant.find(query)
+    .select('restaurantName businessType city state')
+    .sort({ restaurantName: 1 })
+    .limit(50)
+    .lean();
+
+  return docs.map((doc) => ({
+    id: String(doc._id),
+    restaurantName: doc.restaurantName,
+    businessType: doc.businessType,
+    city: doc.city ?? '',
+    state: doc.state ?? '',
+  }));
 }

@@ -46,6 +46,11 @@ export function RestaurantRequestCard({ request, compact = false }: RequestCardP
                 {request.institutionTypeLabel}
                 {locality ? ` • ${locality}` : ''}
               </p>
+              {request.isDirectRequestToMe && (
+                <span className="mt-1 inline-flex items-center rounded-full border border-[#B85F38]/40 bg-[#F2D9C9]/75 px-2.5 py-0.5 text-[10px] font-bold text-[#3A2016]">
+                  Direct Request from Institution
+                </span>
+              )}
             </div>
 
             <Link

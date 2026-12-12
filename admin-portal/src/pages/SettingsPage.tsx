@@ -14,6 +14,7 @@ import { Button } from '../components/common/Button';
 import { useAdminAuth } from '../context/AdminAuthContext';
 import { fetchBackendHealth } from '../services/auth.service';
 import type { SystemHealth } from '../types/admin';
+import { AdminSupportDesk } from '../components/AdminSupportDesk';
 
 type ProfilePanelKey = 'account' | 'security' | 'governance';
 
@@ -311,6 +312,8 @@ export function SettingsPage() {
           )}
         </div>
       </section>
+
+      <AdminSupportDesk />
 
       {/* Bottom Sign Out Button inside Profile */}
       <button

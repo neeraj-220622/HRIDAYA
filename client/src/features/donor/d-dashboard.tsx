@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { AlertCircle, RefreshCw, X } from 'lucide-react';
 import { Navigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
+import { useAutoSync } from '../../hooks/useAutoSync';
 import { DonorBackgroundBubbles } from './d-background-bubbles';
 import { CommunitiesSection } from './d-communities-section';
 import { CommunityDetail } from './d-community-detail';
@@ -108,8 +109,10 @@ export function DonorDashboard() {
     logout();
   };
 
-  const loadWorkspace = useCallback(async () => {
-    setIsLoadingData(true);
+  const loadWorkspace = useCallback(async (silent = false) => {
+    if (!silent) {
+      setIsLoadingData(true);
+    }
     setWorkspaceError(null);
     try {
       const snapshot = await loadDonorWorkspaceSnapshot(user?.id);
@@ -140,6 +143,8 @@ export function DonorDashboard() {
     void loadWorkspace();
   }, [loadWorkspace]);
 
+  useAutoSync(() => loadWorkspace(true), { enabled: Boolean(user?.id) });
+
   const loadCommunityDetail = useCallback(async (communityId: string) => {
     setIsLoadingCommunityDetail(true);
     setCommunityDetailError(null);
@@ -169,6 +174,46 @@ export function DonorDashboard() {
     }
     void loadCommunityDetail(selectedCommunityId);
   }, [selectedCommunityId, loadCommunityDetail]);
+
+  const handleRefreshSingleNeed = useCallback(
+    async (needId: string) => {
+      const fresh = await fetchNeedByIdApi(
+        needId,
+        donorLocation
+          ? { lat: donorLocation.latitude, lng: donorLocation.longitude }
+          : undefined
+      );
+      setNeeds((prev) => prev.map((n) => (n.id === needId ? fresh : n)));
+    },
+    [donorLocation]
+  );
+
+  const handleRequestLocation = useCallback(async () => {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setWorkspaceError('Browser geolocation is unavailable in this environment.');
+      return;
+    }
+
+    const position = await new Promise<GeolocationPosition>((resolve, reject) => {
+      navigator.geolocation.getCurrentPosition(resolve, reject, {
+        enableHighAccuracy: true,
+        timeout: 10000,
+      });
+    });
+
+    const coords = {
+      latitude: position.coords.latitude,
+      longitude: position.coords.longitude,
+    };
+    await updateDonorLocationApi(coords);
+    setDonorLocation(coords);
+    const snapshot = await loadDonorWorkspaceSnapshot(user?.id, {
+      lat: coords.latitude,
+      lng: coords.longitude,
+    });
+    setNeeds(snapshot.needs);
+    setInstitutions(snapshot.institutions);
+  }, [user?.id]);
 
   const isCommunityRep = user?.role === 'COMMUNITY_REPRESENTATIVE';
 
@@ -420,46 +465,6 @@ export function DonorDashboard() {
       throw new Error(message);
     }
   };
-
-  const handleRefreshSingleNeed = useCallback(
-    async (needId: string) => {
-      const fresh = await fetchNeedByIdApi(
-        needId,
-        donorLocation
-          ? { lat: donorLocation.latitude, lng: donorLocation.longitude }
-          : undefined
-      );
-      setNeeds((prev) => prev.map((n) => (n.id === needId ? fresh : n)));
-    },
-    [donorLocation]
-  );
-
-  const handleRequestLocation = useCallback(async () => {
-    if (typeof navigator === 'undefined' || !navigator.geolocation) {
-      setWorkspaceError('Browser geolocation is unavailable in this environment.');
-      return;
-    }
-
-    const position = await new Promise<GeolocationPosition>((resolve, reject) => {
-      navigator.geolocation.getCurrentPosition(resolve, reject, {
-        enableHighAccuracy: true,
-        timeout: 10000,
-      });
-    });
-
-    const coords = {
-      latitude: position.coords.latitude,
-      longitude: position.coords.longitude,
-    };
-    await updateDonorLocationApi(coords);
-    setDonorLocation(coords);
-    const snapshot = await loadDonorWorkspaceSnapshot(user?.id, {
-      lat: coords.latitude,
-      lng: coords.longitude,
-    });
-    setNeeds(snapshot.needs);
-    setInstitutions(snapshot.institutions);
-  }, [user?.id]);
 
   return (
     <div className="relative flex min-h-screen flex-col overflow-x-hidden bg-[#F6E8DF] pb-16 text-[#2B1A12] md:pb-0">

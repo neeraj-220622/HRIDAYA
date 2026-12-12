@@ -29,8 +29,11 @@ import {
   fetchOfficerOwnDocumentBlob,
   fetchOfficerProfile,
   updateOfficerProfile,
+  createOfficerSupportTicketApi,
+  fetchMyOfficerSupportTicketsApi,
 } from '../services/fieldOfficer.service';
 import type { OfficerProfileResponse } from '../types/fieldOfficer';
+import type { OfficerSupportTicket } from '../services/fieldOfficer.service';
 
 type ProfilePanelKey = 'personal' | 'credentials' | 'documents' | 'session';
 
@@ -85,6 +88,13 @@ export function OfficerProfilePage() {
   const [docError, setDocError] = useState<string | null>(null);
   const [verifyingSession, setVerifyingSession] = useState(false);
   const [sessionStatusMsg, setSessionStatusMsg] = useState<string | null>(null);
+  const [tickets, setTickets] = useState<OfficerSupportTicket[]>([]);
+  const [ticketCategory, setTicketCategory] = useState('Inspection Assignments');
+  const [ticketSubject, setTicketSubject] = useState('');
+  const [ticketMessage, setTicketMessage] = useState('');
+  const [ticketError, setTicketError] = useState<string | null>(null);
+  const [ticketSuccess, setTicketSuccess] = useState<string | null>(null);
+  const [ticketSubmitting, setTicketSubmitting] = useState(false);
 
   const loadProfile = async () => {
     setLoading(true);
@@ -111,6 +121,32 @@ export function OfficerProfilePage() {
   useEffect(() => {
     void loadProfile();
   }, []);
+
+  useEffect(() => {
+    void fetchMyOfficerSupportTicketsApi().then(setTickets).catch(() => undefined);
+  }, []);
+
+  const handleSupportTicketSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    setTicketError(null);
+    setTicketSuccess(null);
+    setTicketSubmitting(true);
+    try {
+      const created = await createOfficerSupportTicketApi({
+        category: ticketCategory,
+        subject: ticketSubject.trim(),
+        message: ticketMessage.trim(),
+      });
+      setTickets((current) => [created, ...current]);
+      setTicketSubject('');
+      setTicketMessage('');
+      setTicketSuccess('Your support request was sent to the Admin team.');
+    } catch (err) {
+      setTicketError(parseApiError(err, 'Unable to submit the support request.'));
+    } finally {
+      setTicketSubmitting(false);
+    }
+  };
 
   const togglePanel = (key: ProfilePanelKey) => {
     setOpenPanel((prev) => (prev === key ? null : key));
@@ -810,6 +846,31 @@ export function OfficerProfilePage() {
           </div>
         </section>
 
+        <section className="rounded-[26px] border border-[#EBD4C6] bg-[#FCF4EE]/95 p-5 shadow-[0_6px_22px_rgba(58,32,22,0.06)]">
+          <h2 className="font-display text-xl text-[#2B1A12]">Help &amp; Support</h2>
+          <p className="mt-1 text-xs text-[#8A6A5C]">Contact HRIDAYA Admin about assignments, inspections, or your account.</p>
+          <form onSubmit={handleSupportTicketSubmit} className="mt-4 grid gap-3">
+            <label className="grid gap-1 text-xs font-semibold text-[#5E453B]">
+              Category
+              <select value={ticketCategory} onChange={(e) => setTicketCategory(e.target.value)} className="rounded-xl border border-[#EBD4C6] bg-white px-3 py-2 text-sm">
+                <option>Inspection Assignments</option><option>Institution Verification</option><option>Account &amp; Profile</option><option>Technical Issue</option><option>Other</option>
+              </select>
+            </label>
+            <label className="grid gap-1 text-xs font-semibold text-[#5E453B]">
+              Subject
+              <input required maxLength={120} value={ticketSubject} onChange={(e) => setTicketSubject(e.target.value)} className="rounded-xl border border-[#EBD4C6] bg-white px-3 py-2 text-sm" />
+            </label>
+            <label className="grid gap-1 text-xs font-semibold text-[#5E453B]">
+              Message
+              <textarea required minLength={10} maxLength={2000} rows={4} value={ticketMessage} onChange={(e) => setTicketMessage(e.target.value)} className="rounded-xl border border-[#EBD4C6] bg-white px-3 py-2 text-sm" />
+            </label>
+            {ticketError && <p role="alert" className="text-xs text-[#A8382A]">{ticketError}</p>}
+            {ticketSuccess && <p role="status" className="text-xs text-emerald-800">{ticketSuccess}</p>}
+            <button disabled={ticketSubmitting} className="w-fit rounded-full bg-[#3A2016] px-5 py-2 text-xs font-semibold text-[#FCF4EE] disabled:opacity-60">{ticketSubmitting ? 'Sending…' : 'Send support request'}</button>
+          </form>
+          {tickets.length > 0 && <div className="mt-5 border-t border-[#EBD4C6] pt-4"><h3 className="text-xs font-bold text-[#3A2016]">Recent support requests</h3><ul className="mt-2 space-y-2">{tickets.slice(0, 5).map((ticket) => <li key={ticket.id} className="rounded-xl bg-[#F6E8DF] p-3 text-xs"><div className="flex justify-between gap-2"><strong>{ticket.subject}</strong><span>{ticket.status.replace('_', ' ')}</span></div><p className="mt-1 text-[#8A6A5C]">{ticket.category}</p>{ticket.adminNotes && <p className="mt-1">Admin response: {ticket.adminNotes}</p>}</li>)}</ul></div>}
+        </section>
+
         {/* Logout placed cleanly inside the Field Officer Profile tab */}
         <section className="rounded-[26px] border border-[#EBD4C6] bg-[#FCF4EE]/95 p-5 shadow-[0_6px_22px_rgba(58,32,22,0.06)]">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -828,6 +889,7 @@ export function OfficerProfilePage() {
               <span>Logout</span>
             </button>
           </div>
+
         </section>
       </div>
     </OfficerShell>

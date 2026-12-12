@@ -31,7 +31,22 @@ import {
 } from './d-status-badge';
 
 type GivingViewMode = 'history' | 'details' | 'receipt';
-type HistoryStatusFilter = 'ALL' | 'COMPLETED' | 'IN_PROGRESS' | 'CANCELLED';
+type HistoryStatusFilter =
+  | 'ALL'
+  | 'PENDING'
+  | 'PICKUP'
+  | 'IN_DELIVERY'
+  | 'COMPLETED'
+  | 'CANCELLED';
+
+const isPendingStatus = (status: string) =>
+  status === 'CONTRIBUTION_SUBMITTED' ||
+  status === 'SUBMITTED' ||
+  status === 'PENDING' ||
+  status === 'OFFER_SUBMITTED';
+
+const isInDeliveryStatus = (status: string) =>
+  status === 'PICKED_UP' || status === 'DELIVERED' || status === 'IN_TRANSIT';
 
 export interface GivingSectionProps {
   donations: DonorDonationPreview[];
@@ -97,8 +112,18 @@ export function GivingSection({
   const counts = useMemo(() => {
     const completed = donations.filter((d) => isCompletedStatus(d.status)).length;
     const cancelled = donations.filter((d) => isTerminalNegativeStatus(d.status)).length;
-    const inProgress = donations.length - completed - cancelled;
-    return { all: donations.length, completed, inProgress, cancelled };
+    const pending = donations.filter((d) => isPendingStatus(d.status)).length;
+    const inDelivery = donations.filter((d) => isInDeliveryStatus(d.status)).length;
+    const pickup =
+      donations.length - completed - cancelled - pending - inDelivery;
+    return {
+      all: donations.length,
+      pending,
+      pickup,
+      inDelivery,
+      completed,
+      cancelled,
+    };
   }, [donations]);
 
   const filteredDonations = useMemo(() => {
@@ -110,9 +135,18 @@ export function GivingSection({
       if (statusFilter === 'CANCELLED' && !isTerminalNegativeStatus(item.status)) {
         return false;
       }
+      if (statusFilter === 'PENDING' && !isPendingStatus(item.status)) {
+        return false;
+      }
+      if (statusFilter === 'IN_DELIVERY' && !isInDeliveryStatus(item.status)) {
+        return false;
+      }
       if (
-        statusFilter === 'IN_PROGRESS' &&
-        (isCompletedStatus(item.status) || isTerminalNegativeStatus(item.status))
+        statusFilter === 'PICKUP' &&
+        (isCompletedStatus(item.status) ||
+          isTerminalNegativeStatus(item.status) ||
+          isPendingStatus(item.status) ||
+          isInDeliveryStatus(item.status))
       ) {
         return false;
       }
@@ -404,6 +438,7 @@ export function GivingSection({
                     currentRole="DONOR"
                     initialCoordination={activeDonation.pickupCoordination}
                     defaultLocation={activeDonation.institutionAddress}
+                    defaultMethod={activeDonation.preferredDeliveryMethod ?? activeDonation.method}
                     allowsScheduling={allowsScheduling}
                     onUpdated={() => {
                       void fetchDonationByIdApi(activeDonation.id).then((fresh) =>
@@ -479,8 +514,8 @@ export function GivingSection({
           </div>
         </div>
 
-        <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="relative flex-1">
+        <div className="mt-4 space-y-3">
+          <div className="relative">
             <label htmlFor="giving-history-search" className="sr-only">
               Search by institution, item, or community
             </label>
@@ -498,18 +533,26 @@ export function GivingSection({
             />
           </div>
 
-          <div className="flex flex-wrap gap-1.5">
+          <div
+            role="tablist"
+            aria-label="Filter contributions by stage"
+            className="flex flex-wrap gap-1.5"
+          >
             {(
               [
                 { key: 'ALL', label: `All (${counts.all})` },
-                { key: 'IN_PROGRESS', label: `In Progress (${counts.inProgress})` },
+                { key: 'PENDING', label: `Pending (${counts.pending})` },
+                { key: 'PICKUP', label: `Accepted & Pickup (${counts.pickup})` },
+                { key: 'IN_DELIVERY', label: `In Delivery (${counts.inDelivery})` },
                 { key: 'COMPLETED', label: `Completed (${counts.completed})` },
-                { key: 'CANCELLED', label: `Cancelled (${counts.cancelled})` },
+                { key: 'CANCELLED', label: `Cancelled / Rejected (${counts.cancelled})` },
               ] as const
             ).map((tab) => (
               <button
                 key={tab.key}
                 type="button"
+                role="tab"
+                aria-selected={statusFilter === tab.key}
                 onClick={() => setStatusFilter(tab.key)}
                 className={`cursor-pointer rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-colors ${
                   statusFilter === tab.key
@@ -531,41 +574,47 @@ export function GivingSection({
             : 'No contributions match your current filters.'}
         </div>
       ) : (
-        <div className="space-y-3.5">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           {filteredDonations.map((donation) => (
             <button
               key={donation.id}
               type="button"
               onClick={() => openDetails(donation)}
-              className="hridaya-card-interactive flex w-full cursor-pointer items-center justify-between gap-4 rounded-[22px] border border-[#EBD4C6] bg-[#FCF4EE] p-5 text-left shadow-[0_2px_10px_rgba(80,40,20,0.06)]"
+              className="hridaya-card-interactive flex h-full w-full cursor-pointer flex-col justify-between gap-4 rounded-[22px] border border-[#EBD4C6] bg-[#FCF4EE] p-5 text-left shadow-[0_2px_10px_rgba(80,40,20,0.06)]"
             >
-              <div className="min-w-0 space-y-1.5">
-                <div className="flex flex-wrap items-center gap-2">
-                  <DonationKindBadge kind={donation.donationKind} />
-                  <ContributionTypeBadge
-                    type={donation.contributionType}
-                    communityName={donation.communityName}
-                  />
+              <div className="min-w-0 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <DonationKindBadge kind={donation.donationKind} />
+                    <ContributionTypeBadge
+                      type={donation.contributionType}
+                      communityName={donation.communityName}
+                    />
+                  </div>
                   <ContributionStatusBadge
                     status={donation.status}
                     pickupCoordination={donation.pickupCoordination}
                   />
                 </div>
-                <h3 className="font-display text-xl text-[#2B1A12]">
+                <h3 className="font-display text-xl leading-snug text-[#2B1A12] break-words">
                   {donation.institutionName}
                 </h3>
-                <p className="text-xs text-[#8A6A5C]">
-                  {donation.itemName ?? donation.needTitle} · {donation.quantity} {donation.unit} ·{' '}
-                  {donation.scheduledDateLabel}
-                </p>
-                <p className="text-[11px] font-medium text-[#3A2016]">
-                  Actual donor: {donation.actualDonorName}
+                <p className="text-xs leading-relaxed text-[#8A6A5C] break-words">
+                  {donation.itemName ?? donation.needTitle} ·{' '}
+                  <strong className="font-semibold text-[#3A2016]">
+                    {donation.quantity} {donation.unit}
+                  </strong>
                 </p>
               </div>
-              <ChevronRight
-                className="h-5 w-5 shrink-0 text-[#8A6A5C]"
-                aria-hidden="true"
-              />
+              <div className="flex items-center justify-between gap-3 border-t border-[#EBD4C6]/80 pt-3 text-[11px] text-[#8A6A5C]">
+                <span className="truncate font-medium text-[#3A2016]">
+                  {donation.actualDonorName} · {donation.scheduledDateLabel}
+                </span>
+                <span className="inline-flex shrink-0 items-center gap-1 font-semibold text-[#B85F38]">
+                  Details
+                  <ChevronRight className="h-4 w-4" aria-hidden="true" />
+                </span>
+              </div>
             </button>
           ))}
         </div>

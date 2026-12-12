@@ -23,6 +23,7 @@ import {
   TraditionalRestaurantSignupInput,
 } from '../validators/restaurant.validator';
 import { toSafeUser } from './auth.service';
+import { issueAndSendVerificationEmail } from './emailVerification.service';
 import {
   extractCoordinatesFromTextOrUrl,
   isValidCoordinates,
@@ -323,10 +324,11 @@ export async function registerTraditionalRestaurant(
       const userDocPayload = {
         name: input.name,
         email: input.email,
-        phone: input.phone,
+        phone: input.phone ?? input.mobileNumber,
         passwordHash,
         role: 'RESTAURANT_REPRESENTATIVE' as const,
         authProvider: 'LOCAL' as const,
+        emailVerified: false,
       };
 
       const createdUser = session
@@ -357,6 +359,19 @@ export async function registerTraditionalRestaurant(
       }
     };
 
+    const finalizeAndSendEmail = async (outcome: {
+      user: SafeUserDto;
+      restaurant: SafeRestaurantDto;
+    }) => {
+      await issueAndSendVerificationEmail({
+        userId: outcome.user.id,
+        email: outcome.user.email,
+        name: outcome.user.name,
+        role: outcome.user.role,
+      });
+      return outcome;
+    };
+
     if (typeof mongoose.startSession === 'function') {
       let session: ClientSession | null = null;
       try {
@@ -368,7 +383,7 @@ export async function registerTraditionalRestaurant(
         });
 
         if (result) {
-          return result;
+          return await finalizeAndSendEmail(result);
         }
       } catch (txErr) {
         if (!isTransactionUnsupportedError(txErr)) {
@@ -381,7 +396,7 @@ export async function registerTraditionalRestaurant(
       }
     }
 
-    return await createPair();
+    return await finalizeAndSendEmail(await createPair());
   } catch (error) {
     await deleteStoredDocumentFiles(storageRefs);
 

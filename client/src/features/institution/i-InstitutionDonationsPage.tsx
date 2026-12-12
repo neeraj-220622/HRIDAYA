@@ -13,6 +13,7 @@ import { Link } from 'react-router-dom';
 import { Button } from '../../components/common/Button';
 import { Card } from '../../components/common/Card';
 import { useAuth } from '../../context/AuthContext';
+import { useAutoSync } from '../../hooks/useAutoSync';
 import {
   ContributionKindBadge,
   ContributionSourceBadge,
@@ -62,8 +63,14 @@ function ContributionsListContent() {
   const [error, setError] = useState<string | null>(null);
 
   const loadContributions = useCallback(
-    async (filterGroup: ContributionFilterGroup, donationKind: 'ALL' | DonationKind) => {
-      setIsLoading(true);
+    async (
+      filterGroup: ContributionFilterGroup,
+      donationKind: 'ALL' | DonationKind,
+      silent = false
+    ) => {
+      if (!silent) {
+        setIsLoading(true);
+      }
       setError(null);
       try {
         const result = await fetchInstitutionContributions({
@@ -92,6 +99,8 @@ function ContributionsListContent() {
   useEffect(() => {
     void loadContributions(activeFilter, kindFilter);
   }, [activeFilter, kindFilter, loadContributions]);
+
+  useAutoSync(() => loadContributions(activeFilter, kindFilter, true));
 
   return (
     <div className="space-y-6">
@@ -266,10 +275,17 @@ function ContributionsListContent() {
           </div>
         </Card>
       ) : (
-        <div className="grid gap-4 lg:grid-cols-2">
+        <div
+          className={`grid gap-4 ${
+            contributions.length === 1 ? 'grid-cols-1' : 'lg:grid-cols-2'
+          }`}
+        >
           {contributions.map((item) => (
-            <Card key={item.id} className="flex flex-col justify-between p-5 sm:p-6">
-              <div className="space-y-4">
+            <Card
+              key={item.id}
+              className="hridaya-card-interactive flex h-full w-full flex-col justify-between p-5 sm:p-6"
+            >
+              <div className="min-w-0 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-1.5">
                     <ContributionKindBadge kind={item.donationKind} />
@@ -281,24 +297,24 @@ function ContributionsListContent() {
                   />
                 </div>
 
-                <div>
-                  <h2 className="font-display text-xl text-[#2B1A12]">
+                <div className="min-w-0">
+                  <h2 className="font-display text-xl leading-snug text-[#2B1A12] break-words">
                     {item.donorName}
                   </h2>
                   {item.communityName && (
-                    <p className="mt-0.5 text-xs font-medium text-[#8A6A5C]">
+                    <p className="mt-0.5 text-xs font-medium text-[#8A6A5C] break-words">
                       Community Group: {item.communityName}
                     </p>
                   )}
                 </div>
 
                 <div className="space-y-2 rounded-2xl border border-[#EBD4C6] bg-[#F6E8DF]/60 p-4 text-xs">
-                  <div className="flex items-start justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 text-[#8A6A5C]">
+                  <div className="flex items-start justify-between gap-3">
+                    <span className="inline-flex shrink-0 items-center gap-1.5 text-[#8A6A5C]">
                       <Package className="h-3.5 w-3.5 shrink-0 text-[#B85F38]" aria-hidden="true" />
                       {item.donationKind === 'DIRECT_OFFER' ? 'Offered Item' : 'Requirement'}
                     </span>
-                    <span className="text-right font-semibold text-[#2B1A12]">
+                    <span className="min-w-0 text-right font-semibold text-[#2B1A12] break-words">
                       {item.donationKind === 'DIRECT_OFFER' ? item.itemName : item.needTitle}
                     </span>
                   </div>
@@ -318,7 +334,7 @@ function ContributionsListContent() {
                     </span>
                   </div>
                   {item.donationKind === 'DIRECT_OFFER' && item.description && (
-                    <p className="line-clamp-2 border-t border-[#EBD4C6]/70 pt-2 text-[#6E5043]">
+                    <p className="line-clamp-2 border-t border-[#EBD4C6]/70 pt-2 text-[#6E5043] break-words">
                       {item.description}
                     </p>
                   )}
@@ -333,7 +349,7 @@ function ContributionsListContent() {
 
                 <Link
                   to={`/institution/donations/${item.id}`}
-                  className="inline-flex items-center gap-1 font-semibold text-[#B85F38] hover:text-[#3A2016]"
+                  className="inline-flex shrink-0 items-center gap-1 font-semibold text-[#B85F38] hover:text-[#3A2016]"
                 >
                   View Details
                   <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />

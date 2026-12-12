@@ -18,7 +18,6 @@ import { CardRefreshButton } from '../../components/common/CardRefreshButton';
 import { useAuth } from '../../context/AuthContext';
 import {
   ContributionSourceBadge,
-  ContributionStatusBadge,
 } from './i-ContributionStatusBadge';
 import { InstitutionDashboardLayout } from './i-InstitutionDashboardLayout';
 import { NeedStatusBadge } from './i-NeedStatusBadge';
@@ -156,7 +155,6 @@ function RequestHistoryGroupCard({
                     : ev.referenceType === 'FOOD_OFFER'
                       ? INSTITUTION_ROUTES.OFFERS
                       : `/institution/requests/${ev.referenceId}`;
-                const badgeStatus = ev.toStatus ?? ev.status;
                 return (
                   <li
                     key={ev.id}
@@ -168,11 +166,6 @@ function RequestHistoryGroupCard({
                         {ev.itemName && (
                           <span className="rounded-full bg-[#FCF4EE] px-2 py-0.5 text-[10px] font-semibold text-[#B85F38]">
                             {ev.itemName}
-                          </span>
-                        )}
-                        {badgeStatus && (
-                          <span className="rounded-full border border-[#EBD4C6] bg-[#FCF4EE] px-2 py-0.5 text-[10px] font-semibold text-[#3A2016]">
-                            {badgeStatus}
                           </span>
                         )}
                       </div>
@@ -608,7 +601,6 @@ function HistoryContent() {
             <Card key={item.id} className="space-y-3 p-5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <ContributionSourceBadge sourceType={item.sourceType} />
-                <ContributionStatusBadge status={item.status} />
               </div>
               <h2 className="font-display text-xl text-[#2B1A12]">
                 {item.donorName}

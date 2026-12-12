@@ -1,7 +1,10 @@
 import mongoose, { ClientSession, Types } from 'mongoose';
 import { AppError } from '../../middleware/error.middleware';
 import type { IPickupCoordination } from '../../models/pickupCoordination.subschema';
-import { serializePickupCoordination } from '../../services/pickupCoordination.service';
+import {
+  resolveCanonicalFulfillmentMethod,
+  serializePickupCoordination,
+} from '../../services/pickupCoordination.service';
 import { expireOverdueNeeds } from '../../services/needExpiry.service';
 import { readDonationPhotoBuffer } from '../donor/d-donation-upload';
 import {
@@ -266,7 +269,13 @@ function toSafeContributionDto(
       'donation',
       id,
       resolvedStatus,
-      doc.pickupCoordination
+      doc.pickupCoordination,
+      resolveCanonicalFulfillmentMethod({
+        targetType: 'donation',
+        preferredDeliveryMethod: doc.preferredDeliveryMethod,
+        method: doc.pickupDetails?.method,
+        confirmedMethod: doc.pickupCoordination?.confirmedDetails?.method,
+      })
     ),
     deliveredAt: toNullableIsoString(doc.deliveredAt),
     receivedQuantity:

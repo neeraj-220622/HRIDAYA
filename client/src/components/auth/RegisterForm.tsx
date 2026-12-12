@@ -1,8 +1,6 @@
 import { useId, useState, type FormEvent } from 'react';
 import {
   AlertCircle,
-  ArrowRight,
-  CheckCircle2,
   Eye,
   EyeOff,
 } from 'lucide-react';
@@ -16,15 +14,14 @@ import {
 } from '../../types/auth';
 import { Button } from '../common/Button';
 import { Input } from '../common/Input';
+import { EmailVerificationCard } from './EmailVerificationCard';
 import { GoogleButton } from './GoogleButton';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const INDIAN_PHONE_PATTERN = /^(?:\+91[\s-]?)?[6-9]\d{9}$/;
 
 interface FieldErrors {
   name?: string;
   email?: string;
-  phone?: string;
   role?: string;
   password?: string;
   confirmPassword?: string;
@@ -49,19 +46,20 @@ export function RegisterForm({ onGoToLogin }: RegisterFormProps) {
 
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
-  const [phone, setPhone] = useState('');
   const [role, setRole] = useState<SignupRole>('DONOR');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [errors, setErrors] = useState<FieldErrors>({});
-  const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [verificationState, setVerificationState] = useState<{
+    email: string;
+    notice: string;
+  } | null>(null);
 
   const validate = (): boolean => {
     const nextErrors: FieldErrors = {};
     const trimmedName = name.trim();
     const trimmedEmail = email.trim();
-    const trimmedPhone = phone.trim();
 
     if (!trimmedName) {
       nextErrors.name = 'Full name is required.';
@@ -73,12 +71,6 @@ export function RegisterForm({ onGoToLogin }: RegisterFormProps) {
       nextErrors.email = 'Email address is required.';
     } else if (!EMAIL_PATTERN.test(trimmedEmail)) {
       nextErrors.email = 'Please enter a valid email address.';
-    }
-
-    if (!trimmedPhone) {
-      nextErrors.phone = 'Phone number is required.';
-    } else if (!INDIAN_PHONE_PATTERN.test(trimmedPhone)) {
-      nextErrors.phone = 'Enter a valid 10-digit Indian mobile number.';
     }
 
     const allowedRoles = SIGNUP_ROLE_OPTIONS.map((item) => item.value);
@@ -120,7 +112,7 @@ export function RegisterForm({ onGoToLogin }: RegisterFormProps) {
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     clearAuthError();
-    setSuccessMessage(null);
+    setVerificationState(null);
 
     if (!validate()) {
       return;
@@ -130,7 +122,6 @@ export function RegisterForm({ onGoToLogin }: RegisterFormProps) {
       setPendingRestaurantSignup({
         name: name.trim(),
         email: email.trim().toLowerCase(),
-        phone: phone.trim(),
         password,
       });
       navigate('/restaurant/onboarding');
@@ -140,7 +131,6 @@ export function RegisterForm({ onGoToLogin }: RegisterFormProps) {
     const result = await register({
       name: name.trim(),
       email: email.trim().toLowerCase(),
-      phone: phone.trim(),
       password,
       role,
     });
@@ -148,9 +138,10 @@ export function RegisterForm({ onGoToLogin }: RegisterFormProps) {
     if (result) {
       setPassword('');
       setConfirmPassword('');
-      setSuccessMessage(
-        `${result.message}. Please log in with ${result.user.email} to continue.`
-      );
+      setVerificationState({
+        email: result.user.email,
+        notice: result.message,
+      });
     }
   };
 
@@ -181,74 +172,38 @@ export function RegisterForm({ onGoToLogin }: RegisterFormProps) {
         <div className="grow border-t border-[#EBD4C6]" />
       </div>
 
-      {successMessage ? (
-        <div
-          role="status"
-          className="space-y-4 rounded-2xl border border-[#EBD4C6] bg-[#F6E8DF] p-5"
-        >
-          <div className="flex items-start gap-3">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[44%_56%_50%_50%] bg-[#E9B68F] text-[#3A2016]">
-              <CheckCircle2 className="h-5 w-5" aria-hidden="true" />
-            </span>
-            <div>
-              <p className="text-sm font-bold text-[#2B1A12]">
-                Account created
-              </p>
-              <p className="mt-1 text-xs leading-relaxed text-[#8A6A5C]">
-                {successMessage}
-              </p>
-            </div>
-          </div>
-
-          {onGoToLogin && (
-            <Button
-              type="button"
-              variant="primary"
-              icon={ArrowRight}
-              onClick={onGoToLogin}
-              className="w-full"
-            >
-              Proceed to Login
-            </Button>
-          )}
-        </div>
+      {verificationState ? (
+        <EmailVerificationCard
+          initialEmail={verificationState.email}
+          statusBanner={verificationState.notice}
+          onProceedToLogin={() => {
+            if (onGoToLogin) {
+              onGoToLogin();
+            } else {
+              navigate('/login');
+            }
+          }}
+        />
       ) : (
         <form
           onSubmit={(e) => void handleSubmit(e)}
           noValidate
           className="space-y-3.5"
         >
-          <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
-            <Input
-              label="Full name"
-              type="text"
-              name="name"
-              autoComplete="name"
-              placeholder="Asha Rao"
-              value={name}
-              disabled={isLoading}
-              error={errors.name}
-              onChange={(e) => {
-                setName(e.target.value);
-                clearFieldError('name');
-              }}
-            />
-
-            <Input
-              label="Phone number"
-              type="tel"
-              name="phone"
-              autoComplete="tel"
-              placeholder="9876543210"
-              value={phone}
-              disabled={isLoading}
-              error={errors.phone}
-              onChange={(e) => {
-                setPhone(e.target.value);
-                clearFieldError('phone');
-              }}
-            />
-          </div>
+          <Input
+            label="Full name"
+            type="text"
+            name="name"
+            autoComplete="name"
+            placeholder="Asha Rao"
+            value={name}
+            disabled={isLoading}
+            error={errors.name}
+            onChange={(e) => {
+              setName(e.target.value);
+              clearFieldError('name');
+            }}
+          />
 
           <Input
             label="Email address"

@@ -5,6 +5,8 @@ import {
   HeartHandshake,
   History,
   Home,
+  LogOut,
+  User,
 } from 'lucide-react';
 import { Link, NavLink, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
@@ -35,7 +37,7 @@ export function OfficerShell({
   children: ReactNode;
 }) {
   const navigate = useNavigate();
-  const { user } = useAuth();
+  const { user, logout } = useAuth();
 
   const navItems: ReadonlyArray<{
     id: OfficerNavSection;
@@ -51,6 +53,7 @@ export function OfficerShell({
       icon: ClipboardList,
     },
     { id: 'history', label: 'History', to: '/history', icon: History },
+    { id: 'profile', label: 'Help', to: '/profile', icon: User },
   ];
 
   const officerName = user?.name || 'Verification Officer';
@@ -145,6 +148,17 @@ export function OfficerShell({
                 </span>
               </span>
             </Link>
+            <button
+              type="button"
+              onClick={() => {
+                logout();
+                navigate('/login', { replace: true });
+              }}
+              aria-label="Log out"
+              className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-[#EBD4C6] bg-[#FCF4EE] text-[#3A2016] transition-colors hover:bg-[#F6E8DF]"
+            >
+              <LogOut className="h-4 w-4" aria-hidden="true" />
+            </button>
           </div>
         </div>
       </header>
@@ -187,7 +201,7 @@ export function OfficerShell({
         aria-label="Field Officer mobile navigation"
         className="fo-bottom-nav fixed inset-x-0 bottom-0 z-40 border-t border-[#EBD4C6] bg-[#FCF4EE]/95 backdrop-blur-sm lg:hidden"
       >
-        <ul className="mx-auto grid max-w-md grid-cols-3 px-2 pt-1.5">
+        <ul className="mx-auto grid max-w-md grid-cols-4 px-2 pt-1.5">
           {navItems.map((item) => {
             const Icon = item.icon;
             const isActive = activeSection === item.id;

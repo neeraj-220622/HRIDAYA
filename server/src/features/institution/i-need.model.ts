@@ -12,6 +12,25 @@ export const NEED_CATEGORIES = [
 ] as const;
 export type NeedCategory = (typeof NEED_CATEGORIES)[number];
 
+export const FOOD_NEED_CATEGORIES = ['FOOD', 'GROCERIES'] as const;
+const FOOD_NEED_CATEGORY_SET = new Set<string>(FOOD_NEED_CATEGORIES);
+
+export function isFoodNeedCategory(category: string): boolean {
+  return FOOD_NEED_CATEGORY_SET.has(category);
+}
+
+export function areAllNeedItemsFood(
+  items: ReadonlyArray<{ category: string }>
+): boolean {
+  return items.length > 0 && items.every((item) => isFoodNeedCategory(item.category));
+}
+
+export const REQUEST_AUDIENCES = [
+  'ANY_ELIGIBLE_RESTAURANT',
+  'SPECIFIC_RESTAURANT',
+] as const;
+export type RequestAudience = (typeof REQUEST_AUDIENCES)[number];
+
 export const NEED_UNITS = [
   'kg',
   'litres',
@@ -69,6 +88,9 @@ export interface INeed {
   status: NeedStatus;
   isMultiItem?: boolean;
   items?: INeedRequestItem[];
+  requestAudience?: RequestAudience | null;
+  targetRestaurantId?: Types.ObjectId | null;
+  targetRestaurantName?: string | null;
   requiredByDate: Date;
   deadlineTimezone?: string;
   expiredAt?: Date | null;
@@ -254,6 +276,21 @@ const needSchema = new Schema<INeed>(
     items: {
       type: [needRequestItemSchema],
       default: [],
+    },
+    requestAudience: {
+      type: String,
+      enum: [...REQUEST_AUDIENCES, null],
+      default: null,
+    },
+    targetRestaurantId: {
+      type: Schema.Types.ObjectId,
+      ref: 'Restaurant',
+      default: null,
+    },
+    targetRestaurantName: {
+      type: String,
+      trim: true,
+      default: null,
     },
     expiredAt: {
       type: Date,

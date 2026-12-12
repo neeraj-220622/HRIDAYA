@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { Loader2 } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import {
   SIGNUP_ROLE_OPTIONS,
@@ -8,9 +9,6 @@ import {
 } from '../../types/auth';
 import { loadGoogleIdentityScript } from '../../utils/googleIdentity';
 import { Button } from '../common/Button';
-import { Input } from '../common/Input';
-
-const INDIAN_PHONE_PATTERN = /^(?:\+91[\s-]?)?[6-9]\d{9}$/;
 
 export interface GoogleButtonProps {
   selectedRole?: SignupRole;
@@ -20,15 +18,14 @@ export interface GoogleButtonProps {
 export function GoogleButton({ selectedRole, onSuccess }: GoogleButtonProps) {
   const googleClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID?.trim();
   const { loginWithGoogle, isLoading, clearAuthError } = useAuth();
+  const navigate = useNavigate();
   const buttonContainerRef = useRef<HTMLDivElement>(null);
   const roleSelectId = useId();
 
   const [scriptReady, setScriptReady] = useState(false);
   const [scriptError, setScriptError] = useState<string | null>(null);
   const [pendingCredential, setPendingCredential] = useState<string | null>(null);
-  const [phone, setPhone] = useState('');
   const [role, setRole] = useState<SignupRole>(selectedRole ?? 'DONOR');
-  const [phoneError, setPhoneError] = useState<string | undefined>();
   const credentialHandlerRef = useRef<(credential: string) => Promise<void>>(
     async () => undefined
   );
@@ -46,6 +43,13 @@ export function GoogleButton({ selectedRole, onSuccess }: GoogleButtonProps) {
 
       if (outcome.ok) {
         setPendingCredential(null);
+        if (outcome.requiresEmailVerification && outcome.user) {
+          navigate(
+            `/verify-email?mode=google&email=${encodeURIComponent(outcome.user.email)}&sent=1`,
+            { replace: true }
+          );
+          return;
+        }
         onSuccess?.(outcome.user);
         return;
       }
@@ -60,7 +64,7 @@ export function GoogleButton({ selectedRole, onSuccess }: GoogleButtonProps) {
 
       setPendingCredential(null);
     },
-    [clearAuthError, loginWithGoogle, onSuccess, selectedRole]
+    [clearAuthError, loginWithGoogle, navigate, onSuccess, selectedRole]
   );
 
   credentialHandlerRef.current = handleGoogleCredential;
@@ -123,28 +127,22 @@ export function GoogleButton({ selectedRole, onSuccess }: GoogleButtonProps) {
       return;
     }
 
-    const trimmedPhone = phone.trim();
-    if (!trimmedPhone) {
-      setPhoneError('Phone number is required.');
-      return;
-    }
-    if (!INDIAN_PHONE_PATTERN.test(trimmedPhone)) {
-      setPhoneError('Enter a valid 10-digit Indian mobile number.');
-      return;
-    }
-
-    setPhoneError(undefined);
     clearAuthError();
 
     const outcome = await loginWithGoogle({
       credential: pendingCredential,
-      phone: trimmedPhone,
       role,
     });
 
     if (outcome.ok) {
       setPendingCredential(null);
-      setPhone('');
+      if (outcome.requiresEmailVerification && outcome.user) {
+        navigate(
+          `/verify-email?mode=google&email=${encodeURIComponent(outcome.user.email)}&sent=1`,
+          { replace: true }
+        );
+        return;
+      }
       onSuccess?.(outcome.user);
     } else if (!outcome.requiresRegistrationDetails) {
       setPendingCredential(null);
@@ -163,26 +161,11 @@ export function GoogleButton({ selectedRole, onSuccess }: GoogleButtonProps) {
             Complete your Google sign-up
           </p>
           <p className="mt-1 text-xs leading-relaxed text-[#8A6A5C]">
-            Your Google identity is verified. Add your mobile number and role to
-            finish creating your HRIDAYA account.
+            Your Google identity is confirmed. Select your role and we will
+            send a 6-digit HRIDAYA OTP to your Gmail address to complete
+            verification.
           </p>
         </div>
-
-        <Input
-          label="Phone number"
-          type="tel"
-          name="googlePhone"
-          autoComplete="tel"
-          placeholder="9876543210"
-          value={phone}
-          disabled={isLoading}
-          error={phoneError}
-          onChange={(e) => {
-            setPhone(e.target.value);
-            if (phoneError) setPhoneError(undefined);
-            clearAuthError();
-          }}
-        />
 
         <div className="w-full">
           <label
@@ -217,7 +200,6 @@ export function GoogleButton({ selectedRole, onSuccess }: GoogleButtonProps) {
             disabled={isLoading}
             onClick={() => {
               setPendingCredential(null);
-              setPhoneError(undefined);
               clearAuthError();
             }}
             className="flex-1"

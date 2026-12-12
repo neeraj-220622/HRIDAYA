@@ -11,6 +11,7 @@ import { OfficerProfilePage } from './pages/fo-profile';
 import { OfficerRegisterPage } from './pages/fo-register';
 import { OfficerReportDetailsPage } from './pages/fo-report-details';
 import { OfficerReportPreviewPage } from './pages/fo-report-preview';
+import { OfficerVerifyEmailPage } from './pages/fo-verify-email';
 import { OfficerVisitDetailsPage } from './pages/fo-visit-details';
 
 export default function App() {
@@ -18,6 +19,7 @@ export default function App() {
     <Routes>
       <Route path="/login" element={<OfficerLoginPage />} />
       <Route path="/register" element={<OfficerRegisterPage />} />
+      <Route path="/verify-email" element={<OfficerVerifyEmailPage />} />
 
       <Route element={<OfficerProtectedRoute />}>
         <Route path="/" element={<OfficerDashboardPage />} />

@@ -415,3 +415,45 @@ export async function fetchAdminReports(): Promise<
     return r.data.data;
   });
 }
+
+export type AdminSupportTicketStatus = 'OPEN' | 'IN_REVIEW' | 'RESOLVED';
+
+export interface AdminSupportTicket {
+  id: string;
+  userId: string;
+  userName: string;
+  userEmail: string;
+  userRole: string;
+  category: string;
+  subject: string;
+  message: string;
+  status: AdminSupportTicketStatus;
+  adminNotes?: string | null;
+  resolvedAt?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export async function fetchAdminSupportTickets(): Promise<
+  AdminApiResult<AdminSupportTicket[]>
+> {
+  return executeAdminRequest('/api/support/admin/tickets', async () => {
+    const r = await api.get<{ data: { tickets: AdminSupportTicket[] } }>(
+      '/support/admin/tickets'
+    );
+    return r.data.data.tickets ?? [];
+  });
+}
+
+export async function updateAdminSupportTicket(
+  ticketId: string,
+  payload: { status: AdminSupportTicketStatus; adminNotes?: string }
+): Promise<AdminApiResult<AdminSupportTicket>> {
+  return executeAdminRequest(`/api/support/admin/tickets/${ticketId}`, async () => {
+    const r = await api.patch<{ data: { ticket: AdminSupportTicket } }>(
+      `/support/admin/tickets/${ticketId}`,
+      payload
+    );
+    return r.data.data.ticket;
+  });
+}

@@ -32,6 +32,7 @@ import {
 import { Institution, InstitutionType } from '../models/institution.model';
 import { User } from '../models/user.model';
 import { toSafeUser } from './auth.service';
+import { issueAndSendVerificationEmail } from './emailVerification.service';
 import {
   canExecuteModelMethod,
   syncInstitutionVerificationTrackingFromCanonical,
@@ -1184,6 +1185,7 @@ export async function registerFieldOfficerProfile(
       authProvider: 'LOCAL',
       role: 'VERIFICATION_OFFICER',
       isActive: true,
+      emailVerified: false,
     });
     createdUserId = createdUser._id;
 
@@ -1219,32 +1221,40 @@ export async function registerFieldOfficerProfile(
       experienceCertificateDocument: docs.experienceCertificate,
     });
 
-  return {
-    user: toSafeUser(createdUser),
-    profile: {
-      id: createdProfile._id.toString(),
-      fullName: createdProfile.fullName,
-      dateOfBirth: createdProfile.dateOfBirth.toISOString(),
-      phone: createdProfile.phone,
-      address: createdProfile.address,
-      qualification: createdProfile.qualification,
-      experience: createdProfile.experience,
-      qualificationCertificateDocumentId:
-        createdProfile.qualificationCertificateDocumentId,
-      experienceCertificateDocumentId:
-        createdProfile.experienceCertificateDocumentId ?? null,
-      createdAt: createdProfile.createdAt.toISOString(),
-    },
-  };
-} catch (error) {
-  if (createdUserId) {
-    await User.deleteOne({ _id: createdUserId }).catch(() => undefined);
+
+    await issueAndSendVerificationEmail({
+      userId: createdUser._id.toString(),
+      email: createdUser.email,
+      name: createdUser.name,
+      role: createdUser.role,
+    });
+
+    return {
+      user: toSafeUser(createdUser),
+      profile: {
+        id: createdProfile._id.toString(),
+        fullName: createdProfile.fullName,
+        dateOfBirth: createdProfile.dateOfBirth.toISOString(),
+        phone: createdProfile.phone,
+        address: createdProfile.address,
+        qualification: createdProfile.qualification,
+        experience: createdProfile.experience,
+        qualificationCertificateDocumentId:
+          createdProfile.qualificationCertificateDocumentId,
+        experienceCertificateDocumentId:
+          createdProfile.experienceCertificateDocumentId ?? null,
+        createdAt: createdProfile.createdAt.toISOString(),
+      },
+    };
+  } catch (error) {
+    if (createdUserId) {
+      await User.deleteOne({ _id: createdUserId }).catch(() => undefined);
+    }
+    if (isMongoDuplicateKeyError(error)) {
+      throw new AppError('An account with this email already exists', 409);
+    }
+    throw error;
   }
-  if (isMongoDuplicateKeyError(error)) {
-    throw new AppError('An account with this email already exists', 409);
-  }
-  throw error;
-}
 }
 
 export async function getFieldOfficerProfile(officerId: string) {

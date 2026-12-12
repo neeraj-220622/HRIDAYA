@@ -4,6 +4,8 @@ export type InstitutionCategory = 'ORPHANAGE' | 'OLD_AGE_HOME';
 
 export type FoodCategory = 'COOKED_MEALS' | 'PACKED_FOOD' | 'RAW_INGREDIENTS';
 
+export type FoodPreference = 'Vegetarian' | 'Vegan' | 'Vegetarian & Non-Vegetarian';
+
 export type UrgencyLevel = 'HIGH' | 'MEDIUM' | 'LOW';
 
 export type QuantityUnit = 'Meals' | 'Kg' | 'Packs';
@@ -73,6 +75,9 @@ export interface FoodRequestItem {
   urgency: UrgencyLevel;
   needByLabel: string;
   needByIso: string;
+  foodPreference: FoodPreference;
+  requestAudience?: 'ANY_ELIGIBLE_RESTAURANT' | 'SPECIFIC_RESTAURANT' | null;
+  isDirectRequestToMe?: boolean;
   imageVariant: 'rice-curry' | 'sambar-rice' | 'idli-breakfast' | 'dry-rations' | 'packed-snacks';
 }
 
@@ -304,6 +309,8 @@ export interface MatchingInstitutionNeed {
   unit: string;
   urgency: 'HIGH' | 'MEDIUM' | 'LOW';
   requiredByDate: string;
+  requestAudience?: 'ANY_ELIGIBLE_RESTAURANT' | 'SPECIFIC_RESTAURANT' | null;
+  isDirectRequestToMe?: boolean;
   institutionDescription?: string;
   residentCapacity?: number | null;
   matchEvaluation?: MatchingNeedEvaluation;

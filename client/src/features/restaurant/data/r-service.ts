@@ -266,6 +266,9 @@ export function mapMatchingNeedToFoodRequestItem(
     urgency: need.urgency,
     needByLabel,
     needByIso: need.requiredByDate,
+    foodPreference: 'Vegetarian',
+    requestAudience: need.requestAudience ?? null,
+    isDirectRequestToMe: Boolean(need.isDirectRequestToMe),
     imageVariant,
   };
 }

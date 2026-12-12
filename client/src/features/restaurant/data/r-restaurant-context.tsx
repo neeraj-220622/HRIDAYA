@@ -11,6 +11,7 @@ import {
   getMyRestaurantApplication,
   parseAuthServiceError,
 } from '../../../services/auth.service';
+import { useAutoSync } from '../../../hooks/useAutoSync';
 import type { RestaurantApplicationSummary } from '../../../types/auth';
 import {
   getRestaurantApiErrorMessage,
@@ -125,7 +126,7 @@ export function RestaurantProvider({
   const [isSubmittingDonation, setIsSubmittingDonation] = useState(false);
   const [isSchedulingDelivery, setIsSchedulingDelivery] = useState(false);
 
-  const loadOperationalData = useCallback(async (approved: boolean) => {
+  const loadOperationalData = useCallback(async (approved: boolean, silent = false) => {
     if (!approved) {
       setOffers([]);
       setRequests([]);
@@ -134,7 +135,9 @@ export function RestaurantProvider({
       return;
     }
 
-    setIsLoadingWorkspace(true);
+    if (!silent) {
+      setIsLoadingWorkspace(true);
+    }
     setWorkspaceError(null);
     try {
       const [loadedOffers, loadedNeeds] = await Promise.all([
@@ -179,6 +182,10 @@ export function RestaurantProvider({
   useEffect(() => {
     void refreshRestaurant();
   }, [refreshRestaurant]);
+
+  useAutoSync(() => loadOperationalData(true, true), {
+    enabled: restaurant?.applicationStatus === 'APPROVED',
+  });
 
   const restaurantName =
     restaurant?.restaurantName?.trim() || 'Restaurant Partner';

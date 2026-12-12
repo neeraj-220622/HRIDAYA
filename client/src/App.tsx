@@ -1,4 +1,5 @@
 import { Navigate, Route, Routes } from 'react-router-dom';
+import { AppErrorBoundary } from './components/common/AppErrorBoundary';
 import { ToastProvider } from './components/notifications/ToastProvider';
 import { DonorDashboard, DonorOnboardingPage } from './features/donor/d-index';
 import { AdminVerificationPage } from './features/institution/i-AdminVerificationPage';
@@ -24,14 +25,17 @@ import { HealthStatus } from './pages/HealthStatus';
 import { Home } from './pages/Home';
 import { Login } from './pages/Login';
 import { Register } from './pages/Register';
+import { VerifyEmail } from './pages/VerifyEmail';
 import { ProtectedRoute } from './routes/ProtectedRoute';
 
 export default function App() {
   return (
-    <ToastProvider>
-      <Routes>
+    <AppErrorBoundary>
+      <ToastProvider>
+        <Routes>
       <Route path="/" element={<Home />} />
       <Route path="/register" element={<Register />} />
+      <Route path="/verify-email" element={<VerifyEmail />} />
       <Route path="/login" element={<Login />} />
       <Route path="/dev/health" element={<HealthStatus />} />
       <Route path="/health" element={<HealthStatus />} />
@@ -163,8 +167,9 @@ export default function App() {
         />
       </Route>
 
-      <Route path="*" element={<Navigate to="/" replace />} />
-    </Routes>
-    </ToastProvider>
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+      </ToastProvider>
+    </AppErrorBoundary>
   );
 }

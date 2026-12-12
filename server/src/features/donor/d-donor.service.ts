@@ -28,7 +28,10 @@ import {
   type Coordinates,
 } from '../../services/location.service';
 import { expireOverdueNeeds } from '../../services/needExpiry.service';
-import { serializePickupCoordination } from '../../services/pickupCoordination.service';
+import {
+  resolveCanonicalFulfillmentMethod,
+  serializePickupCoordination,
+} from '../../services/pickupCoordination.service';
 import { notifyInstitutionRepresentatives } from '../notifications/notification.service';
 import type { IPickupCoordination } from '../../models/pickupCoordination.subschema';
 import {
@@ -398,7 +401,13 @@ function serializeDonation(doc: DonationDocument) {
       'donation',
       doc._id.toString(),
       normalizedStatus,
-      doc.pickupCoordination
+      doc.pickupCoordination,
+      resolveCanonicalFulfillmentMethod({
+        targetType: 'donation',
+        preferredDeliveryMethod: doc.preferredDeliveryMethod,
+        method: doc.method,
+        confirmedMethod: doc.pickupCoordination?.confirmedDetails?.method,
+      })
     ),
     createdAt: doc.createdAt,
     updatedAt: doc.updatedAt,
@@ -610,6 +619,7 @@ export async function getDonorWorkspaceData(
           status: { $in: ['ACTIVE', 'PARTIALLY_FULFILLED'] },
           remainingQuantity: { $gt: 0 },
           institutionId: { $in: approvedInstIds },
+          requestAudience: { $ne: 'SPECIFIC_RESTAURANT' },
         }).sort({ createdAt: -1 })
       : [];
   const needsDocs = rawNeedsDocs.filter(
@@ -721,6 +731,7 @@ export async function listDonorNeeds(
     status: { $in: ['ACTIVE', 'PARTIALLY_FULFILLED'] },
     remainingQuantity: { $gt: 0 },
     institutionId: { $in: approvedInstIds },
+    requestAudience: { $ne: 'SPECIFIC_RESTAURANT' },
   };
 
   if (filters.category) {
@@ -782,7 +793,7 @@ export async function getNeedById(
   }
 
   const need = await NeedModel.findById(needId);
-  if (!need || need.status === 'CLOSED') {
+  if (!need || need.status === 'CLOSED' || need.requestAudience === 'SPECIFIC_RESTAURANT') {
     throw new AppError('Need not found', 404);
   }
 
@@ -1092,8 +1103,11 @@ export async function createDonation(
           : await needQuery
       ) as NeedDocument | null;
 
-      if (!need) {
-        throw new AppError('Need not found', 404);
+      if (!need || need.requestAudience === 'SPECIFIC_RESTAURANT') {
+        throw new AppError(
+          need ? 'This request is directed to a specific restaurant' : 'Need not found',
+          need ? 403 : 404
+        );
       }
 
       if (isNeedExpiredAt(need)) {
