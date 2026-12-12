@@ -3,6 +3,9 @@ import type { UserRole } from '../../models/user.model';
 
 export const SUPPORT_TICKET_STATUSES = ['OPEN', 'IN_REVIEW', 'RESOLVED'] as const;
 export type SupportTicketStatus = (typeof SUPPORT_TICKET_STATUSES)[number];
+export const SUPPORT_EMAIL_NOTIFICATION_STATUSES = ['PENDING', 'SENT', 'FAILED'] as const;
+export type SupportEmailNotificationStatus =
+  (typeof SUPPORT_EMAIL_NOTIFICATION_STATUSES)[number];
 
 export interface ISupportTicket {
   userId: Types.ObjectId;
@@ -13,6 +16,9 @@ export interface ISupportTicket {
   subject: string;
   message: string;
   status: SupportTicketStatus;
+  emailNotificationStatus: SupportEmailNotificationStatus;
+  emailNotificationErrorCode?: string | null;
+  emailNotificationAttemptedAt?: Date | null;
   adminNotes?: string | null;
   resolvedAt?: Date | null;
   createdAt: Date;
@@ -42,6 +48,14 @@ const supportTicketSchema = new Schema<ISupportTicket>(
       default: 'OPEN',
       index: true,
     },
+    emailNotificationStatus: {
+      type: String,
+      required: true,
+      enum: SUPPORT_EMAIL_NOTIFICATION_STATUSES,
+      default: 'PENDING',
+    },
+    emailNotificationErrorCode: { type: String, default: null },
+    emailNotificationAttemptedAt: { type: Date, default: null },
     adminNotes: { type: String, trim: true, default: null },
     resolvedAt: { type: Date, default: null },
   },

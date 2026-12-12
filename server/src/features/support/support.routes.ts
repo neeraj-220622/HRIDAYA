@@ -13,7 +13,12 @@ import {
 
 const createTicketSchema = z.object({
   category: z.string().trim().min(2, 'Category is required').max(80),
-  subject: z.string().trim().min(3, 'Subject must be at least 3 characters').max(140),
+  subject: z
+    .string()
+    .trim()
+    .min(3, 'Subject must be at least 3 characters')
+    .max(140)
+    .refine((subject) => !/[\r\n]/.test(subject), 'Subject must be a single line'),
   message: z
     .string()
     .trim()
@@ -38,9 +43,12 @@ router.post(
       userId: req.user.id,
       ...input,
     });
+    const emailConfirmed = ticket.emailNotificationStatus === 'SENT';
     res.status(201).json({
       success: true,
-      message: 'Support request submitted successfully',
+      message: emailConfirmed
+        ? 'Support request submitted. Its notification was accepted by the configured email provider.'
+        : 'Support request received, but its email notification could not be confirmed.',
       data: { ticket },
     });
   })

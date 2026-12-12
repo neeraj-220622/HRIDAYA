@@ -76,6 +76,11 @@ const envSchema = z.object({
     .trim()
     .optional()
     .transform((val) => (val && val.length > 0 ? val : 'HRIDAYA <no-reply@hridaya.org>')),
+  SUPPORT_EMAIL: z
+    .string()
+    .trim()
+    .email('SUPPORT_EMAIL must be a valid email address')
+    .default('Hridayasupport@gmail.com'),
   SMTP_HOST: z
     .string()
     .trim()

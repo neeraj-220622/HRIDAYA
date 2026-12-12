@@ -11,7 +11,7 @@
     "seed:field-officer": "tsx src/scripts/seedFieldOfficer.ts",
     "seed:qa": "tsx src/features/dev-test/seed-qa-accounts.ts",
     "migrate:docs-gridfs": "tsx src/scripts/migrate-private-documents-gridfs.ts",
-    "test": "tsx --test tests/models.test.ts tests/auth.test.ts tests/institution/i-institution.test.ts tests/donor/d-donor.test.ts tests/restaurant.test.ts tests/restaurant/r-food-offers.test.ts tests/admin/a-admin.test.ts tests/fieldOfficer.test.ts tests/fieldOfficerAuth.test.ts tests/sharedDocumentStorage.test.ts tests/integration-workflows.test.ts tests/deliveryWorkflow.test.ts tests/targetedFoodRequest.test.ts"
+    "test": "tsx --test tests/models.test.ts tests/auth.test.ts tests/institution/i-institution.test.ts tests/donor/d-donor.test.ts tests/restaurant.test.ts tests/restaurant/r-food-offers.test.ts tests/admin/a-admin.test.ts tests/fieldOfficer.test.ts tests/fieldOfficerAuth.test.ts tests/sharedDocumentStorage.test.ts tests/integration-workflows.test.ts tests/deliveryWorkflow.test.ts tests/targetedFoodRequest.test.ts tests/supportEmail.test.ts"
   },
   "private": true,
   "dependencies": {
