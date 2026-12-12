@@ -9,6 +9,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
+import { OfficerBackgroundBubbles } from '../components/fo-background-bubbles';
 import { useAuth } from '../context/AuthContext';
 
 export function OfficerLoginPage() {
@@ -44,13 +45,7 @@ export function OfficerLoginPage() {
 
   return (
     <div className="relative flex min-h-screen flex-col items-center justify-center overflow-x-hidden bg-[#F6E8DF] px-4 py-10 text-[#2B1A12]">
-      <div
-        aria-hidden="true"
-        className="pointer-events-none fixed inset-0 z-0 overflow-hidden"
-      >
-        <span className="absolute -left-24 top-12 h-72 w-72 rounded-full bg-[#E9B68F]/35" />
-        <span className="absolute -bottom-24 -right-16 h-80 w-80 rounded-full bg-[#E9B68F]/30" />
-      </div>
+      <OfficerBackgroundBubbles />
 
       <div className="relative z-10 w-full max-w-md rounded-[28px] border border-[#EBD4C6] bg-[#FCF4EE]/95 p-7 shadow-[0_10px_32px_rgba(58,32,22,0.10)] backdrop-blur-sm sm:p-8">
         <div className="flex items-center gap-3">

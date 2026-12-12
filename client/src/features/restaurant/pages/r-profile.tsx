@@ -10,6 +10,7 @@ import {
   HelpCircle,
   LogOut,
   RefreshCw,
+  ShieldCheck,
   Settings,
   Store,
 } from 'lucide-react';
@@ -19,7 +20,7 @@ import { useAuth } from '../../../context/AuthContext';
 import { RestaurantShell } from '../components/r-shell';
 import { useRestaurant } from '../data/r-restaurant-context';
 
-type ProfileSectionKey = 'DETAILS' | 'DOCS' | 'ACCOUNT' | 'HELP';
+type ProfileSectionKey = 'DETAILS' | 'DOCS' | 'ACCOUNT' | 'HELP' | 'SECURITY';
 
 export function RestaurantProfilePage() {
   const navigate = useNavigate();
@@ -66,7 +67,7 @@ export function RestaurantProfilePage() {
       subtitle="Business details and verification status from your HRIDAYA restaurant record."
       backTo={basePath}
     >
-      <div className="mx-auto max-w-xl space-y-5">
+      <div className="mx-auto max-w-xl space-y-5 pb-20 lg:pb-0">
         {restaurantError && (
           <div
             role="alert"
@@ -320,14 +321,46 @@ export function RestaurantProfilePage() {
               )}
             </div>
 
-            <button
-              type="button"
-              onClick={handleLogout}
-              className="flex w-full items-center gap-3 p-4 text-left text-sm font-bold text-[#A8382A] transition-colors hover:bg-[#A8382A]/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A8382A] sm:px-5"
-            >
-              <LogOut className="h-5 w-5 shrink-0" aria-hidden="true" />
-              <span>Logout</span>
-            </button>
+            <div>
+              <button
+                type="button"
+                aria-expanded={openSection === 'SECURITY'}
+                onClick={() => toggleSection('SECURITY')}
+                className="flex w-full items-center justify-between gap-3 p-4 text-left transition-colors hover:bg-[#F6E8DF]/65 sm:px-5"
+              >
+                <span className="flex items-center gap-3">
+                  <ShieldCheck className="h-5 w-5 shrink-0 text-[#B85F38]" aria-hidden="true" />
+                  <span>
+                    <span className="block text-sm font-bold text-[#2B1A12]">
+                      Account &amp; Security
+                    </span>
+                    <span className="block text-xs text-[#8A6A5C]">
+                      Manage your active HRIDAYA session
+                    </span>
+                  </span>
+                </span>
+                {openSection === 'SECURITY' ? (
+                  <ChevronDown className="h-4 w-4 text-[#8A6A5C]" aria-hidden="true" />
+                ) : (
+                  <ChevronRight className="h-4 w-4 text-[#8A6A5C]" aria-hidden="true" />
+                )}
+              </button>
+              {openSection === 'SECURITY' && (
+                <div className="flex flex-wrap items-center justify-between gap-3 bg-[#F6E8DF]/60 px-5 pb-5 pt-2">
+                  <p className="text-xs text-[#8A6A5C]">
+                    Sign out of this restaurant account on this device.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={handleLogout}
+                    className="inline-flex items-center gap-1.5 rounded-full bg-[#3A2016] px-4 py-2 text-xs font-semibold text-[#FCF4EE] transition-colors hover:bg-[#B85F38] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B85F38]"
+                  >
+                    <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+                    Logout
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
         </section>
       </div>

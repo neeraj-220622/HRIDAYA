@@ -14,6 +14,7 @@ import {
   User,
 } from 'lucide-react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
+import { OfficerBackgroundBubbles } from '../components/fo-background-bubbles';
 import { useAuth } from '../context/AuthContext';
 import { parseApiError } from '../services/api';
 import { registerFieldOfficerAccount } from '../services/fieldOfficer.service';
@@ -233,13 +234,7 @@ export function OfficerRegisterPage() {
 
   return (
     <div className="relative min-h-screen overflow-x-hidden bg-[#F6E8DF] px-4 py-8 text-[#2B1A12] sm:py-12">
-      <div
-        aria-hidden="true"
-        className="pointer-events-none fixed inset-0 z-0 overflow-hidden"
-      >
-        <span className="absolute -left-24 top-12 h-72 w-72 rounded-full bg-[#E9B68F]/35" />
-        <span className="absolute -bottom-24 -right-16 h-80 w-80 rounded-full bg-[#E9B68F]/30" />
-      </div>
+      <OfficerBackgroundBubbles />
 
       <div className="relative z-10 mx-auto w-full max-w-3xl rounded-[28px] border border-[#EBD4C6] bg-[#FCF4EE]/95 p-6 shadow-[0_10px_32px_rgba(58,32,22,0.10)] backdrop-blur-sm sm:p-9">
         <div className="flex flex-wrap items-center justify-between gap-3">

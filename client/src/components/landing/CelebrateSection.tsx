@@ -1,7 +1,35 @@
 import { ArrowRight, Cake, Gift, Heart } from 'lucide-react';
 import { Button } from '../common/Button';
+import {
+  InteractiveBubbleField,
+  type InteractiveBubbleSpec,
+} from '../common/InteractiveBubbleField';
 import { scrollToSection } from '../layout/Navbar';
 import { createBubbleHoverHandlers } from '../../utils/bubbleFloat';
+import { LandingDoodleArt } from './LandingDoodleArt';
+
+const CELEBRATE_SECTION_BUBBLES: ReadonlyArray<InteractiveBubbleSpec> = [
+  {
+    className: 'top-10 right-[8%] h-20 w-20 rounded-[48%_52%_44%_56%] bg-[#E9B68F]/30',
+    xPct: 90,
+    yPct: 18,
+    depth: 1.3,
+    ampX: 12,
+    ampY: 13,
+    speed: 0.48,
+    phase: 0.7,
+  },
+  {
+    className: 'bottom-8 left-[6%] h-14 w-14 rounded-full bg-[#B85F38]/16',
+    xPct: 8,
+    yPct: 82,
+    depth: 1.4,
+    ampX: 11,
+    ampY: 11,
+    speed: 0.56,
+    phase: 2.3,
+  },
+];
 
 export function CelebrateSection() {
   const bubbleHandlers = createBubbleHoverHandlers();
@@ -9,9 +37,15 @@ export function CelebrateSection() {
   return (
     <section
       id="celebrate-with-purpose"
-      className="bg-[#F6E8DF] py-16 sm:py-20 lg:py-24 border-b border-[#EBD4C6]"
+      className="relative overflow-hidden bg-[#F6E8DF] py-16 sm:py-20 lg:py-24 border-b border-[#EBD4C6]"
     >
-      <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
+      <InteractiveBubbleField
+        positionMode="absolute"
+        showRipples={false}
+        specs={CELEBRATE_SECTION_BUBBLES}
+      />
+      <LandingDoodleArt section="celebrate" />
+      <div className="relative z-10 mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
         <div
           {...bubbleHandlers}
           className="hridaya-card-interactive relative overflow-hidden rounded-[28px] border border-[#EBD4C6] bg-[#FCF4EE] p-7 shadow-[0_2px_10px_rgba(80,40,20,0.08)] sm:p-10 lg:p-12"

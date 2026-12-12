@@ -13,9 +13,39 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { Button } from '../common/Button';
+import {
+  InteractiveBubbleField,
+  type InteractiveBubbleSpec,
+} from '../common/InteractiveBubbleField';
 import { AUTH_LEFT_COPY, AuthPanel, type AuthMode } from '../auth/AuthPanel';
 import { scrollToSection } from '../layout/Navbar';
 import { createBubbleHoverHandlers, stopCardBubbles } from '../../utils/bubbleFloat';
+import { LandingDoodleArt } from './LandingDoodleArt';
+
+const HERO_SECTION_BUBBLES: ReadonlyArray<InteractiveBubbleSpec> = [
+  {
+    className:
+      '-bottom-16 -left-20 h-52 w-52 rounded-[46%_54%_50%_50%] bg-[#F2D9C9]/80',
+    xPct: 6,
+    yPct: 86,
+    depth: 1.15,
+    ampX: 12,
+    ampY: 14,
+    speed: 0.44,
+    phase: 0.5,
+  },
+  {
+    className:
+      'top-[16%] left-[38%] hidden h-12 w-12 rounded-full bg-[#E9B68F]/35 md:block',
+    xPct: 40,
+    yPct: 18,
+    depth: 1.4,
+    ampX: 10,
+    ampY: 12,
+    speed: 0.58,
+    phase: 1.9,
+  },
+];
 
 const MAX_TILT_DEG = 4;
 const MAX_BG_SHIFT_X = 14;
@@ -243,12 +273,14 @@ export function HeroSection({
         aria-hidden="true"
         className="hero-bg-parallax pointer-events-none absolute -top-24 -right-24 h-72 w-72 rounded-[50%_40%_60%_45%] bg-[#EBC9B4]/75 sm:h-96 sm:w-96"
       />
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute -bottom-16 -left-20 h-52 w-52 rounded-[46%_54%_50%_50%] bg-[#F2D9C9]/80"
+      <InteractiveBubbleField
+        positionMode="absolute"
+        showRipples={false}
+        specs={HERO_SECTION_BUBBLES}
       />
+      <LandingDoodleArt section="hero" />
 
-      <div className="relative mx-auto grid max-w-6xl grid-cols-1 items-center gap-10 px-4 py-14 sm:px-6 sm:py-20 lg:grid-cols-12 lg:gap-12 lg:px-8 lg:py-24">
+      <div className="relative z-10 mx-auto grid max-w-6xl grid-cols-1 items-center gap-10 px-4 py-14 sm:px-6 sm:py-20 lg:grid-cols-12 lg:gap-12 lg:px-8 lg:py-24">
         {/* Left Column: Dual-Layer Smooth Text Crossfade */}
         <div className="lg:col-span-7">
           <div className="grid items-center">
