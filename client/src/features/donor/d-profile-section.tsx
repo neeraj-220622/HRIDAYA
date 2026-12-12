@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { Button } from '../../components/common/Button';
+import { HelpSupportPanel } from '../../components/common/HelpSupportPanel';
 import type { AuthUser } from '../../types/auth';
 import type { DonorOnboardingProfile } from './d-donor.types';
 
@@ -287,9 +288,14 @@ export function DonorProfileSection({
           </button>
 
           {activePanel === 'help' && (
-            <div className="bg-[#F6E8DF]/65 px-5 py-3.5 text-xs leading-relaxed text-[#8A6A5C]">
-              HRIDAYA connects verified orphanages and old-age homes with donors.
-              Official support channels will be listed prior to production launch.
+            <div className="bg-[#F6E8DF]/65 px-5 py-4">
+              <HelpSupportPanel
+                role={
+                  user?.role === 'COMMUNITY_REPRESENTATIVE'
+                    ? 'COMMUNITY_REPRESENTATIVE'
+                    : 'DONOR'
+                }
+              />
             </div>
           )}
         </div>

@@ -116,20 +116,35 @@ export function RestaurantsPage() {
     >
   ) => {
     if (!selected) return;
-    if (!remarks.trim()) {
-      setFeedback('Enter review remarks before confirming.');
+    const trimmed = remarks.trim();
+    if (decision === 'CORRECTIONS_REQUIRED' && !trimmed) {
+      setFeedback('Enter review remarks before requesting corrections.');
       return;
     }
+    const remarksPayload =
+      trimmed ||
+      (decision === 'APPROVED'
+        ? 'Approved by Admin after document verification.'
+        : 'Rejected by Admin after document verification.');
+
     setIsMutating(true);
     setFeedback(null);
     const res = await submitRestaurantDecision(selected.id, {
       decision,
-      remarks: remarks.trim(),
+      remarks: remarksPayload,
     });
     if (res.status === 'LIVE' && res.data) {
+      const updated = res.data;
       setRestaurants((prev) =>
-        prev.map((r) => (r.id === res.data!.id ? res.data! : r))
+        prev.map((r) => (r.id === updated.id ? updated : r))
       );
+      setSelectedId(updated.id);
+      if (
+        filterStatus !== 'ALL' &&
+        filterStatus !== updated.applicationStatus
+      ) {
+        setFilterStatus('ALL');
+      }
       setRemarks('');
       setFeedback(`Restaurant updated to ${decision}.`);
     } else {
@@ -206,7 +221,11 @@ export function RestaurantsPage() {
                 const isSelected = selected?.id === rest.id;
                 return (
                   <li key={rest.id} className="relative overflow-hidden">
-                    <DecisionWatermark status={rest.applicationStatus} compact />
+                    <DecisionWatermark
+                      key={`rest-card-wm-${rest.id}-${rest.applicationStatus}`}
+                      status={rest.applicationStatus}
+                      compact
+                    />
                     <button
                       type="button"
                       onClick={() => handleSelectRestaurant(rest.id)}
@@ -239,7 +258,10 @@ export function RestaurantsPage() {
               ref={inspectorRef}
               className="relative scroll-mt-24 space-y-5 overflow-hidden rounded-2xl border border-[#EBD4C6] bg-[#FCF4EE] p-4 sm:p-6 xl:sticky xl:top-20 xl:col-span-7"
             >
-              <DecisionWatermark status={selected.applicationStatus} />
+              <DecisionWatermark
+                key={`rest-detail-wm-${selected.id}-${selected.applicationStatus}`}
+                status={selected.applicationStatus}
+              />
               <div className="relative z-10 flex flex-wrap items-start justify-between gap-3 border-b border-[#EBD4C6] pb-4">
                 <div>
                   <h2 className="font-display text-2xl text-[#2B1A12]">
@@ -359,10 +381,10 @@ export function RestaurantsPage() {
                   <Button
                     variant="primary"
                     icon={CheckCircle2}
-                    disabled={isMutating}
+                    disabled={isMutating || selected.applicationStatus === 'APPROVED'}
                     onClick={() => void handleDecision('APPROVED')}
                   >
-                    Approve
+                    {selected.applicationStatus === 'APPROVED' ? 'Approved' : 'Approve'}
                   </Button>
                   <Button
                     variant="secondary"
@@ -374,10 +396,10 @@ export function RestaurantsPage() {
                   <Button
                     variant="danger"
                     icon={XCircle}
-                    disabled={isMutating}
+                    disabled={isMutating || selected.applicationStatus === 'REJECTED'}
                     onClick={() => void handleDecision('REJECTED')}
                   >
-                    Reject
+                    {selected.applicationStatus === 'REJECTED' ? 'Rejected' : 'Reject'}
                   </Button>
                 </div>
               </div>

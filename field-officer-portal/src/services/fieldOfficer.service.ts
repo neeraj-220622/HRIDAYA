@@ -9,6 +9,7 @@ import type {
   EvidenceItem,
   InspectionHistoryItem,
   InspectionReportDetail,
+  OfficerProfileResponse,
   OfficerUser,
   VisitWorkspace,
 } from '../types/fieldOfficer';
@@ -32,6 +33,38 @@ export async function verifyOfficerSession(token: string): Promise<OfficerUser> 
     headers: { Authorization: `Bearer ${token}` },
   });
   return res.data.data.user;
+}
+
+export async function fetchOfficerProfile(): Promise<OfficerProfileResponse> {
+  const res = await api.get<{ success: boolean; data: OfficerProfileResponse }>(
+    '/field-officer/profile'
+  );
+  return res.data.data;
+}
+
+export async function updateOfficerProfile(payload: {
+  name?: string;
+  phone?: string;
+  address?: {
+    houseAndStreet?: string;
+    city?: string;
+    district?: string;
+    state?: string;
+    pinCode?: string;
+  };
+}): Promise<OfficerProfileResponse> {
+  const res = await api.patch<{ success: boolean; data: OfficerProfileResponse }>(
+    '/field-officer/profile',
+    payload
+  );
+  return res.data.data;
+}
+
+export async function fetchOfficerOwnDocumentBlob(documentId: string): Promise<Blob> {
+  const res = await api.get<Blob>(`/field-officer/profile/documents/${documentId}`, {
+    responseType: 'blob',
+  });
+  return res.data;
 }
 
 export async function fetchOfficerDashboard(): Promise<DashboardData> {
@@ -234,4 +267,65 @@ export async function registerFieldOfficerAccount(formData: FormData): Promise<{
     message: res.data.message,
     user: res.data.data.user,
   };
+}
+
+export async function verifyOfficerEmailApi(payload: {
+  email?: string;
+  otp?: string;
+  token?: string;
+}): Promise<{ message: string; email: string }> {
+  const res = await api.post<{
+    success: boolean;
+    message: string;
+    data: { user: { email: string } };
+  }>('/auth/verify-email', payload);
+  return {
+    message: res.data.message,
+    email: res.data.data.user.email,
+  };
+}
+
+export async function resendOfficerVerificationApi(email: string): Promise<{
+  message: string;
+  cooldownSeconds: number;
+}> {
+  const res = await api.post<{
+    success: boolean;
+    message: string;
+    data: { cooldownSeconds: number };
+  }>('/auth/resend-verification', { email });
+  return {
+    message: res.data.message,
+    cooldownSeconds: res.data.data.cooldownSeconds ?? 60,
+  };
+}
+
+export interface OfficerSupportTicket {
+  id: string;
+  category: string;
+  subject: string;
+  message: string;
+  status: 'OPEN' | 'IN_REVIEW' | 'RESOLVED';
+  adminNotes: string | null;
+  createdAt: string;
+}
+
+export async function fetchMyOfficerSupportTicketsApi(): Promise<OfficerSupportTicket[]> {
+  const res = await api.get<{
+    success: boolean;
+    data: { tickets: OfficerSupportTicket[] };
+  }>('/support/tickets/my');
+  return res.data.data.tickets ?? [];
+}
+
+export async function createOfficerSupportTicketApi(payload: {
+  category: string;
+  subject: string;
+  message: string;
+}): Promise<OfficerSupportTicket> {
+  const res = await api.post<{
+    success: boolean;
+    data: { ticket: OfficerSupportTicket };
+  }>('/support/tickets', payload);
+  return res.data.data.ticket;
 }

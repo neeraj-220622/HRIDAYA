@@ -6,6 +6,7 @@ import {
   getAssignments,
   getDashboard,
   getHistory,
+  getProfile,
   getReportDetail,
   getVisit,
   registerFieldOfficer,
@@ -13,8 +14,10 @@ import {
   startVisit,
   streamEvidenceFile,
   streamInstitutionDocument,
+  streamOwnProfileDocument,
   submitReport,
   updateChecklist,
+  updateProfile,
   uploadEvidence,
 } from '../controllers/fieldOfficer.controller';
 import { authenticate, authorizeRoles } from '../middleware/auth.middleware';
@@ -30,6 +33,10 @@ router.post(
 );
 
 router.use(authenticate, authorizeRoles('VERIFICATION_OFFICER'));
+
+router.get('/profile', getProfile);
+router.patch('/profile', updateProfile);
+router.get('/profile/documents/:documentId', streamOwnProfileDocument);
 
 router.get('/dashboard', getDashboard);
 router.get('/assignments', getAssignments);

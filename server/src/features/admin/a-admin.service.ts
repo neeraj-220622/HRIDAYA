@@ -22,6 +22,10 @@ import {
   openPrivateBinaryForDelivery,
 } from '../../services/privateDocumentStorage.service';
 import { syncInstitutionVerificationTrackingFromCanonical } from '../../services/canonicalVerification.service';
+import {
+  createNotificationSafe,
+  notifyInstitutionRepresentatives,
+} from '../notifications/notification.service';
 import { InstitutionDocumentModel } from '../institution/i-institution-document.model';
 import { NeedModel } from '../institution/i-need.model';
 import { FoodOffer } from '../restaurant/r-food-offer.model';
@@ -1041,7 +1045,7 @@ export async function assignFieldOfficerToInstitution(
   const visitPurpose =
     input.visitPurpose ?? (priorCount > 0 ? 'REINSPECTION' : 'INITIAL_VERIFICATION');
 
-  await InspectionAssignment.create({
+  const createdAssignment = await InspectionAssignment.create({
     institutionId: instObjectId,
     officerId: officerObjectId,
     assignedBy: new Types.ObjectId(actor.id),
@@ -1081,6 +1085,34 @@ export async function assignFieldOfficerToInstitution(
   await syncInstitutionVerificationTrackingFromCanonical(instObjectId, {
     resetRescheduleFlags: true,
   });
+
+  const assignmentIdStr = createdAssignment._id.toString();
+  const scheduledDateLabel = formatDateLabel(input.scheduledVisitAt);
+  const purposeLabel = visitPurpose.replace(/_/g, ' ').toLowerCase();
+
+  await Promise.all([
+    createNotificationSafe({
+      recipientUserId: officerObjectId,
+      eventKey: `inspection-assigned:${assignmentIdStr}:${officerObjectId.toString()}`,
+      eventType: 'INSPECTION_ASSIGNED',
+      toastType: 'INFO',
+      title: 'New Inspection Assigned',
+      message: `You have been assigned to inspect ${inst.name} (${purposeLabel}) on ${scheduledDateLabel}.`,
+      relatedAssignmentId: createdAssignment._id,
+      relatedInstitutionId: instObjectId,
+      destinationPath: `/assignments/${assignmentIdStr}`,
+    }),
+    notifyInstitutionRepresentatives(instObjectId, (uid) => ({
+      eventKey: `inst-inspection-assigned:${assignmentIdStr}:${uid}`,
+      eventType: 'INSPECTION_ASSIGNED',
+      toastType: 'INFO',
+      title: 'Verification Visit Scheduled',
+      message: `Field officer ${officer.name} has been assigned for physical inspection on ${scheduledDateLabel}.`,
+      relatedAssignmentId: createdAssignment._id,
+      relatedInstitutionId: instObjectId,
+      destinationPath: '/institution/pending',
+    })),
+  ]);
 
   const hydrated = (await Institution.findById(
     instObjectId
@@ -1163,6 +1195,57 @@ export async function decideInstitutionApplication(
         : undefined,
     resetRescheduleFlags: input.decision === 'REINSPECTION_REQUESTED',
   });
+
+  const [latestAssignment, latestReport] = await Promise.all([
+    InspectionAssignment.findOne({ institutionId: instObjectId })
+      .sort({ visitNumber: -1, createdAt: -1 })
+      .select('_id officerId')
+      .lean()
+      .catch(() => null),
+    InspectionReport.findOne({ institutionId: instObjectId })
+      .sort({ submittedAt: -1, createdAt: -1 })
+      .select('_id officerId')
+      .lean()
+      .catch(() => null),
+  ]);
+
+  const targetOfficerId =
+    latestAssignment?.officerId ??
+    latestReport?.officerId ??
+    inst.verificationTracking?.assignedOfficerId;
+
+  if (targetOfficerId) {
+    const decisionStamp = Date.now();
+    if (input.decision === 'REINSPECTION_REQUESTED') {
+      await createNotificationSafe({
+        recipientUserId: targetOfficerId,
+        eventKey: `reinspection-requested:${instObjectId.toString()}:${decisionStamp}`,
+        eventType: 'REINSPECTION_REQUESTED',
+        toastType: 'WARNING',
+        title: 'Re-inspection Requested',
+        message: `Admin requested physical re-inspection for ${inst.name}. ${input.remarks}`,
+        relatedAssignmentId: latestAssignment?._id ?? null,
+        relatedInstitutionId: instObjectId,
+        destinationPath: latestAssignment?._id
+          ? `/assignments/${latestAssignment._id.toString()}`
+          : '/assignments',
+      });
+    } else {
+      await createNotificationSafe({
+        recipientUserId: targetOfficerId,
+        eventKey: `admin-review:${instObjectId.toString()}:${input.decision}:${decisionStamp}`,
+        eventType: 'INSPECTION_REPORT_REVIEWED',
+        toastType: input.decision === 'APPROVED' ? 'SUCCESS' : 'INFO',
+        title: 'Admin Review Completed',
+        message: `Admin marked ${inst.name} as ${input.decision.replace(/_/g, ' ').toLowerCase()} following inspection review.`,
+        relatedAssignmentId: latestAssignment?._id ?? null,
+        relatedInstitutionId: instObjectId,
+        destinationPath: latestReport?._id
+          ? `/history/${latestReport._id.toString()}`
+          : '/history',
+      });
+    }
+  }
 
   const hydrated = (await Institution.findById(
     instObjectId
@@ -1592,6 +1675,7 @@ export async function reassignInspection(
   }
 
   const prevStatus = assignment.status;
+  const previousOfficerId = assignment.officerId.toString();
   const rescheduledDate = new Date(input.scheduledAt);
   assignment.officerId = officerObjectId;
   assignment.scheduledAt = rescheduledDate;
@@ -1643,6 +1727,50 @@ export async function reassignInspection(
     { resetRescheduleFlags: true }
   );
 
+  const assignmentIdStr = assignment._id.toString();
+  const instName = inst?.name ?? 'Institution';
+  const scheduledDateLabel = formatDateLabel(input.scheduledAt);
+  const eventStamp = Date.now();
+
+  if (previousOfficerId !== officerObjectId.toString()) {
+    await Promise.all([
+      createNotificationSafe({
+        recipientUserId: officerObjectId,
+        eventKey: `inspection-reassigned-in:${assignmentIdStr}:${officerObjectId.toString()}:${eventStamp}`,
+        eventType: 'INSPECTION_ASSIGNED',
+        toastType: 'INFO',
+        title: 'New Inspection Assigned',
+        message: `Admin assigned you to inspect ${instName} on ${scheduledDateLabel}.`,
+        relatedAssignmentId: assignment._id,
+        relatedInstitutionId: assignment.institutionId,
+        destinationPath: `/assignments/${assignmentIdStr}`,
+      }),
+      createNotificationSafe({
+        recipientUserId: previousOfficerId,
+        eventKey: `inspection-reassigned-out:${assignmentIdStr}:${previousOfficerId}:${eventStamp}`,
+        eventType: 'INSPECTION_REASSIGNED',
+        toastType: 'WARNING',
+        title: 'Inspection Assignment Reassigned',
+        message: `Your inspection assignment for ${instName} was reassigned to ${officer.name}.`,
+        relatedAssignmentId: assignment._id,
+        relatedInstitutionId: assignment.institutionId,
+        destinationPath: '/assignments',
+      }),
+    ]);
+  } else {
+    await createNotificationSafe({
+      recipientUserId: officerObjectId,
+      eventKey: `inspection-rescheduled:${assignmentIdStr}:${rescheduledDate.toISOString()}:${eventStamp}`,
+      eventType: 'INSPECTION_RESCHEDULED',
+      toastType: 'INFO',
+      title: 'Inspection Visit Rescheduled',
+      message: `Admin rescheduled your inspection for ${instName} to ${scheduledDateLabel}.`,
+      relatedAssignmentId: assignment._id,
+      relatedInstitutionId: assignment.institutionId,
+      destinationPath: `/assignments/${assignmentIdStr}`,
+    });
+  }
+
   return {
     id: assignment._id.toString(),
     institutionId: assignment.institutionId.toString(),
@@ -1682,7 +1810,7 @@ export async function listPlatformUsers(query: {
     id: u._id.toString(),
     name: u.name,
     email: u.email,
-    phone: u.phone,
+    phone: u.phone ?? null,
     role: u.role,
     authProvider: u.authProvider ?? 'LOCAL',
     isActive: Boolean(u.isActive),
@@ -1737,7 +1865,7 @@ export async function updatePlatformUserStatus(
     id: target._id.toString(),
     name: target.name,
     email: target.email,
-    phone: target.phone,
+    phone: target.phone ?? null,
     role: target.role,
     authProvider: target.authProvider ?? 'LOCAL',
     isActive: Boolean(target.isActive),

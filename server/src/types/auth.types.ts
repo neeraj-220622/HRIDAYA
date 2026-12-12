@@ -18,6 +18,7 @@ export interface SafeUserDto {
   name: string;
   email: string;
   role: UserRole;
+  emailVerified?: boolean;
   restaurantApplicationStatus?: RestaurantApplicationStatus | null;
 }
 

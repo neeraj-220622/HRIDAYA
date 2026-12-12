@@ -2,6 +2,7 @@ import api from '../../services/api';
 import type {
   CloseNeedPayload,
   CreateNeedPayload,
+  EligibleRestaurantOption,
   InstitutionNeed,
   InstitutionNeedDetailData,
   InstitutionNeedListData,
@@ -117,4 +118,19 @@ export async function closeInstitutionNeed(
   }
 
   return body.data.need;
+}
+
+export async function fetchEligibleRestaurants(
+  search?: string
+): Promise<EligibleRestaurantOption[]> {
+  const response = await api.get<
+    ApiEnvelope<{ restaurants: EligibleRestaurantOption[] }>
+  >('/institutions/eligible-restaurants', {
+    params: search?.trim() ? { search: search.trim() } : undefined,
+  });
+  const body = response.data;
+  if (!body?.success || !body.data?.restaurants) {
+    throw new Error(body?.message || 'Unable to load eligible restaurants.');
+  }
+  return body.data.restaurants;
 }

@@ -70,6 +70,49 @@ const envSchema = z.object({
     .min(5)
     .max(720)
     .default(30),
+  EMAIL_PROVIDER: z.enum(['auto', 'smtp', 'resend', 'log']).default('auto'),
+  EMAIL_FROM: z
+    .string()
+    .trim()
+    .optional()
+    .transform((val) => (val && val.length > 0 ? val : 'HRIDAYA <no-reply@hridaya.org>')),
+  SMTP_HOST: z
+    .string()
+    .trim()
+    .optional()
+    .transform((val) => (val && val.length > 0 ? val : undefined)),
+  SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(587),
+  SMTP_SECURE: z
+    .string()
+    .trim()
+    .optional()
+    .transform((val) => val?.toLowerCase() === 'true'),
+  SMTP_USER: z
+    .string()
+    .trim()
+    .optional()
+    .transform((val) => (val && val.length > 0 ? val : undefined)),
+  SMTP_PASS: z
+    .string()
+    .optional()
+    .transform((val) => (val && val.length > 0 ? val : undefined)),
+  RESEND_API_KEY: z
+    .string()
+    .trim()
+    .optional()
+    .transform((val) => (val && val.length > 0 ? val : undefined)),
+  EMAIL_VERIFICATION_TTL_MINUTES: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(1440)
+    .default(15),
+  EMAIL_VERIFICATION_COOLDOWN_SECONDS: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(3600)
+    .default(60),
   DEV_TEST_MODE: z
     .string()
     .trim()

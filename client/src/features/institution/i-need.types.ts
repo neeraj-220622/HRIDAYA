@@ -11,6 +11,29 @@ export const NEED_CATEGORIES = [
 
 export type NeedCategory = (typeof NEED_CATEGORIES)[number];
 
+export const FOOD_NEED_CATEGORIES = ['FOOD', 'GROCERIES'] as const;
+const FOOD_NEED_CATEGORY_SET = new Set<string>(FOOD_NEED_CATEGORIES);
+
+export function isFoodNeedCategory(category: string): boolean {
+  return FOOD_NEED_CATEGORY_SET.has(category);
+}
+
+export function areAllNeedItemsFood(
+  items: ReadonlyArray<{ category: string }>
+): boolean {
+  return items.length > 0 && items.every((item) => isFoodNeedCategory(item.category));
+}
+
+export type RequestAudience = 'ANY_ELIGIBLE_RESTAURANT' | 'SPECIFIC_RESTAURANT';
+
+export interface EligibleRestaurantOption {
+  id: string;
+  restaurantName: string;
+  businessType: string;
+  city: string;
+  state: string;
+}
+
 export const NEED_UNITS = [
   'kg',
   'litres',
@@ -78,6 +101,9 @@ export interface InstitutionNeed {
   status: NeedStatus;
   isMultiItem?: boolean;
   items?: NeedRequestItem[];
+  requestAudience?: RequestAudience | null;
+  targetRestaurantId?: string | null;
+  targetRestaurantName?: string | null;
   requiredByDate: string;
   deadlineTimezone?: string;
   expiredAt?: string | null;
@@ -135,6 +161,8 @@ export interface CreateNeedPayload {
   quantityRequired?: number;
   unit?: NeedUnit;
   items?: CreateNeedItemPayload[];
+  requestAudience?: RequestAudience | null;
+  targetRestaurantId?: string | null;
   urgency: NeedUrgency;
   requiredByDate: string;
   requiredByTime?: string;

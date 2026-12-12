@@ -7,6 +7,7 @@ import type {
   AuthUser,
   CurrentUserApiResponse,
   GoogleAuthRequest,
+  GoogleAuthResponseData,
   LoginRequest,
   RegisterApiResponse,
   RegisterRequest,
@@ -22,6 +23,7 @@ export interface AuthServiceError {
 export interface RegisterResult {
   user: AuthUser;
   message: string;
+  requiresEmailVerification: boolean;
 }
 
 function isAuthUser(value: unknown): value is AuthUser {
@@ -122,6 +124,7 @@ export function parseAuthServiceError(
       status,
       code: payload.code,
       message:
+        payload.message ||
         'Authentication endpoint is not available on the backend yet (HTTP 404).',
     };
   }
@@ -131,6 +134,16 @@ export function parseAuthServiceError(
       status,
       code: payload.code,
       message: payload.message || 'This email address is already registered.',
+    };
+  }
+
+  if (status === 429) {
+    return {
+      status,
+      code: payload.code,
+      message:
+        payload.message ||
+        'Too many attempts. Please wait a moment before trying again.',
     };
   }
 
@@ -164,17 +177,39 @@ export async function loginUser(payload: LoginRequest): Promise<AuthSuccessData>
   return body.data;
 }
 
-export async function googleAuth(payload: GoogleAuthRequest): Promise<AuthSuccessData> {
-  const response = await api.post<AuthApiResponse>('/auth/google', payload);
+export async function googleAuth(
+  payload: GoogleAuthRequest
+): Promise<GoogleAuthResponseData> {
+  const response = await api.post<{
+    success?: boolean;
+    message?: string;
+    data?: GoogleAuthResponseData;
+  }>('/auth/google', payload);
   const body = response.data;
+  const candidate = body?.data;
 
-  if (!body?.success || !isAuthSuccessData(body.data)) {
+  if (!body?.success || !candidate || !isAuthUser(candidate.user)) {
     throw new Error(
       body?.message || 'Unexpected Google authentication response from HRIDAYA API.'
     );
   }
 
-  return body.data;
+  const requiresEmailVerification = Boolean(candidate.requiresEmailVerification);
+  if (
+    !requiresEmailVerification &&
+    (typeof candidate.token !== 'string' || candidate.token.length === 0)
+  ) {
+    throw new Error(
+      body?.message || 'Unexpected Google authentication response from HRIDAYA API.'
+    );
+  }
+
+  return {
+    user: candidate.user,
+    token: candidate.token,
+    requiresEmailVerification,
+    verificationToken: candidate.verificationToken,
+  };
 }
 
 export async function registerUser(
@@ -192,6 +227,54 @@ export async function registerUser(
   return {
     user: body.data.user,
     message: body.message || 'Registration successful',
+    requiresEmailVerification: Boolean(body.data.requiresEmailVerification),
+  };
+}
+
+export async function verifyEmailOtpOrToken(payload: {
+  email?: string;
+  otp?: string;
+  token?: string;
+  verificationToken?: string;
+}): Promise<{ user: AuthUser; token?: string; message: string }> {
+  const response = await api.post<{
+    success: boolean;
+    message: string;
+    data?: { user: AuthUser; token?: string };
+  }>('/auth/verify-email', payload);
+
+  const body = response.data;
+  if (!body?.success || !body.data || !isAuthUser(body.data.user)) {
+    throw new Error(body?.message || 'Unable to verify email address.');
+  }
+
+  return {
+    user: body.data.user,
+    token: body.data.token,
+    message: body.message || 'Email verified successfully. You can now sign in.',
+  };
+}
+
+export async function resendVerificationEmailApi(email: string): Promise<{
+  email: string;
+  cooldownSeconds: number;
+  message: string;
+}> {
+  const response = await api.post<{
+    success: boolean;
+    message: string;
+    data?: { email: string; cooldownSeconds: number };
+  }>('/auth/resend-verification', { email });
+
+  const body = response.data;
+  if (!body?.success || !body.data) {
+    throw new Error(body?.message || 'Unable to resend verification email.');
+  }
+
+  return {
+    email: body.data.email,
+    cooldownSeconds: body.data.cooldownSeconds ?? 60,
+    message: body.message || 'A new verification code has been sent.',
   };
 }
 

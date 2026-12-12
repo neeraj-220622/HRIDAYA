@@ -285,19 +285,19 @@ export function RestaurantOnboardingPage() {
       if (isTraditionalFlow && pendingRestaurantSignup) {
         formData.append('name', pendingRestaurantSignup.name);
         formData.append('email', pendingRestaurantSignup.email);
-        formData.append('phone', pendingRestaurantSignup.phone);
+        if (pendingRestaurantSignup.phone) {
+          formData.append('phone', pendingRestaurantSignup.phone);
+        }
         formData.append('password', pendingRestaurantSignup.password);
         formData.append('role', 'RESTAURANT_REPRESENTATIVE');
 
+        const submittedEmail = pendingRestaurantSignup.email;
         await registerTraditionalRestaurant(formData);
         logout();
-        navigate('/login', {
-          replace: true,
-          state: {
-            successMessage:
-              'Restaurant application submitted successfully. Please log in to track your application.',
-          },
-        });
+        navigate(
+          `/verify-email?email=${encodeURIComponent(submittedEmail)}&sent=1`,
+          { replace: true }
+        );
       } else if (isGoogleFlow) {
         await submitGoogleRestaurantOnboarding(formData);
         logout();
@@ -553,7 +553,7 @@ export function RestaurantOnboardingPage() {
                     rows={3}
                     value={form.description}
                     onChange={(e) => updateField('description', e.target.value)}
-                    placeholder="Freshly prepared vegetarian and South Indian meals..."
+                    placeholder="Freshly prepared meals, snacks, and packaged kitchen surplus..."
                     className="mt-1.5 w-full rounded-[14px] border border-[#EBD4C6] bg-[#FCF4EE] p-3.5 text-sm text-[#2B1A12] placeholder:text-[#8A6A5C]/70 focus-visible:border-[#B85F38] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B85F38]"
                   />
                 </div>

@@ -16,6 +16,7 @@ import {
   downloadDocumentContent,
   getInstitutionDashboard,
   getMyInstitution,
+  listEligibleRestaurantsHandler,
   registerInstitution,
   removeDocument,
   requestMyInstitutionVisitReschedule,
@@ -104,6 +105,12 @@ router.post(
   authorizeRoles('INSTITUTION_REPRESENTATIVE'),
   createNeedHandler
 );
+router.get(
+  '/eligible-restaurants',
+  authorizeRoles('INSTITUTION_REPRESENTATIVE'),
+  listEligibleRestaurantsHandler
+);
+
 router.get(
   '/needs',
   authorizeRoles('INSTITUTION_REPRESENTATIVE'),

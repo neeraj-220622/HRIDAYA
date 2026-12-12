@@ -11,6 +11,7 @@ import {
 import { useNavigate, useParams } from 'react-router-dom';
 import { OfficerShell } from '../components/fo-shell';
 import { AssignmentStatusBadge } from '../components/fo-status-badge';
+import { useNotifications } from '../hooks/useNotifications';
 import { parseApiError } from '../services/api';
 import {
   fetchAssignmentDetail,
@@ -42,6 +43,7 @@ function formatScheduledDateTime(
 export function OfficerVisitDetailsPage() {
   const { assignmentId } = useParams<{ assignmentId: string }>();
   const navigate = useNavigate();
+  const { showToast } = useNotifications();
 
   const [detail, setDetail] = useState<AssignmentDetailResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -70,6 +72,11 @@ export function OfficerVisitDetailsPage() {
     setStarting(true);
     try {
       const started = await startAssignmentVisit(assignmentId);
+      showToast({
+        toastType: 'INFO',
+        title: 'Inspection Visit Started',
+        message: 'You can now complete the checklist and upload evidence.',
+      });
       navigate(`/visits/${started.visitId}/checklist`, { replace: true });
     } catch (err) {
       setActionError(parseApiError(err, 'Failed to start inspection visit.'));
@@ -92,6 +99,11 @@ export function OfficerVisitDetailsPage() {
       const updated = await fetchAssignmentDetail(assignmentId);
       setDetail(updated);
       setRescheduleOpen(false);
+      showToast({
+        toastType: 'SUCCESS',
+        title: 'Reschedule Request Recorded',
+        message: 'Your reschedule request has been sent for Admin review.',
+      });
     } catch (err) {
       setActionError(parseApiError(err, 'Unable to submit reschedule request.'));
     }

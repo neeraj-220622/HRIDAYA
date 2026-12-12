@@ -6,11 +6,20 @@ import {
   History,
   Home,
   LogOut,
+  User,
 } from 'lucide-react';
 import { Link, NavLink, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { NotificationBell } from './notifications/NotificationBell';
 
-export type OfficerNavSection = 'dashboard' | 'assignments' | 'history';
+export type OfficerNavSection = 'dashboard' | 'assignments' | 'history' | 'profile';
+
+function getOfficerInitials(name: string): string {
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return 'FO';
+  if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
+  return `${words[0][0]}${words[1][0]}`.toUpperCase();
+}
 
 export function OfficerShell({
   activeSection,
@@ -44,9 +53,12 @@ export function OfficerShell({
       icon: ClipboardList,
     },
     { id: 'history', label: 'History', to: '/history', icon: History },
+    { id: 'profile', label: 'Help', to: '/profile', icon: User },
   ];
 
   const officerName = user?.name || 'Verification Officer';
+  const officerInitials = getOfficerInitials(officerName);
+  const isProfileActive = activeSection === 'profile';
 
   return (
     <div className="relative flex min-h-screen flex-col overflow-x-hidden bg-[#F6E8DF] text-[#2B1A12]">
@@ -102,20 +114,50 @@ export function OfficerShell({
             })}
           </nav>
 
-          <div className="flex shrink-0 items-center gap-2">
-            <span className="hidden rounded-full border border-[#EBD4C6] bg-[#F6E8DF] px-3.5 py-1.5 text-xs font-semibold text-[#3A2016] sm:inline-flex">
-              {officerName}
-            </span>
+          <div className="flex shrink-0 items-center gap-2.5">
+            <NotificationBell />
+            <Link
+              to="/profile"
+              aria-label="Open Field Officer Profile"
+              aria-current={isProfileActive ? 'page' : undefined}
+              className={`inline-flex items-center gap-2 rounded-full border py-1 pl-1.5 pr-1.5 shadow-[0_2px_10px_rgba(58,32,22,0.08)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B85F38] sm:pr-3.5 ${
+                isProfileActive
+                  ? 'border-[#3A2016] bg-[#3A2016] text-[#FCF4EE]'
+                  : 'border-[#EBD4C6] bg-[#FCF4EE] text-[#2B1A12] hover:border-[#B85F38] hover:bg-[#F2D9C9]'
+              }`}
+            >
+              <span
+                className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-bold tracking-wide ${
+                  isProfileActive
+                    ? 'bg-[#E9B68F] text-[#3A2016]'
+                    : 'bg-[#E9B68F] text-[#3A2016]'
+                }`}
+              >
+                {officerInitials}
+              </span>
+              <span className="hidden min-w-0 text-left sm:block">
+                <span className="block max-w-[140px] truncate text-xs font-bold leading-tight">
+                  {officerName}
+                </span>
+                <span
+                  className={`block text-[10px] font-semibold tracking-wider ${
+                    isProfileActive ? 'text-[#E9B68F]' : 'text-[#8A6A5C]'
+                  }`}
+                >
+                  Profile
+                </span>
+              </span>
+            </Link>
             <button
               type="button"
               onClick={() => {
                 logout();
                 navigate('/login', { replace: true });
               }}
-              className="inline-flex items-center gap-1.5 rounded-full border border-[#EBD4C6] bg-[#FCF4EE] px-3.5 py-2 text-xs font-semibold text-[#3A2016] transition-colors hover:bg-[#F6E8DF]"
+              aria-label="Log out"
+              className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-[#EBD4C6] bg-[#FCF4EE] text-[#3A2016] transition-colors hover:bg-[#F6E8DF]"
             >
-              <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Logout</span>
+              <LogOut className="h-4 w-4" aria-hidden="true" />
             </button>
           </div>
         </div>
@@ -159,7 +201,7 @@ export function OfficerShell({
         aria-label="Field Officer mobile navigation"
         className="fo-bottom-nav fixed inset-x-0 bottom-0 z-40 border-t border-[#EBD4C6] bg-[#FCF4EE]/95 backdrop-blur-sm lg:hidden"
       >
-        <ul className="mx-auto grid max-w-md grid-cols-3 px-2 pt-1.5">
+        <ul className="mx-auto grid max-w-md grid-cols-4 px-2 pt-1.5">
           {navItems.map((item) => {
             const Icon = item.icon;
             const isActive = activeSection === item.id;

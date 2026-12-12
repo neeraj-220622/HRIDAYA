@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { AlertCircle, CheckCircle2, Eye, EyeOff } from 'lucide-react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { resolvePostAuthPath } from '../../routes/roleRedirect';
 import type { AuthUser } from '../../types/auth';
@@ -16,7 +16,7 @@ interface RedirectState {
 }
 
 export function LoginForm() {
-  const { login, isLoading, authError, clearAuthError } = useAuth();
+  const { login, isLoading, authError, authErrorCode, clearAuthError } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const initialSuccessNotice =
@@ -161,10 +161,22 @@ export function LoginForm() {
         {authError && (
           <div
             role="alert"
-            className="flex items-start gap-2.5 rounded-2xl border border-[#A8382A]/30 bg-[#A8382A]/10 px-4 py-3 text-xs leading-relaxed text-[#A8382A]"
+            className="space-y-2 rounded-2xl border border-[#A8382A]/30 bg-[#A8382A]/10 px-4 py-3 text-xs leading-relaxed text-[#A8382A]"
           >
-            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>{authError}</span>
+            <div className="flex items-start gap-2.5">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>{authError}</span>
+            </div>
+            {authErrorCode === 'EMAIL_NOT_VERIFIED' && (
+              <div className="pl-6">
+                <Link
+                  to={`/verify-email?email=${encodeURIComponent(email.trim().toLowerCase())}`}
+                  className="inline-flex font-bold text-[#3A2016] underline underline-offset-4 hover:text-[#B85F38]"
+                >
+                  Enter verification code or resend email →
+                </Link>
+              </div>
+            )}
           </div>
         )}
 

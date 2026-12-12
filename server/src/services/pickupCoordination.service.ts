@@ -15,7 +15,48 @@ import type {
 } from '../models/pickupCoordination.subschema';
 
 export type PickupTargetType = 'donation' | 'food-offer';
-export type PickupHandoverStage = 'PICKUP_IN_PROGRESS' | 'PICKED_UP' | 'DELIVERED';
+export type CanonicalFulfillmentMethod = 'INSTITUTION_PICKUP' | 'SELF_DELIVERY';
+export type PickupHandoverStage =
+  | 'PICKUP_INITIATED'
+  | 'PICKUP_IN_PROGRESS'
+  | 'PICKED_UP'
+  | 'OUT_FOR_DELIVERY'
+  | 'DELIVERED'
+  | 'COMPLETED';
+
+export function resolveCanonicalFulfillmentMethod(params: {
+  targetType: PickupTargetType;
+  preferredDeliveryMethod?: string | null;
+  method?: string | null;
+  confirmedMethod?: string | null;
+}): CanonicalFulfillmentMethod {
+  const candidates = [
+    params.confirmedMethod,
+    params.preferredDeliveryMethod,
+    params.method,
+  ];
+  for (const raw of candidates) {
+    const upper = (raw ?? '').trim().toUpperCase();
+    if (!upper) continue;
+    if (
+      upper === 'PICKUP_BY_INSTITUTION' ||
+      upper === 'INSTITUTION_PICKUP' ||
+      upper === 'PICKUP'
+    ) {
+      return 'INSTITUTION_PICKUP';
+    }
+    if (
+      upper === 'DELIVER_BY_DONOR' ||
+      upper === 'RESTAURANT_DELIVER' ||
+      upper === 'SELF_DELIVERY' ||
+      upper === 'DELIVERY' ||
+      upper === 'RESTAURANT_DELIVERY'
+    ) {
+      return 'SELF_DELIVERY';
+    }
+  }
+  return params.targetType === 'food-offer' ? 'INSTITUTION_PICKUP' : 'SELF_DELIVERY';
+}
 
 export interface SafePickupProposalDto {
   proposalVersion: number;
@@ -38,6 +79,7 @@ export interface SafePickupCoordinationDto {
   targetType: PickupTargetType;
   targetId: string;
   recordStatus: string;
+  fulfillmentMethod: CanonicalFulfillmentMethod;
   status: PickupCoordinationStatus;
   currentVersion: number;
   awaitingResponseFrom: PickupParticipantRole | null;
@@ -82,7 +124,8 @@ export function serializePickupCoordination(
   targetType: PickupTargetType,
   targetId: string,
   recordStatus: string,
-  raw?: IPickupCoordination | null
+  raw?: IPickupCoordination | null,
+  fulfillmentMethod?: CanonicalFulfillmentMethod
 ): SafePickupCoordinationDto {
   const coord: IPickupCoordination = raw ?? {
     status: 'NOT_SCHEDULED',
@@ -107,10 +150,18 @@ export function serializePickupCoordination(
     }
   }
 
+  const resolvedFulfillmentMethod =
+    fulfillmentMethod ??
+    resolveCanonicalFulfillmentMethod({
+      targetType,
+      confirmedMethod: coord.confirmedDetails?.method ?? coord.activeProposal?.method,
+    });
+
   return {
     targetType,
     targetId,
     recordStatus,
+    fulfillmentMethod: resolvedFulfillmentMethod,
     status: coord.status,
     currentVersion: coord.currentVersion,
     awaitingResponseFrom,
@@ -167,6 +218,7 @@ interface ParticipantContext {
   institutionId: Types.ObjectId | null;
   recordTitle: string;
   recordStatus: string;
+  fulfillmentMethod: CanonicalFulfillmentMethod;
   allowsScheduling: boolean;
   allowsStageAdvance: boolean;
   coordination: IPickupCoordination;
@@ -181,8 +233,10 @@ interface ParticipantContext {
       deliveredAt?: Date | null;
       updatedByRole?: 'RESTAURANT' | 'INSTITUTION';
     },
-    expectedVersion?: number
+    expectedVersion?: number,
+    expectedCoordStatus?: PickupCoordinationStatus
   ) => Promise<void>;
+  completeContribution: (now: Date) => Promise<string>;
 }
 
 async function loadParticipantContext(
@@ -230,8 +284,10 @@ async function loadParticipantContext(
         };
 
     const handoverLocked = [
+      'PICKUP_INITIATED',
       'PICKUP_IN_PROGRESS',
       'PICKED_UP',
+      'OUT_FOR_DELIVERY',
       'DELIVERED',
       'COMPLETED',
     ].includes(currentCoord.status);
@@ -241,6 +297,12 @@ async function loadParticipantContext(
     const allowedForStage = ['ACCEPTED', 'PICKUP_ARRANGED', 'IN_TRANSIT'].includes(
       donation.status
     );
+    const fulfillmentMethod = resolveCanonicalFulfillmentMethod({
+      targetType: 'donation',
+      preferredDeliveryMethod: donation.preferredDeliveryMethod,
+      method: donation.method,
+      confirmedMethod: currentCoord.confirmedDetails?.method,
+    });
 
     return {
       targetType: 'donation',
@@ -250,13 +312,25 @@ async function loadParticipantContext(
       institutionId: donation.institutionId,
       recordTitle: donation.itemName || donation.needTitle,
       recordStatus: donation.status,
+      fulfillmentMethod,
       allowsScheduling: allowedForScheduling,
       allowsStageAdvance: allowedForStage,
       coordination: currentCoord,
-      saveCoordination: async (nextCoord, legacy, expectedVersion) => {
+      saveCoordination: async (nextCoord, legacy, expectedVersion, expectedCoordStatus) => {
         const filter: Record<string, unknown> = { _id: donation._id };
         if (expectedVersion !== undefined) {
           filter['pickupCoordination.currentVersion'] = expectedVersion;
+        }
+        if (expectedCoordStatus !== undefined) {
+          if (expectedCoordStatus === 'NOT_SCHEDULED') {
+            filter.$or = [
+              { 'pickupCoordination.status': 'NOT_SCHEDULED' },
+              { pickupCoordination: null },
+              { pickupCoordination: { $exists: false } },
+            ];
+          } else {
+            filter['pickupCoordination.status'] = expectedCoordStatus;
+          }
         }
 
         const setFields: Record<string, unknown> = {
@@ -293,6 +367,26 @@ async function loadParticipantContext(
             'STALE_PICKUP_PROPOSAL'
           );
         }
+      },
+      completeContribution: async (now) => {
+        await Donation.updateOne(
+          { _id: donation._id },
+          {
+            $set: {
+              deliveredAt: now,
+              'pickupCoordination.status': 'COMPLETED',
+              'pickupCoordination.deliveredAt': now,
+              'pickupCoordination.completedAt': now,
+            },
+          }
+        );
+        const { confirmContributionReceipt } = await import(
+          '../features/institution/i-contribution.service'
+        );
+        const res = await confirmContributionReceipt(userId, String(donation._id), {
+          receivedQuantity: donation.quantity,
+        });
+        return res.contribution.status;
       },
     };
   }
@@ -341,6 +435,12 @@ async function loadParticipantContext(
   const allowedForStage = ['ACCEPTED', 'PICKUP_SCHEDULED', 'IN_TRANSIT'].includes(
     offer.offerStatus
   );
+  const fulfillmentMethod = resolveCanonicalFulfillmentMethod({
+    targetType: 'food-offer',
+    preferredDeliveryMethod: offer.preferredDeliveryMethod,
+    method: offer.pickupDetails?.method,
+    confirmedMethod: currentCoord.confirmedDetails?.method,
+  });
 
   return {
     targetType: 'food-offer',
@@ -350,13 +450,25 @@ async function loadParticipantContext(
     institutionId: offer.acceptedInstitutionId,
     recordTitle: offer.itemName,
     recordStatus: offer.offerStatus,
+    fulfillmentMethod,
     allowsScheduling: allowedForScheduling,
     allowsStageAdvance: allowedForStage,
     coordination: currentCoord,
-    saveCoordination: async (nextCoord, legacy, expectedVersion) => {
+    saveCoordination: async (nextCoord, legacy, expectedVersion, expectedCoordStatus) => {
       const filter: Record<string, unknown> = { _id: offer._id };
       if (expectedVersion !== undefined) {
         filter['pickupCoordination.currentVersion'] = expectedVersion;
+      }
+      if (expectedCoordStatus !== undefined) {
+        if (expectedCoordStatus === 'NOT_SCHEDULED') {
+          filter.$or = [
+            { 'pickupCoordination.status': 'NOT_SCHEDULED' },
+            { pickupCoordination: null },
+            { pickupCoordination: { $exists: false } },
+          ];
+        } else {
+          filter['pickupCoordination.status'] = expectedCoordStatus;
+        }
       }
 
       const setFields: Record<string, unknown> = {
@@ -389,6 +501,25 @@ async function loadParticipantContext(
           'STALE_PICKUP_PROPOSAL'
         );
       }
+    },
+    completeContribution: async (now) => {
+      await FoodOffer.updateOne(
+        { _id: offer._id },
+        {
+          $set: {
+            'pickupCoordination.deliveredAt': now,
+          },
+        }
+      );
+      const { confirmFoodOfferReceiptByInstitution } = await import(
+        '../features/restaurant/r-food-offer.service'
+      );
+      const res = await confirmFoodOfferReceiptByInstitution({
+        userId,
+        offerId: String(offer._id),
+        receivedQuantity: offer.acceptedQuantity,
+      });
+      return res.offerStatus;
     },
   };
 }
@@ -423,7 +554,8 @@ export async function getPickupCoordinationState(params: {
     ctx.targetType,
     ctx.targetId,
     ctx.recordStatus,
-    ctx.coordination
+    ctx.coordination,
+    ctx.fulfillmentMethod
   );
 }
 
@@ -541,7 +673,8 @@ export async function proposePickupSchedule(params: {
     ctx.targetType,
     ctx.targetId,
     ctx.recordStatus,
-    nextCoord
+    nextCoord,
+    ctx.fulfillmentMethod
   );
 }
 
@@ -732,15 +865,17 @@ export async function respondToPickupProposal(params: {
     ctx.targetType,
     ctx.targetId,
     nextRecordStatus ?? ctx.recordStatus,
-    nextCoord
+    nextCoord,
+    ctx.fulfillmentMethod
   );
 }
 
-const VALID_STAGE_TRANSITIONS: Record<PickupHandoverStage, ReadonlySet<PickupCoordinationStatus>> = {
-  PICKUP_IN_PROGRESS: new Set(['CONFIRMED', 'ACCEPTED']),
-  PICKED_UP: new Set(['CONFIRMED', 'ACCEPTED', 'PICKUP_IN_PROGRESS']),
-  DELIVERED: new Set(['CONFIRMED', 'ACCEPTED', 'PICKUP_IN_PROGRESS', 'PICKED_UP']),
-};
+const PRE_HANDOVER_STATES: ReadonlySet<PickupCoordinationStatus> = new Set([
+  'NOT_SCHEDULED',
+  'PROPOSED',
+  'ACCEPTED',
+  'CONFIRMED',
+]);
 
 export async function advancePickupHandoverStage(params: {
   targetType: PickupTargetType;
@@ -756,86 +891,256 @@ export async function advancePickupHandoverStage(params: {
 
   if (!ctx.allowsStageAdvance) {
     throw new AppError(
-      `Cannot update handover stage when status is ${ctx.recordStatus}`,
+      `Cannot update delivery stage when status is ${ctx.recordStatus}`,
       409,
       'INVALID_PICKUP_TRANSITION'
     );
   }
 
   const coord = ctx.coordination;
-  const allowedPrevious = VALID_STAGE_TRANSITIONS[params.stage];
-  if (!allowedPrevious.has(coord.status)) {
-    throw new AppError(
-      `Mutual pickup confirmation is required before marking ${params.stage} (current coordination state: ${coord.status})`,
-      409,
-      'PICKUP_CONFIRMATION_REQUIRED'
+  const isInstitutionPickup = ctx.fulfillmentMethod === 'INSTITUTION_PICKUP';
+  const contributorRole: PickupParticipantRole =
+    ctx.targetType === 'food-offer' ? 'RESTAURANT' : 'DONOR';
+
+  // Legacy compatibility for existing mutual-schedule handover stages
+  if (params.stage === 'PICKUP_IN_PROGRESS') {
+    if (!PRE_HANDOVER_STATES.has(coord.status)) {
+      throw new AppError(
+        `Mutual pickup confirmation is required before marking PICKUP_IN_PROGRESS (current state: ${coord.status})`,
+        409,
+        'PICKUP_CONFIRMATION_REQUIRED'
+      );
+    }
+    const now = new Date();
+    const nextCoord: IPickupCoordination = {
+      ...coord,
+      status: 'PICKUP_IN_PROGRESS',
+    };
+    const nextRecordStatus =
+      ctx.targetType === 'food-offer' ? 'IN_TRANSIT' : undefined;
+    await ctx.saveCoordination(nextCoord, {
+      ...(nextRecordStatus ? { recordStatus: nextRecordStatus } : {}),
+    });
+    return serializePickupCoordination(
+      ctx.targetType,
+      ctx.targetId,
+      nextRecordStatus ?? ctx.recordStatus,
+      nextCoord,
+      ctx.fulfillmentMethod
     );
+  }
+
+  if (params.stage === 'DELIVERED') {
+    if (
+      !['CONFIRMED', 'ACCEPTED', 'PICKUP_INITIATED', 'PICKUP_IN_PROGRESS', 'PICKED_UP', 'OUT_FOR_DELIVERY'].includes(
+        coord.status
+      )
+    ) {
+      throw new AppError(
+        `Cannot mark DELIVERED from current state: ${coord.status}`,
+        409,
+        'PICKUP_CONFIRMATION_REQUIRED'
+      );
+    }
+    const now = new Date();
+    const nextCoord: IPickupCoordination = {
+      ...coord,
+      status: 'DELIVERED',
+      pickedUpAt: coord.pickedUpAt ?? now,
+      deliveredAt: now,
+    };
+    await ctx.saveCoordination(nextCoord, {
+      recordStatus: 'DELIVERED',
+      deliveredAt: now,
+    });
+    if (ctx.institutionId) {
+      await notifyInstitutionRepresentatives(ctx.institutionId, (uid) => ({
+        eventKey: `pickup-del-${ctx.targetType}-${ctx.targetId}-${uid}`,
+        eventType: 'DONATION_DELIVERED',
+        toastType: 'INFO',
+        title: 'Delivery marked complete',
+        message: `${ctx.recordTitle} has been delivered and is ready for physical receipt confirmation.`,
+        relatedContributionId: ctx.targetType === 'donation' ? ctx.targetId : null,
+        relatedOfferId: ctx.targetType === 'food-offer' ? ctx.targetId : null,
+        destinationPath: getDestinationForParty(ctx.targetType, ctx.targetId, 'INSTITUTION'),
+      }));
+    }
+    return serializePickupCoordination(
+      ctx.targetType,
+      ctx.targetId,
+      'DELIVERED',
+      nextCoord,
+      ctx.fulfillmentMethod
+    );
+  }
+
+  const normalizedStage = params.stage;
+
+  if (normalizedStage === 'PICKUP_INITIATED') {
+    if (!isInstitutionPickup) {
+      throw new AppError(
+        'Initiate Pickup is only available when Request Pickup is selected',
+        409,
+        'INVALID_DELIVERY_METHOD'
+      );
+    }
+    if (ctx.actorRole !== 'INSTITUTION') {
+      throw new AppError(
+        'Only the receiving institution can initiate pickup',
+        403,
+        'FORBIDDEN_DELIVERY_ACTION'
+      );
+    }
+    if (!PRE_HANDOVER_STATES.has(coord.status)) {
+      throw new AppError(
+        `Pickup has already been initiated or completed (current state: ${coord.status})`,
+        409,
+        'INVALID_PICKUP_TRANSITION'
+      );
+    }
+  } else if (normalizedStage === 'PICKED_UP') {
+    if (!isInstitutionPickup && coord.status !== 'PICKUP_IN_PROGRESS') {
+      throw new AppError(
+        'Picked Up confirmation is only available when Request Pickup is selected',
+        409,
+        'INVALID_DELIVERY_METHOD'
+      );
+    }
+    if (ctx.actorRole === 'INSTITUTION') {
+      throw new AppError(
+        'Only the contributing donor or restaurant can confirm physical pickup',
+        403,
+        'FORBIDDEN_DELIVERY_ACTION'
+      );
+    }
+    if (
+      coord.status !== 'PICKUP_INITIATED' &&
+      coord.status !== 'PICKUP_IN_PROGRESS'
+    ) {
+      throw new AppError(
+        `Institution must initiate pickup before confirming Picked Up (current state: ${coord.status})`,
+        409,
+        'PICKUP_INITIATION_REQUIRED'
+      );
+    }
+  } else if (normalizedStage === 'OUT_FOR_DELIVERY') {
+    if (isInstitutionPickup) {
+      throw new AppError(
+        'On the Way is only available when Deliver Myself is selected',
+        409,
+        'INVALID_DELIVERY_METHOD'
+      );
+    }
+    if (ctx.actorRole === 'INSTITUTION') {
+      throw new AppError(
+        'Only the contributing donor or restaurant can mark On the Way',
+        403,
+        'FORBIDDEN_DELIVERY_ACTION'
+      );
+    }
+    if (!PRE_HANDOVER_STATES.has(coord.status)) {
+      throw new AppError(
+        `Contribution has already been marked on the way or completed (current state: ${coord.status})`,
+        409,
+        'INVALID_PICKUP_TRANSITION'
+      );
+    }
+  } else if (normalizedStage === 'COMPLETED') {
+    if (ctx.actorRole !== 'INSTITUTION') {
+      throw new AppError(
+        'Only the receiving institution can confirm final delivery',
+        403,
+        'FORBIDDEN_DELIVERY_ACTION'
+      );
+    }
+    if (isInstitutionPickup && coord.status !== 'PICKED_UP') {
+      throw new AppError(
+        `Donor or Restaurant must confirm Picked Up before marking delivered (current state: ${coord.status})`,
+        409,
+        'PICKUP_CONFIRMATION_REQUIRED'
+      );
+    }
+    if (!isInstitutionPickup && coord.status !== 'OUT_FOR_DELIVERY') {
+      throw new AppError(
+        `Donor or Restaurant must mark On the Way before confirming delivery (current state: ${coord.status})`,
+        409,
+        'OUT_FOR_DELIVERY_REQUIRED'
+      );
+    }
   }
 
   const now = new Date();
   const nextCoord: IPickupCoordination = {
     ...coord,
-    status: params.stage,
+    status: normalizedStage,
     pickedUpAt:
-      params.stage === 'PICKED_UP' || params.stage === 'DELIVERED'
+      normalizedStage === 'PICKED_UP' || normalizedStage === 'COMPLETED'
         ? coord.pickedUpAt ?? now
         : coord.pickedUpAt ?? null,
     deliveredAt:
-      params.stage === 'DELIVERED' ? now : coord.deliveredAt ?? null,
+      normalizedStage === 'COMPLETED' ? now : coord.deliveredAt ?? null,
+    completedAt:
+      normalizedStage === 'COMPLETED' ? now : coord.completedAt ?? null,
   };
 
-  // Keep Donation.status separate from intermediate pickup coordination stages (never overwrite Donation.status with IN_TRANSIT).
+  if (normalizedStage === 'COMPLETED') {
+    const completedRecordStatus = await ctx.completeContribution(now);
+    return serializePickupCoordination(
+      ctx.targetType,
+      ctx.targetId,
+      completedRecordStatus,
+      nextCoord,
+      ctx.fulfillmentMethod
+    );
+  }
+
   let nextRecordStatus: string | undefined;
-  if (params.stage === 'DELIVERED') {
-    nextRecordStatus = 'DELIVERED';
-  } else if (
+  if (
     ctx.targetType === 'food-offer' &&
-    (params.stage === 'PICKUP_IN_PROGRESS' || params.stage === 'PICKED_UP')
+    (normalizedStage === 'PICKED_UP' || normalizedStage === 'OUT_FOR_DELIVERY')
   ) {
     nextRecordStatus = 'IN_TRANSIT';
   }
 
-  await ctx.saveCoordination(nextCoord, {
-    ...(nextRecordStatus ? { recordStatus: nextRecordStatus } : {}),
-    ...(params.stage === 'DELIVERED' ? { deliveredAt: now } : {}),
-  });
+  await ctx.saveCoordination(
+    nextCoord,
+    {
+      ...(nextRecordStatus ? { recordStatus: nextRecordStatus } : {}),
+    },
+    undefined,
+    coord.status
+  );
 
-  if (params.stage === 'PICKED_UP') {
-    if (ctx.actorRole !== 'INSTITUTION' && ctx.institutionId) {
-      await notifyInstitutionRepresentatives(ctx.institutionId, (uid) => ({
-        eventKey: `pickup-pickedup-${ctx.targetType}-${ctx.targetId}-${uid}`,
-        eventType: 'PICKUP_UPDATED',
-        toastType: 'INFO',
-        title: 'Donation picked up',
-        message: `${ctx.recordTitle} has been marked picked up and is on the way for delivery.`,
-        relatedContributionId: ctx.targetType === 'donation' ? ctx.targetId : null,
-        relatedOfferId: ctx.targetType === 'food-offer' ? ctx.targetId : null,
-        destinationPath: getDestinationForParty(ctx.targetType, ctx.targetId, 'INSTITUTION'),
-      }));
-    } else if (ctx.actorRole === 'INSTITUTION') {
-      const otherRole: PickupParticipantRole =
-        ctx.targetType === 'food-offer' ? 'RESTAURANT' : 'DONOR';
-      await createNotificationSafe({
-        recipientUserId: ctx.contributorUserId,
-        eventKey: `pickup-pickedup-${ctx.targetType}-${ctx.targetId}-${ctx.contributorUserId}`,
-        eventType: 'PICKUP_UPDATED',
-        toastType: 'INFO',
-        title: 'Pickup completed',
-        message: `${ctx.recordTitle} was picked up by the institution coordinator.`,
-        relatedContributionId: ctx.targetType === 'donation' ? ctx.targetId : null,
-        relatedOfferId: ctx.targetType === 'food-offer' ? ctx.targetId : null,
-        destinationPath: getDestinationForParty(ctx.targetType, ctx.targetId, otherRole),
-      });
-    }
-  }
-
-  if (params.stage === 'DELIVERED' && ctx.institutionId) {
-    await notifyInstitutionRepresentatives(ctx.institutionId, (uid) => ({
-      eventKey: `pickup-del-${ctx.targetType}-${ctx.targetId}-${uid}`,
-      eventType: 'DONATION_DELIVERED',
+  if (normalizedStage === 'PICKUP_INITIATED') {
+    await createNotificationSafe({
+      recipientUserId: ctx.contributorUserId,
+      eventKey: `pickup-initiated-${ctx.targetType}-${ctx.targetId}-${ctx.contributorUserId}`,
+      eventType: 'PICKUP_STAGE_UPDATED',
       toastType: 'INFO',
-      title: 'Delivery marked complete',
-      message: `${ctx.recordTitle} has been delivered and is ready for physical receipt confirmation.`,
+      title: 'Pickup initiated by institution',
+      message: `Institution is coming to collect your contribution (${ctx.recordTitle}).`,
+      relatedContributionId: ctx.targetType === 'donation' ? ctx.targetId : null,
+      relatedOfferId: ctx.targetType === 'food-offer' ? ctx.targetId : null,
+      destinationPath: getDestinationForParty(ctx.targetType, ctx.targetId, contributorRole),
+    });
+  } else if (normalizedStage === 'PICKED_UP' && ctx.institutionId) {
+    await notifyInstitutionRepresentatives(ctx.institutionId, (uid) => ({
+      eventKey: `pickup-pickedup-${ctx.targetType}-${ctx.targetId}-${uid}`,
+      eventType: 'PICKUP_UPDATED',
+      toastType: 'INFO',
+      title: 'Contribution picked up',
+      message: `${ctx.recordTitle} was picked up and awaits final delivery confirmation.`,
+      relatedContributionId: ctx.targetType === 'donation' ? ctx.targetId : null,
+      relatedOfferId: ctx.targetType === 'food-offer' ? ctx.targetId : null,
+      destinationPath: getDestinationForParty(ctx.targetType, ctx.targetId, 'INSTITUTION'),
+    }));
+  } else if (normalizedStage === 'OUT_FOR_DELIVERY' && ctx.institutionId) {
+    await notifyInstitutionRepresentatives(ctx.institutionId, (uid) => ({
+      eventKey: `pickup-ontheway-${ctx.targetType}-${ctx.targetId}-${uid}`,
+      eventType: 'PICKUP_STAGE_UPDATED',
+      toastType: 'INFO',
+      title: 'Contribution is on the way',
+      message: `${ctx.recordTitle} is on the way for delivery to your institution.`,
       relatedContributionId: ctx.targetType === 'donation' ? ctx.targetId : null,
       relatedOfferId: ctx.targetType === 'food-offer' ? ctx.targetId : null,
       destinationPath: getDestinationForParty(ctx.targetType, ctx.targetId, 'INSTITUTION'),
@@ -846,6 +1151,7 @@ export async function advancePickupHandoverStage(params: {
     ctx.targetType,
     ctx.targetId,
     nextRecordStatus ?? ctx.recordStatus,
-    nextCoord
+    nextCoord,
+    ctx.fulfillmentMethod
   );
 }

@@ -3,6 +3,7 @@ import type {
   NeedStatus,
   NeedUnit,
   NeedUrgency,
+  RequestAudience,
 } from './i-need.model';
 
 export interface NeedRequestItemInput {
@@ -23,6 +24,8 @@ export interface CreateNeedInput {
   quantityRequired?: number;
   unit?: NeedUnit;
   items?: NeedRequestItemInput[];
+  requestAudience?: RequestAudience | null;
+  targetRestaurantId?: string | null;
   urgency: NeedUrgency;
   requiredByDate: Date;
   requiredByTime?: string;
@@ -37,6 +40,8 @@ export interface UpdateNeedInput {
   quantityRequired?: number;
   unit?: NeedUnit;
   items?: NeedRequestItemInput[];
+  requestAudience?: RequestAudience | null;
+  targetRestaurantId?: string | null;
   urgency?: NeedUrgency;
   requiredByDate?: Date;
   requiredByTime?: string;
@@ -106,6 +111,9 @@ export interface SafeNeedDto {
   status: NeedStatus;
   isMultiItem: boolean;
   items: SafeNeedRequestItemDto[];
+  requestAudience?: RequestAudience | null;
+  targetRestaurantId?: string | null;
+  targetRestaurantName?: string | null;
   requiredByDate: string;
   deadlineTimezone: string;
   expiredAt: string | null;
