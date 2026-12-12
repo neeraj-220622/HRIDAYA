@@ -85,7 +85,7 @@ export function RestaurantDonateFoodPage() {
     if (!quantity.trim() || !Number.isFinite(numericQty) || numericQty <= 0) {
       nextErrors.quantity = 'Enter a valid quantity greater than 0.';
     } else if (numericQty > request.remainingQuantity) {
-      nextErrors.quantity = `Quantity cannot exceed remaining need (${request.remainingQuantity} ${request.unit.toLowerCase()}).`;
+      nextErrors.quantity = `Quantity cannot exceed remaining need (${request.remainingQuantity} ${(request.unitLabel || request.unit).toLowerCase()}).`;
     }
 
     if (!preparedAt.trim()) {
@@ -110,6 +110,9 @@ export function RestaurantDonateFoodPage() {
 
     setDraft({
       requestId: request.id,
+      targetNeedId: request.targetNeedId || request.id,
+      targetNeedItemId: request.targetNeedItemId ?? null,
+      targetInstitutionId: request.institutionId,
       foodName: foodName.trim(),
       foodCategory,
       quantity: Number(quantity),
@@ -135,8 +138,8 @@ export function RestaurantDonateFoodPage() {
           <div className="mt-4 rounded-2xl border border-[#EBD4C6] bg-[#F6E8DF] px-4 py-3 text-xs">
             <p className="font-bold text-[#2B1A12]">{request.institutionName}</p>
             <p className="mt-0.5 text-[#8A6A5C]">
-              Remaining need: {request.remainingQuantity} {request.unit.toLowerCase()} •{' '}
-              {request.needByLabel}
+              Remaining need: {request.remainingQuantity}{' '}
+              {(request.unitLabel || request.unit).toLowerCase()} • {request.needByLabel}
             </p>
           </div>
 

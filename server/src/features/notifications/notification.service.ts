@@ -19,6 +19,8 @@ export interface SafeNotificationDto {
   relatedItemId: string | null;
   relatedContributionId: string | null;
   relatedOfferId: string | null;
+  relatedAssignmentId: string | null;
+  relatedInstitutionId: string | null;
   destinationPath: string | null;
   isRead: boolean;
   readAt: string | null;
@@ -36,6 +38,8 @@ export interface CreateNotificationParams {
   relatedItemId?: string | Types.ObjectId | null;
   relatedContributionId?: string | Types.ObjectId | null;
   relatedOfferId?: string | Types.ObjectId | null;
+  relatedAssignmentId?: string | Types.ObjectId | null;
+  relatedInstitutionId?: string | Types.ObjectId | null;
   destinationPath?: string | null;
 }
 
@@ -54,6 +58,12 @@ function serializeNotification(doc: NotificationDocument | Record<string, unknow
       ? String(raw.relatedContributionId)
       : null,
     relatedOfferId: raw.relatedOfferId ? String(raw.relatedOfferId) : null,
+    relatedAssignmentId: raw.relatedAssignmentId
+      ? String(raw.relatedAssignmentId)
+      : null,
+    relatedInstitutionId: raw.relatedInstitutionId
+      ? String(raw.relatedInstitutionId)
+      : null,
     destinationPath: raw.destinationPath ?? null,
     isRead: Boolean(raw.isRead),
     readAt: raw.readAt ? new Date(raw.readAt).toISOString() : null,
@@ -106,6 +116,8 @@ export async function createNotificationSafe(
           relatedItemId: toObjectIdOrNull(params.relatedItemId),
           relatedContributionId: toObjectIdOrNull(params.relatedContributionId),
           relatedOfferId: toObjectIdOrNull(params.relatedOfferId),
+          relatedAssignmentId: toObjectIdOrNull(params.relatedAssignmentId),
+          relatedInstitutionId: toObjectIdOrNull(params.relatedInstitutionId),
           destinationPath: params.destinationPath ?? null,
           isRead: false,
           readAt: null,
@@ -188,6 +200,7 @@ export async function listUserNotifications(params: {
   notifications: SafeNotificationDto[];
   unreadCount: number;
   cursor: string;
+  serverTime: string;
 }> {
   if (!Types.ObjectId.isValid(params.userId)) {
     throw new AppError('Invalid user identifier', 401);
@@ -211,6 +224,7 @@ export async function listUserNotifications(params: {
   }
 
   const safeLimit = Math.min(100, Math.max(1, params.limit ?? 30));
+  const queryTimestamp = new Date().toISOString();
 
   const [docs, unreadCount] = await Promise.all([
     Notification.find(query).sort({ createdAt: -1 }).limit(safeLimit),
@@ -219,12 +233,13 @@ export async function listUserNotifications(params: {
 
   const serialized = docs.map(serializeNotification);
   const latestTimestamp =
-    serialized.length > 0 ? serialized[0].createdAt : new Date().toISOString();
+    serialized.length > 0 ? serialized[0].createdAt : queryTimestamp;
 
   return {
     notifications: serialized,
     unreadCount,
     cursor: latestTimestamp,
+    serverTime: latestTimestamp,
   };
 }
 

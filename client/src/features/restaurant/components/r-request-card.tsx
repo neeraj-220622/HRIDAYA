@@ -12,11 +12,15 @@ export interface RequestCardProps {
 
 export function RestaurantRequestCard({ request, compact = false }: RequestCardProps) {
   const { basePath } = useRestaurant();
-  const unitLower = request.unit.toLowerCase();
-  const progressPercent = Math.min(
-    100,
-    Math.max(0, Math.round((request.fulfilledQuantity / request.totalQuantity) * 100))
-  );
+  const unitLower = (request.unitLabel || request.unit).toLowerCase();
+  const progressPercent =
+    request.totalQuantity > 0
+      ? Math.min(
+          100,
+          Math.max(0, Math.round((request.fulfilledQuantity / request.totalQuantity) * 100))
+        )
+      : 0;
+  const locality = [request.area, request.city].filter(Boolean).join(', ');
 
   return (
     <div className="hridaya-card-interactive rounded-[20px] border border-[#EBD4C6] bg-[#FCF4EE] p-4 shadow-[0_2px_10px_rgba(80,40,20,0.08)] sm:p-5">
@@ -38,8 +42,9 @@ export function RestaurantRequestCard({ request, compact = false }: RequestCardP
               >
                 {request.institutionName}
               </Link>
-              <p className="text-xs font-medium text-[#8A6A5C]">
+              <p className="truncate text-xs font-medium text-[#8A6A5C]">
                 {request.institutionTypeLabel}
+                {locality ? ` • ${locality}` : ''}
               </p>
               {request.isDirectRequestToMe && (
                 <span className="mt-1 inline-flex items-center rounded-full border border-[#B85F38]/40 bg-[#F2D9C9]/75 px-2.5 py-0.5 text-[10px] font-bold text-[#3A2016]">
@@ -61,40 +66,44 @@ export function RestaurantRequestCard({ request, compact = false }: RequestCardP
             to={`${basePath}/requests/${request.id}`}
             className="mt-2 block focus-visible:outline-none"
           >
-            <p className="text-sm font-semibold text-[#3A2016]">
-              {request.foodTitle}
-              {compact && (
-                <span className="font-normal text-[#8A6A5C]">
-                  {' '}
-                  • {request.remainingQuantity} {unitLower}
-                </span>
-              )}
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="text-sm font-semibold text-[#3A2016]">
+                {request.foodTitle}
+              </p>
+              <span className="rounded-full bg-[#F6E8DF] px-2 py-0.5 text-[10px] font-semibold text-[#8A6A5C]">
+                {request.foodCategoryLabel}
+              </span>
+            </div>
+
+            <p className="mt-1 text-xs font-medium text-[#8A6A5C]">
+              <strong className="text-[#3A2016]">
+                {request.remainingQuantity} / {request.totalQuantity} {unitLower}
+              </strong>{' '}
+              remaining
+              {request.reservedQuantity > 0
+                ? ` • ${request.reservedQuantity} ${unitLower} reserved`
+                : ''}
             </p>
 
             {!compact && (
-              <>
-                <p className="mt-1 text-xs font-medium text-[#8A6A5C]">
-                  {request.remainingQuantity}/{request.totalQuantity} {unitLower} remaining
-                </p>
-                <div className="r-progress-track mt-2 h-2 w-full">
-                  <div
-                    className={`r-progress-fill h-full ${
-                      request.urgency === 'URGENT' ? 'r-progress-fill-urgent' : ''
-                    }`}
-                    style={{ width: `${progressPercent}%` }}
-                  />
-                </div>
-              </>
+              <div className="r-progress-track mt-2 h-2 w-full">
+                <div
+                  className={`r-progress-fill h-full ${
+                    request.urgency === 'HIGH' ? 'r-progress-fill-urgent' : ''
+                  }`}
+                  style={{ width: `${progressPercent}%` }}
+                />
+              </div>
             )}
           </Link>
 
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-3 text-xs text-[#8A6A5C]">
+            <div className="flex flex-wrap items-center gap-3 text-xs text-[#8A6A5C]">
               <span className="inline-flex items-center gap-1 font-medium">
                 <MapPin className="h-3.5 w-3.5 text-[#B85F38]" aria-hidden="true" />
                 {formatRestaurantDistance(request.distanceKm, request.distanceLabel)}
               </span>
-              {compact && <span>Need by {request.needByLabel}</span>}
+              <span>Need by {request.needByLabel}</span>
             </div>
 
             <RestaurantUrgencyBadge urgency={request.urgency} />

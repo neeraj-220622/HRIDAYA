@@ -22,6 +22,10 @@ import {
 import {
   toSafeVerificationTracking,
 } from './i-institution.service';
+import {
+  createNotificationSafe,
+  notifyInstitutionRepresentatives,
+} from '../notifications/notification.service';
 import type {
   SafeInstitutionApplicationDto,
   SafeInstitutionDocumentDto,
@@ -507,7 +511,7 @@ export async function assignVerificationOfficer(
         { $set: { status: 'CANCELLED' } }
       );
     }
-    await InspectionAssignment.create({
+    const createdAssignment = await InspectionAssignment.create({
       institutionId: instObjId,
       officerId: officerObjId,
       assignedBy: adminObjId,
@@ -529,6 +533,30 @@ export async function assignVerificationOfficer(
         },
       ],
     });
+    const assignmentIdStr = createdAssignment?._id ? createdAssignment._id.toString() : '';
+    await Promise.all([
+      createNotificationSafe({
+        recipientUserId: officerObjId,
+        eventKey: `verification-assigned:${instObjId.toString()}:${assignmentIdStr || now.getTime()}`,
+        eventType: 'INSPECTION_ASSIGNED',
+        toastType: 'INFO',
+        title: 'New Inspection Assigned',
+        message: `You have been assigned to verify ${updated.name}.`,
+        relatedAssignmentId: createdAssignment?._id ?? null,
+        relatedInstitutionId: instObjId,
+        destinationPath: assignmentIdStr ? `/assignments/${assignmentIdStr}` : '/assignments',
+      }),
+      notifyInstitutionRepresentatives(instObjId, (uid) => ({
+        eventKey: `inst-verification-assigned:${instObjId.toString()}:${assignmentIdStr || now.getTime()}:${uid}`,
+        eventType: 'INSPECTION_ASSIGNED',
+        toastType: 'INFO',
+        title: 'Verification Officer Assigned',
+        message: `Field officer ${officer.name} has been assigned to review ${updated.name}.`,
+        relatedAssignmentId: createdAssignment?._id ?? null,
+        relatedInstitutionId: instObjId,
+        destinationPath: '/institution/pending',
+      })),
+    ]);
   }
 
   const [hydrated] = await hydrateReviewerApplications([updated]);
@@ -873,6 +901,33 @@ export async function decideInstitutionVerification(
       { institutionId: instObjId },
       { $set: { adminReviewStatus } }
     );
+  }
+
+  if (projectedBefore.assignedOfficerId) {
+    const stamp = Date.now();
+    if (input.decision === 'REINSPECT') {
+      await createNotificationSafe({
+        recipientUserId: projectedBefore.assignedOfficerId,
+        eventKey: `verification-reinspect:${instObjId.toString()}:${stamp}`,
+        eventType: 'REINSPECTION_REQUESTED',
+        toastType: 'WARNING',
+        title: 'Re-inspection Requested',
+        message: `Admin requested a follow-up physical inspection for ${updated.name}.`,
+        relatedInstitutionId: instObjId,
+        destinationPath: '/assignments',
+      });
+    } else {
+      await createNotificationSafe({
+        recipientUserId: projectedBefore.assignedOfficerId,
+        eventKey: `verification-decision:${instObjId.toString()}:${input.decision}:${stamp}`,
+        eventType: 'INSPECTION_REPORT_REVIEWED',
+        toastType: input.decision === 'APPROVED' ? 'SUCCESS' : 'INFO',
+        title: 'Admin Decision Recorded',
+        message: `Admin marked ${updated.name} as ${input.decision.toLowerCase()}.`,
+        relatedInstitutionId: instObjId,
+        destinationPath: '/history',
+      });
+    }
   }
 
   const [hydrated] = await hydrateReviewerApplications([updated]);

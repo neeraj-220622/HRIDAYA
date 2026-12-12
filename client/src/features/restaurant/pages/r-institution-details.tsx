@@ -173,20 +173,22 @@ export function RestaurantInstitutionDetailsPage() {
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-3 rounded-2xl border border-[#EBD4C6] bg-[#F6E8DF] p-3.5">
-                      <Calendar
-                        className="h-5 w-5 shrink-0 text-[#B85F38]"
-                        aria-hidden="true"
-                      />
-                      <div>
-                        <p className="text-[11px] font-semibold text-[#8A6A5C]">
-                          Established
-                        </p>
-                        <p className="text-sm font-bold text-[#2B1A12]">
-                          {institution.establishedYear}
-                        </p>
+                    {typeof institution.establishedYear === 'number' && (
+                      <div className="flex items-center gap-3 rounded-2xl border border-[#EBD4C6] bg-[#F6E8DF] p-3.5">
+                        <Calendar
+                          className="h-5 w-5 shrink-0 text-[#B85F38]"
+                          aria-hidden="true"
+                        />
+                        <div>
+                          <p className="text-[11px] font-semibold text-[#8A6A5C]">
+                            Established
+                          </p>
+                          <p className="text-sm font-bold text-[#2B1A12]">
+                            {institution.establishedYear}
+                          </p>
+                        </div>
                       </div>
-                    </div>
+                    )}
                   </div>
 
                   <div className="flex items-start gap-3 rounded-2xl border border-[#EBD4C6] bg-[#F6E8DF] p-3.5">

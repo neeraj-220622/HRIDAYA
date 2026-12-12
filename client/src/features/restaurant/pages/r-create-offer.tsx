@@ -573,7 +573,7 @@ export function RestaurantCreateOfferPage() {
               name="description"
               rows={3}
               disabled={isSubmitting}
-              placeholder="Mention allergen notes, veg/non-veg status, container packaging, and portion estimate..."
+              placeholder="Mention allergen notes, container packaging, storage notes, and portion estimate..."
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               className="mt-1.5 w-full rounded-[14px] border border-[#EBD4C6] bg-[#FCF4EE] px-4 py-3 text-sm text-[#2B1A12] focus-visible:border-[#B85F38] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B85F38]"

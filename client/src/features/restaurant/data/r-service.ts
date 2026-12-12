@@ -174,27 +174,72 @@ export function mapFoodOfferToDonationCard(
   };
 }
 
-function mapMatchingNeedToFoodRequestItem(
+function formatCategoryLabel(rawCategory: string): string {
+  return rawCategory
+    .toLowerCase()
+    .split('_')
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(' ');
+}
+
+function buildFoodTitle(title: string, itemName?: string): string {
+  const cleanTitle = title.trim();
+  const cleanItem = itemName?.trim() ?? '';
+  if (!cleanItem) return cleanTitle;
+  if (cleanTitle.toLowerCase().includes(cleanItem.toLowerCase())) {
+    return cleanTitle;
+  }
+  return `${cleanTitle} — ${cleanItem}`;
+}
+
+export function mapMatchingNeedToFoodRequestItem(
   need: MatchingInstitutionNeed
 ): FoodRequestItem {
-  const mappedCategory =
-    need.category === 'GROCERIES' ? 'RAW_INGREDIENTS' : 'COOKED_MEALS';
-  const mappedUnit =
-    need.unit.toLowerCase().includes('kg')
-      ? 'Kg'
-      : need.unit.toLowerCase().includes('pack')
-        ? 'Packs'
-        : 'Meals';
-  const urgency: FoodRequestItem['urgency'] =
-    need.urgency === 'HIGH' ? 'URGENT' : need.urgency === 'MEDIUM' ? 'HIGH' : 'MEDIUM';
+  const rawUnit = need.unit?.trim() || 'meals';
+  const unitLower = rawUnit.toLowerCase();
+  const mappedCategory: FoodRequestItem['foodCategory'] =
+    need.category === 'GROCERIES'
+      ? 'RAW_INGREDIENTS'
+      : unitLower.includes('pack') || unitLower.includes('box')
+        ? 'PACKED_FOOD'
+        : 'COOKED_MEALS';
+  const mappedUnit: FoodRequestItem['unit'] = unitLower.includes('kg')
+    ? 'Kg'
+    : unitLower.includes('pack') || unitLower.includes('box')
+      ? 'Packs'
+      : 'Meals';
 
   const distKm =
     typeof need.distanceKm === 'number' && Number.isFinite(need.distanceKm)
       ? need.distanceKm
       : null;
 
+  const fulfilledQty = Math.max(0, need.fulfilledQuantity ?? 0);
+  const reservedQty = Math.max(
+    0,
+    need.reservedQuantity ??
+      Math.max(0, need.quantityRequired - fulfilledQty - need.unallocatedRemaining)
+  );
+
+  const parsedNeedBy = new Date(need.requiredByDate);
+  const needByLabel = Number.isNaN(parsedNeedBy.getTime())
+    ? 'Upcoming'
+    : parsedNeedBy.toLocaleDateString('en-IN', {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+      });
+
+  const imageVariant: FoodRequestItem['imageVariant'] =
+    mappedCategory === 'RAW_INGREDIENTS'
+      ? 'dry-rations'
+      : mappedCategory === 'PACKED_FOOD'
+        ? 'packed-snacks'
+        : 'rice-curry';
+
   return {
-    id: need.targetNeedId || need.id,
+    id: need.itemId || need.targetNeedItemId || need.targetNeedId || need.id,
     targetNeedId: need.targetNeedId || need.id,
     targetNeedItemId: need.targetNeedItemId ?? null,
     itemName: need.itemName,
@@ -203,60 +248,74 @@ function mapMatchingNeedToFoodRequestItem(
     institutionCategory: need.institutionType,
     institutionTypeLabel:
       need.institutionType === 'ORPHANAGE' ? 'Orphanage' : 'Old-Age Home',
-    foodTitle: need.itemName ? `${need.title} (${need.itemName})` : need.title,
+    foodTitle: buildFoodTitle(need.title, need.itemName),
     foodCategory: mappedCategory,
-    foodCategoryLabel: need.category.replace(/_/g, ' '),
+    foodCategoryLabel: formatCategoryLabel(need.category),
     description: need.description,
     totalQuantity: need.quantityRequired,
-    fulfilledQuantity: Math.max(0, need.quantityRequired - need.unallocatedRemaining),
+    fulfilledQuantity: fulfilledQty,
+    reservedQuantity: reservedQty,
     remainingQuantity: need.unallocatedRemaining,
     unit: mappedUnit,
+    unitLabel: rawUnit,
+    city: need.city,
+    area: need.area,
+    address: need.address,
     distanceKm: distKm,
     distanceLabel: formatRestaurantDistance(distKm, need.distanceLabel),
-    urgency,
-    needByLabel: new Date(need.requiredByDate).toLocaleDateString('en-IN', {
-      day: '2-digit',
-      month: 'short',
-      year: 'numeric',
-    }),
+    urgency: need.urgency,
+    needByLabel,
     needByIso: need.requiredByDate,
     foodPreference: 'Vegetarian',
     requestAudience: need.requestAudience ?? null,
     isDirectRequestToMe: Boolean(need.isDirectRequestToMe),
-    imageVariant: 'rice-curry',
+    imageVariant,
   };
+}
+
+export function mapMatchingNeedsToInstitutions(
+  needs: MatchingInstitutionNeed[]
+): RestaurantInstitution[] {
+  const byId = new Map<string, RestaurantInstitution>();
+  for (const n of needs) {
+    if (byId.has(n.institutionId)) continue;
+    const distKm =
+      typeof n.distanceKm === 'number' && Number.isFinite(n.distanceKm)
+        ? n.distanceKm
+        : null;
+    const locality = [n.area, n.city].filter(Boolean).join(', ');
+    byId.set(n.institutionId, {
+      id: n.institutionId,
+      name: n.institutionName,
+      category: n.institutionType,
+      categoryLabel:
+        n.institutionType === 'ORPHANAGE'
+          ? 'Verified Orphanage'
+          : 'Verified Old-Age Home',
+      verified: true,
+      distanceKm: distKm,
+      distanceLabel: formatRestaurantDistance(distKm, n.distanceLabel),
+      about:
+        n.institutionDescription?.trim() ||
+        (locality
+          ? `Verified institutional care partner in ${locality}.`
+          : 'Verified institutional care partner on HRIDAYA.'),
+      residentsLabel:
+        typeof n.residentCapacity === 'number' && n.residentCapacity > 0
+          ? `${n.residentCapacity} residents`
+          : 'Verified Partner',
+      address: n.address || locality || 'Address verified on file',
+      coverVariant: n.institutionType === 'ORPHANAGE' ? 'orphanage' : 'old-age-home',
+      galleryItems: [],
+    });
+  }
+  return Array.from(byId.values());
 }
 
 export const restaurantService = {
   async listInstitutions(): Promise<RestaurantInstitution[]> {
     const needs = await this.listMatchingNeeds();
-    const byId = new Map<string, RestaurantInstitution>();
-    for (const n of needs) {
-      if (byId.has(n.institutionId)) continue;
-      byId.set(n.institutionId, {
-        id: n.institutionId,
-        name: n.institutionName,
-        category: n.institutionType,
-        categoryLabel:
-          n.institutionType === 'ORPHANAGE' ? 'Verified Orphanage' : 'Verified Old-Age Home',
-        verified: true,
-        distanceKm:
-          typeof n.distanceKm === 'number' && Number.isFinite(n.distanceKm)
-            ? n.distanceKm
-            : null,
-        distanceLabel: formatRestaurantDistance(
-          n.distanceKm ?? null,
-          n.distanceLabel
-        ),
-        about: `Verified institutional care partner in ${n.city || 'Bengaluru'}.`,
-        residentsLabel: 'Verified Facility',
-        establishedYear: 2026,
-        address: n.address || `${n.area}, ${n.city}`,
-        coverVariant: n.institutionType === 'ORPHANAGE' ? 'orphanage' : 'old-age-home',
-        galleryItems: [],
-      });
-    }
-    return Array.from(byId.values());
+    return mapMatchingNeedsToInstitutions(needs);
   },
 
   async listMatchingNeeds(offerId?: string): Promise<MatchingInstitutionNeed[]> {
@@ -467,7 +526,11 @@ export const restaurantService = {
         draft.deliveryMethod === 'WE_DELIVER'
           ? 'RESTAURANT_DELIVER'
           : 'INSTITUTION_PICKUP',
-      targetNeedId: draft.requestId,
+      targetNeedId: draft.targetNeedId ?? draft.requestId,
+      ...(draft.targetNeedItemId ? { targetNeedItemId: draft.targetNeedItemId } : {}),
+      ...(draft.targetInstitutionId
+        ? { targetInstitutionId: draft.targetInstitutionId }
+        : {}),
     });
     return mapFoodOfferToDonationCard(offer);
   },

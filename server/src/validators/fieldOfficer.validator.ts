@@ -47,3 +47,38 @@ export const rescheduleRequestSchema = z.object({
     .min(5, 'Please provide a reason for rescheduling')
     .max(500),
 });
+
+export const updateOfficerProfileSchema = z
+  .object({
+    name: z
+      .string()
+      .trim()
+      .min(2, 'Full name must be at least 2 characters')
+      .max(100, 'Full name cannot exceed 100 characters')
+      .optional(),
+    phone: z
+      .string()
+      .trim()
+      .regex(/^\d{10}$/, 'Phone number must be a valid 10-digit mobile number')
+      .optional(),
+    address: z
+      .object({
+        houseAndStreet: z.string().trim().min(3).max(200).optional(),
+        city: z.string().trim().min(2).max(100).optional(),
+        district: z.string().trim().min(2).max(100).optional(),
+        state: z.string().trim().min(2).max(100).optional(),
+        pinCode: z
+          .string()
+          .trim()
+          .regex(/^\d{6}$/, 'PIN code must be a valid 6-digit code')
+          .optional(),
+      })
+      .optional(),
+  })
+  .refine(
+    (val) =>
+      val.name !== undefined ||
+      val.phone !== undefined ||
+      (val.address !== undefined && Object.keys(val.address).length > 0),
+    { message: 'At least one profile field must be provided for update' }
+  );

@@ -41,9 +41,9 @@ const FOOD_CATEGORY_OPTIONS: ReadonlyArray<{
 ];
 
 const URGENCY_OPTIONS: ReadonlyArray<{ value: UrgencyLevel; label: string }> = [
-  { value: 'URGENT', label: 'Urgent' },
-  { value: 'HIGH', label: 'High' },
+  { value: 'HIGH', label: 'High Urgency' },
   { value: 'MEDIUM', label: 'Medium' },
+  { value: 'LOW', label: 'Low' },
 ];
 
 function toggleItem<T>(list: T[], item: T): T[] {

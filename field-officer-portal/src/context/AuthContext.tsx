@@ -42,6 +42,8 @@ interface AuthContextValue {
   login: (email: string, password: string) => Promise<boolean>;
   logout: () => void;
   clearError: () => void;
+  refreshSession: () => Promise<OfficerUser | null>;
+  updateAuthUser: (partial: Partial<OfficerUser>) => void;
 }
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
@@ -136,6 +138,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const clearError = useCallback(() => setAuthError(null), []);
 
+  const refreshSession = useCallback(async (): Promise<OfficerUser | null> => {
+    const token = readStoredToken();
+    if (!token) return null;
+    try {
+      const verifiedUser = await verifyOfficerSession(token);
+      if (verifiedUser.role !== 'VERIFICATION_OFFICER') {
+        logout();
+        return null;
+      }
+      setUser(verifiedUser);
+      setAuthError(null);
+      return verifiedUser;
+    } catch (err) {
+      setAuthError(parseApiError(err, 'Unable to verify active session.'));
+      return null;
+    }
+  }, [logout]);
+
+  const updateAuthUser = useCallback((partial: Partial<OfficerUser>) => {
+    setUser((prev) => (prev ? { ...prev, ...partial } : prev));
+  }, []);
+
   const value = useMemo<AuthContextValue>(
     () => ({
       user,
@@ -145,8 +169,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       login,
       logout,
       clearError,
+      refreshSession,
+      updateAuthUser,
     }),
-    [authError, clearError, isLoading, login, logout, user]
+    [
+      authError,
+      clearError,
+      isLoading,
+      login,
+      logout,
+      refreshSession,
+      updateAuthUser,
+      user,
+    ]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
