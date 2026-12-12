@@ -939,7 +939,7 @@ async function queryInstitutionOperationalData(
     donationsCol
       .find({ institutionId: institutionObjectId })
       .sort({ createdAt: -1 })
-      .limit(5)
+      .limit(2)
       .toArray(),
   ]);
 

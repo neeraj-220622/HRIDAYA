@@ -1,12 +1,10 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import axios from 'axios';
 import {
   AlertCircle,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
-  Copy,
-  Mail,
   Send,
 } from 'lucide-react';
 import api from '../../services/api';
@@ -136,14 +134,13 @@ const ROLE_SUPPORT_MAP: Record<SupportRoleScope, RoleSupportConfig> = {
   },
 };
 
-const SUPPORT_EMAIL = 'support@hridaya.org';
-
 interface SupportTicketRow {
   id: string;
   category: string;
   subject: string;
   message: string;
   status: 'OPEN' | 'IN_REVIEW' | 'RESOLVED';
+  emailNotificationStatus?: 'PENDING' | 'SENT' | 'FAILED';
   adminNotes: string | null;
   createdAt: string;
 }
@@ -159,7 +156,6 @@ function parseSupportError(err: unknown, fallback: string): string {
 export function HelpSupportPanel({ role }: { role: SupportRoleScope }) {
   const cfg = ROLE_SUPPORT_MAP[role] ?? ROLE_SUPPORT_MAP.DONOR;
   const [openIndex, setOpenIndex] = useState<number | null>(0);
-  const [copiedEmail, setCopiedEmail] = useState(false);
 
   const [category, setCategory] = useState(cfg.topics[0] ?? 'General');
   const [subject, setSubject] = useState('');
@@ -168,6 +164,7 @@ export function HelpSupportPanel({ role }: { role: SupportRoleScope }) {
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitSuccess, setSubmitSuccess] = useState<string | null>(null);
   const [tickets, setTickets] = useState<SupportTicketRow[]>([]);
+  const submissionInFlight = useRef(false);
 
   useEffect(() => {
     setCategory(cfg.topics[0] ?? 'General');
@@ -192,19 +189,9 @@ export function HelpSupportPanel({ role }: { role: SupportRoleScope }) {
     };
   }, []);
 
-  const handleCopyEmail = async () => {
-    try {
-      await navigator.clipboard.writeText(SUPPORT_EMAIL);
-      setCopiedEmail(true);
-      window.setTimeout(() => setCopiedEmail(false), 2000);
-    } catch {
-      setCopiedEmail(false);
-    }
-  };
-
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
-    if (submitting) return;
+    if (submitting || submissionInFlight.current) return;
     setSubmitError(null);
     setSubmitSuccess(null);
 
@@ -217,10 +204,12 @@ export function HelpSupportPanel({ role }: { role: SupportRoleScope }) {
       return;
     }
 
+    submissionInFlight.current = true;
     setSubmitting(true);
     try {
       const response = await api.post<{
         success: boolean;
+        message?: string;
         data?: { ticket?: SupportTicketRow };
       }>('/support/tickets', {
         category,
@@ -230,17 +219,24 @@ export function HelpSupportPanel({ role }: { role: SupportRoleScope }) {
       const created = response.data?.data?.ticket;
       if (created) {
         setTickets((prev) => [created, ...prev]);
+        setSubmitSuccess(
+          created.emailNotificationStatus === 'SENT'
+            ? `Support request submitted. Reference: ${created.id}. The notification was accepted by the email provider.`
+            : `Support request received. Reference: ${created.id}. Email notification could not be confirmed.`
+        );
+      } else {
+        setSubmitSuccess(
+          response.data?.message ?? 'Support request received, but its reference could not be loaded.'
+        );
       }
       setSubject('');
       setMessage('');
-      setSubmitSuccess(
-        'Your support request has been submitted. HRIDAYA Admin can review and respond.'
-      );
     } catch (err) {
       setSubmitError(
         parseSupportError(err, 'Unable to submit support request right now.')
       );
     } finally {
+      submissionInFlight.current = false;
       setSubmitting(false);
     }
   };
@@ -250,30 +246,6 @@ export function HelpSupportPanel({ role }: { role: SupportRoleScope }) {
       <div>
         <p className="font-bold text-[#3A2016]">{cfg.heading}</p>
         <p className="mt-0.5 text-[#8A6A5C]">{cfg.subtitle}</p>
-      </div>
-
-      <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-[#EBD4C6] bg-[#FCF4EE] p-3">
-        <div>
-          <p className="font-semibold text-[#2B1A12]">Direct Support Desk</p>
-          <p className="text-[11px] text-[#8A6A5C]">{SUPPORT_EMAIL}</p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <a
-            href={`mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent(`HRIDAYA Support (${role})`)}`}
-            className="inline-flex items-center gap-1.5 rounded-full bg-[#3A2016] px-3 py-1.5 text-[11px] font-semibold text-[#FCF4EE] hover:bg-[#B85F38]"
-          >
-            <Mail className="h-3.5 w-3.5" aria-hidden="true" />
-            Email Support
-          </a>
-          <button
-            type="button"
-            onClick={() => void handleCopyEmail()}
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[#EBD4C6] bg-[#F6E8DF] px-3 py-1.5 text-[11px] font-semibold text-[#3A2016] hover:bg-[#F2D9C9]"
-          >
-            <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-            {copiedEmail ? 'Copied!' : 'Copy Email'}
-          </button>
-        </div>
       </div>
 
       <div className="space-y-2">
@@ -338,6 +310,9 @@ export function HelpSupportPanel({ role }: { role: SupportRoleScope }) {
             </label>
             <input
               type="text"
+              required
+              minLength={3}
+              maxLength={140}
               value={subject}
               onChange={(e) => setSubject(e.target.value)}
               placeholder="Short summary"
@@ -351,6 +326,9 @@ export function HelpSupportPanel({ role }: { role: SupportRoleScope }) {
           </label>
           <textarea
             rows={3}
+            required
+            minLength={10}
+            maxLength={1500}
             value={message}
             onChange={(e) => setMessage(e.target.value)}
             placeholder="Describe your question or issue with IDs/details..."
@@ -399,6 +377,14 @@ export function HelpSupportPanel({ role }: { role: SupportRoleScope }) {
                   </span>
                 </div>
                 <p className="mt-0.5 text-[#8A6A5C]">{t.category}</p>
+                {t.emailNotificationStatus && (
+                  <p className="mt-1 text-[10px] text-[#8A6A5C]">
+                    Email notice:{' '}
+                    {t.emailNotificationStatus === 'SENT'
+                      ? 'accepted by provider'
+                      : 'could not be confirmed'}
+                  </p>
+                )}
                 {t.adminNotes && (
                   <p className="mt-1 font-medium text-[#B85F38]">
                     Admin note: {t.adminNotes}

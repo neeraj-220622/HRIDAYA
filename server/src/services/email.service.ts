@@ -4,6 +4,7 @@ import { AppError } from '../middleware/error.middleware';
 
 export interface OutboundEmailPayload {
   to: string;
+  replyTo?: string;
   subject: string;
   text: string;
   html: string;
@@ -12,6 +13,8 @@ export interface OutboundEmailPayload {
 export interface EmailSendResult {
   delivered: boolean;
   provider: 'smtp' | 'resend' | 'dev-log';
+  messageId?: string;
+  acceptedRecipients?: string[];
 }
 
 function resolveActiveProvider(): 'smtp' | 'resend' | 'log' {
@@ -42,6 +45,7 @@ async function sendViaResend(payload: OutboundEmailPayload): Promise<EmailSendRe
     body: JSON.stringify({
       from: env.EMAIL_FROM,
       to: [payload.to],
+      ...(payload.replyTo ? { reply_to: payload.replyTo } : {}),
       subject: payload.subject,
       text: payload.text,
       html: payload.html,
@@ -78,15 +82,32 @@ async function sendViaSmtp(payload: OutboundEmailPayload): Promise<EmailSendResu
     },
   });
 
-  await transporter.sendMail({
+  const info = await transporter.sendMail({
     from: env.EMAIL_FROM,
     to: payload.to,
+    ...(payload.replyTo ? { replyTo: payload.replyTo } : {}),
     subject: payload.subject,
     text: payload.text,
     html: payload.html,
   });
 
-  return { delivered: true, provider: 'smtp' };
+  const acceptedRecipient = info.accepted.some(
+    (accepted) => String(accepted).toLowerCase() === payload.to.toLowerCase()
+  );
+  if (!acceptedRecipient) {
+    throw new AppError(
+      'SMTP server did not accept the configured recipient',
+      502,
+      'EMAIL_RECIPIENT_NOT_ACCEPTED'
+    );
+  }
+
+  return {
+    delivered: true,
+    provider: 'smtp',
+    messageId: info.messageId,
+    acceptedRecipients: info.accepted.map((recipient) => String(recipient)),
+  };
 }
 
 export const emailDeliveryStore = {
