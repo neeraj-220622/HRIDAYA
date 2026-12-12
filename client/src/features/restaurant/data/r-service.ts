@@ -221,6 +221,8 @@ function mapMatchingNeedToFoodRequestItem(
     }),
     needByIso: need.requiredByDate,
     foodPreference: 'Vegetarian',
+    requestAudience: need.requestAudience ?? null,
+    isDirectRequestToMe: Boolean(need.isDirectRequestToMe),
     imageVariant: 'rice-curry',
   };
 }

@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   AlertCircle,
   Calendar,
@@ -7,23 +7,29 @@ import {
   Layers,
   Loader2,
   Plus,
+  Search,
+  Store,
   Trash2,
 } from 'lucide-react';
 import { Button } from '../../components/common/Button';
 import { Input } from '../../components/common/Input';
+import { fetchEligibleRestaurants } from './i-need.service';
 import {
   NEED_CATEGORIES,
   NEED_CATEGORY_LABELS,
   NEED_UNITS,
   NEED_URGENCIES,
   NEED_URGENCY_META,
+  areAllNeedItemsFood,
   toDateInputValue,
   type CreateNeedItemPayload,
   type CreateNeedPayload,
+  type EligibleRestaurantOption,
   type InstitutionNeed,
   type NeedCategory,
   type NeedUnit,
   type NeedUrgency,
+  type RequestAudience,
   type UpdateNeedPayload,
 } from './i-need.types';
 
@@ -56,7 +62,13 @@ interface NeedFormValues {
   additionalDetails: string;
 }
 
-type NeedFormField = keyof NeedFormValues | 'itemName' | 'quantityRequired' | 'category' | 'unit';
+type NeedFormField =
+  | keyof NeedFormValues
+  | 'itemName'
+  | 'quantityRequired'
+  | 'category'
+  | 'unit'
+  | 'targetRestaurantId';
 type NeedFormErrors = Partial<Record<NeedFormField, string>>;
 
 function getTodayIstDateString(): string {
@@ -132,6 +144,58 @@ export function NeedForm({
   });
 
   const [clientErrors, setClientErrors] = useState<NeedFormErrors>({});
+
+  const allItemsFood = useMemo(() => areAllNeedItemsFood(items), [items]);
+  const [requestAudience, setRequestAudience] = useState<RequestAudience>(
+    initialNeed?.requestAudience ?? 'ANY_ELIGIBLE_RESTAURANT'
+  );
+  const [targetRestaurantId, setTargetRestaurantId] = useState<string>(
+    initialNeed?.targetRestaurantId ?? ''
+  );
+  const [restaurantSearch, setRestaurantSearch] = useState('');
+  const [eligibleRestaurants, setEligibleRestaurants] = useState<
+    EligibleRestaurantOption[]
+  >([]);
+  const [loadingRestaurants, setLoadingRestaurants] = useState(false);
+
+  useEffect(() => {
+    if (!allItemsFood) {
+      setRequestAudience('ANY_ELIGIBLE_RESTAURANT');
+      setTargetRestaurantId('');
+      setRestaurantSearch('');
+      setClientErrors((prev) => {
+        if (!prev.targetRestaurantId) return prev;
+        const next = { ...prev };
+        delete next.targetRestaurantId;
+        return next;
+      });
+    }
+  }, [allItemsFood]);
+
+  useEffect(() => {
+    if (
+      mode !== 'create' ||
+      !allItemsFood ||
+      requestAudience !== 'SPECIFIC_RESTAURANT'
+    ) {
+      return;
+    }
+    let cancelled = false;
+    setLoadingRestaurants(true);
+    void fetchEligibleRestaurants(restaurantSearch)
+      .then((list) => {
+        if (!cancelled) setEligibleRestaurants(list);
+      })
+      .catch(() => {
+        if (!cancelled) setEligibleRestaurants([]);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingRestaurants(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [mode, allItemsFood, requestAudience, restaurantSearch]);
 
   const mergedErrors: NeedFormErrors = {
     ...(serverFieldErrors as NeedFormErrors | undefined),
@@ -241,6 +305,16 @@ export function NeedForm({
       errors.additionalDetails = 'Additional details cannot exceed 1000 characters.';
     }
 
+    if (
+      mode === 'create' &&
+      allItemsFood &&
+      requestAudience === 'SPECIFIC_RESTAURANT' &&
+      !targetRestaurantId
+    ) {
+      errors.targetRestaurantId =
+        'Please select an approved restaurant for a targeted food request.';
+    }
+
     return errors;
   };
 
@@ -290,6 +364,13 @@ export function NeedForm({
       quantityRequired: normalizedItems.reduce((sum, it) => sum + it.quantityRequired, 0),
       unit: firstItem.unit,
       items: normalizedItems,
+      ...(mode === 'create' && allItemsFood
+        ? {
+            requestAudience,
+            targetRestaurantId:
+              requestAudience === 'SPECIFIC_RESTAURANT' ? targetRestaurantId : null,
+          }
+        : {}),
       urgency: values.urgency,
       requiredByDate: values.requiredByDate,
       requiredByTime: values.requiredByTime || '23:59',
@@ -582,6 +663,114 @@ export function NeedForm({
             })}
           </div>
         </div>
+
+        {/* Conditional Restaurant Selection (All-Food Requests Only) */}
+        {mode === 'create' && allItemsFood && (
+          <div className="space-y-3 rounded-2xl border border-[#EBD4C6] bg-[#F6E8DF]/65 p-4 sm:p-5">
+            <div className="flex items-center gap-2">
+              <Store className="h-4 w-4 text-[#B85F38]" aria-hidden="true" />
+              <h2 className="text-xs font-bold uppercase tracking-wider text-[#3A2016]">
+                Who should be able to fulfil this food request?
+              </h2>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <button
+                type="button"
+                aria-pressed={requestAudience === 'ANY_ELIGIBLE_RESTAURANT'}
+                disabled={isSubmitting}
+                onClick={() => {
+                  setRequestAudience('ANY_ELIGIBLE_RESTAURANT');
+                  setTargetRestaurantId('');
+                }}
+                className={`cursor-pointer rounded-2xl border p-3.5 text-left transition-all ${
+                  requestAudience === 'ANY_ELIGIBLE_RESTAURANT'
+                    ? 'border-[#B85F38] bg-[#FCF4EE] ring-1 ring-[#B85F38]'
+                    : 'border-[#EBD4C6] bg-[#FCF4EE]/70 hover:bg-[#FCF4EE]'
+                }`}
+              >
+                <p className="text-xs font-bold text-[#2B1A12]">
+                  Any Eligible Restaurant
+                </p>
+                <p className="mt-1 text-[11px] text-[#8A6A5C]">
+                  Discoverable by all approved partner restaurants and public donors.
+                </p>
+              </button>
+
+              <button
+                type="button"
+                aria-pressed={requestAudience === 'SPECIFIC_RESTAURANT'}
+                disabled={isSubmitting}
+                onClick={() => setRequestAudience('SPECIFIC_RESTAURANT')}
+                className={`cursor-pointer rounded-2xl border p-3.5 text-left transition-all ${
+                  requestAudience === 'SPECIFIC_RESTAURANT'
+                    ? 'border-[#B85F38] bg-[#FCF4EE] ring-1 ring-[#B85F38]'
+                    : 'border-[#EBD4C6] bg-[#FCF4EE]/70 hover:bg-[#FCF4EE]'
+                }`}
+              >
+                <p className="text-xs font-bold text-[#2B1A12]">
+                  Select a Specific Restaurant
+                </p>
+                <p className="mt-1 text-[11px] text-[#8A6A5C]">
+                  Send a direct request visible only to one approved partner restaurant.
+                </p>
+              </button>
+            </div>
+
+            {requestAudience === 'SPECIFIC_RESTAURANT' && (
+              <div className="space-y-2.5 pt-1">
+                <div className="relative">
+                  <Search
+                    className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#8A6A5C]"
+                    aria-hidden="true"
+                  />
+                  <input
+                    type="search"
+                    value={restaurantSearch}
+                    onChange={(e) => setRestaurantSearch(e.target.value)}
+                    placeholder="Search approved restaurants by name..."
+                    className="h-10 w-full rounded-[12px] border border-[#EBD4C6] bg-[#FCF4EE] pl-9 pr-3 text-xs text-[#2B1A12] placeholder:text-[#8A6A5C]/70 focus:border-[#B85F38] focus:outline-none"
+                  />
+                </div>
+
+                <select
+                  aria-label="Select approved restaurant"
+                  value={targetRestaurantId}
+                  onChange={(e) => {
+                    setTargetRestaurantId(e.target.value);
+                    setClientErrors((prev) => {
+                      const next = { ...prev };
+                      delete next.targetRestaurantId;
+                      return next;
+                    });
+                  }}
+                  disabled={isSubmitting || loadingRestaurants}
+                  className="h-11 w-full rounded-[12px] border border-[#EBD4C6] bg-[#FCF4EE] px-3 text-xs text-[#2B1A12] focus:border-[#B85F38] focus:outline-none"
+                >
+                  <option value="">
+                    {loadingRestaurants
+                      ? 'Loading approved restaurants...'
+                      : eligibleRestaurants.length === 0
+                        ? 'No approved restaurants found'
+                        : 'Select an approved restaurant'}
+                  </option>
+                  {eligibleRestaurants.map((rest) => (
+                    <option key={rest.id} value={rest.id}>
+                      {rest.restaurantName}
+                      {rest.city ? ` — ${rest.city}, ${rest.state}` : ''}
+                    </option>
+                  ))}
+                </select>
+
+                {mergedErrors.targetRestaurantId && (
+                  <p role="alert" className="text-xs font-medium text-[#A8382A]">
+                    {mergedErrors.targetRestaurantId}
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Additional Details */}
         <div>

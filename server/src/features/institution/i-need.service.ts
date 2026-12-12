@@ -1,6 +1,8 @@
 import mongoose, { Types } from 'mongoose';
 import { AppError } from '../../middleware/error.middleware';
+import { Restaurant } from '../../models/restaurant.model';
 import { expireOverdueNeeds } from '../../services/needExpiry.service';
+import { createNotificationSafe } from '../notifications/notification.service';
 import { requireApprovedInstitutionContext } from './i-institution.service';
 import {
   type INeedRequestItem,
@@ -9,6 +11,8 @@ import {
   NeedStatus,
   NeedUnit,
   NeedUrgency,
+  type RequestAudience,
+  areAllNeedItemsFood,
 } from './i-need.model';
 import type {
   CloseNeedInput,
@@ -42,6 +46,9 @@ interface StoredNeedEntity {
   status: NeedStatus;
   isMultiItem?: boolean;
   items?: INeedRequestItem[];
+  requestAudience?: RequestAudience | null;
+  targetRestaurantId?: Types.ObjectId | string | null;
+  targetRestaurantName?: string | null;
   requiredByDate: Date | string;
   deadlineTimezone?: string;
   expiredAt?: Date | string | null;
@@ -170,6 +177,9 @@ export function toSafeNeedDto(need: StoredNeedEntity): SafeNeedDto {
     status: need.status,
     isMultiItem: Boolean(need.isMultiItem || items.length > 1),
     items,
+    requestAudience: need.requestAudience ?? null,
+    targetRestaurantId: need.targetRestaurantId ? String(need.targetRestaurantId) : null,
+    targetRestaurantName: need.targetRestaurantName ?? null,
     requiredByDate: toIsoString(need.requiredByDate),
     deadlineTimezone: need.deadlineTimezone ?? 'Asia/Kolkata',
     expiredAt: toNullableIsoString(need.expiredAt),
@@ -231,13 +241,29 @@ async function queryNeedContributions(
   }
 
   const donationsCol = mongoose.connection.db.collection('donations');
-  const rawDocs = await donationsCol
-    .find({ needId: needObjectId, institutionId: institutionObjectId })
-    .sort({ createdAt: -1 })
-    .limit(50)
-    .toArray();
+  const offersCol = mongoose.connection.db.collection('foodoffers');
+  const [rawDocs, rawOfferDocs] = await Promise.all([
+    donationsCol
+      .find({ needId: needObjectId, institutionId: institutionObjectId })
+      .sort({ createdAt: -1 })
+      .limit(50)
+      .toArray(),
+    offersCol
+      .find({
+        targetNeedId: needObjectId,
+        offerStatus: { $nin: ['DRAFT', 'CANCELLED'] },
+        $or: [
+          { acceptedInstitutionId: institutionObjectId },
+          { targetInstitutionId: institutionObjectId },
+          { acceptedInstitutionId: null, targetInstitutionId: null },
+        ],
+      })
+      .sort({ createdAt: -1 })
+      .limit(50)
+      .toArray(),
+  ]);
 
-  const contributions: NeedContributionItemDto[] = rawDocs.map((doc) => ({
+  const donationItems: NeedContributionItemDto[] = rawDocs.map((doc) => ({
     id: doc._id ? String(doc._id) : '',
     needItemId: doc.needItemId ? String(doc.needItemId) : null,
     itemName: typeof doc.itemName === 'string' ? doc.itemName : null,
@@ -250,6 +276,29 @@ async function queryNeedContributions(
     status: typeof doc.status === 'string' ? doc.status : 'PLEDGED',
     createdAt: toIsoString(doc.createdAt as Date | string | undefined),
   }));
+
+  const offerItems: NeedContributionItemDto[] = rawOfferDocs.map((doc) => ({
+    id: doc._id ? String(doc._id) : '',
+    needItemId: doc.targetNeedItemId ? String(doc.targetNeedItemId) : null,
+    itemName: typeof doc.itemName === 'string' ? doc.itemName : null,
+    donorName:
+      typeof doc.restaurantName === 'string' && doc.restaurantName.trim()
+        ? `${doc.restaurantName} (Restaurant)`
+        : 'Partner Restaurant',
+    quantity:
+      typeof doc.acceptedQuantity === 'number' && doc.acceptedQuantity > 0
+        ? doc.acceptedQuantity
+        : typeof doc.quantity === 'number'
+          ? doc.quantity
+          : 0,
+    unit: typeof doc.unit === 'string' ? doc.unit : 'units',
+    status: typeof doc.offerStatus === 'string' ? doc.offerStatus : 'PUBLISHED',
+    createdAt: toIsoString(doc.createdAt as Date | string | undefined),
+  }));
+
+  const contributions = [...donationItems, ...offerItems]
+    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+    .slice(0, 50);
 
   return {
     contributions,
@@ -354,6 +403,50 @@ export async function createInstitutionNeed(
       .toFixed(2)
   );
 
+  const allFood = areAllNeedItemsFood(normalizedItems);
+  let resolvedAudience: RequestAudience | null = null;
+  let resolvedTargetRestaurantId: Types.ObjectId | null = null;
+  let resolvedTargetRestaurantName: string | null = null;
+  let targetRestaurantUserId: Types.ObjectId | null = null;
+
+  if (!allFood && (input.requestAudience || input.targetRestaurantId)) {
+    throw new AppError(
+      'Restaurant targeting is only permitted when all requested items are food-related.',
+      400,
+      'NON_FOOD_TARGETING_NOT_ALLOWED'
+    );
+  }
+
+  if (allFood && input.requestAudience === 'SPECIFIC_RESTAURANT') {
+    if (!input.targetRestaurantId || !Types.ObjectId.isValid(input.targetRestaurantId)) {
+      throw new AppError(
+        'Please select a valid approved restaurant.',
+        400,
+        'INVALID_TARGET_RESTAURANT'
+      );
+    }
+    const targetRest = await Restaurant.findOne({
+      _id: new Types.ObjectId(input.targetRestaurantId),
+      applicationStatus: 'APPROVED',
+      isActive: true,
+    })
+      .select('restaurantName userId')
+      .lean();
+    if (!targetRest) {
+      throw new AppError(
+        'Selected restaurant is not approved or eligible to receive targeted requests.',
+        400,
+        'INVALID_TARGET_RESTAURANT'
+      );
+    }
+    resolvedAudience = 'SPECIFIC_RESTAURANT';
+    resolvedTargetRestaurantId = targetRest._id;
+    resolvedTargetRestaurantName = targetRest.restaurantName;
+    targetRestaurantUserId = targetRest.userId;
+  } else if (allFood && input.requestAudience === 'ANY_ELIGIBLE_RESTAURANT') {
+    resolvedAudience = 'ANY_ELIGIBLE_RESTAURANT';
+  }
+
   const created = (await NeedModel.create({
     institutionId: ctx.institutionObjectId,
     createdByUserId: ctx.representativeObjectId,
@@ -371,10 +464,27 @@ export async function createInstitutionNeed(
     status: 'ACTIVE',
     isMultiItem,
     items: normalizedItems,
+    requestAudience: resolvedAudience,
+    targetRestaurantId: resolvedTargetRestaurantId,
+    targetRestaurantName: resolvedTargetRestaurantName,
     requiredByDate: input.requiredByDate,
     deadlineTimezone: 'Asia/Kolkata',
     expiredAt: null,
   })) as unknown as StoredNeedEntity;
+
+  if (resolvedAudience === 'SPECIFIC_RESTAURANT' && targetRestaurantUserId) {
+    const needIdStr = resolveNeedId(created);
+    await createNotificationSafe({
+      recipientUserId: targetRestaurantUserId,
+      eventKey: `targeted-need-${needIdStr}-${String(targetRestaurantUserId)}`,
+      eventType: 'FOOD_OFFER_SUBMITTED',
+      toastType: 'INFO',
+      title: 'Direct food request from institution',
+      message: `${ctx.institution.name} sent you a direct food request: "${input.title}" (${totalRequired} ${primaryUnit}).`,
+      relatedRequestId: needIdStr,
+      destinationPath: '/restaurant/explore',
+    });
+  }
 
   return toSafeNeedDto(created);
 }

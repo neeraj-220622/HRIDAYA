@@ -438,6 +438,7 @@ export function GivingSection({
                     currentRole="DONOR"
                     initialCoordination={activeDonation.pickupCoordination}
                     defaultLocation={activeDonation.institutionAddress}
+                    defaultMethod={activeDonation.preferredDeliveryMethod ?? activeDonation.method}
                     allowsScheduling={allowsScheduling}
                     onUpdated={() => {
                       void fetchDonationByIdApi(activeDonation.id).then((fresh) =>

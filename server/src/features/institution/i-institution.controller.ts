@@ -9,6 +9,7 @@ import {
   deleteInstitutionDocument,
   getInstitutionDashboardSummary,
   getInstitutionDocumentContent,
+  listEligibleRestaurantsForInstitution,
   getMyInstitutionApplication,
   requestInstitutionVisitReschedule,
   reuploadInstitutionDocument,
@@ -226,6 +227,20 @@ export const requestMyInstitutionVisitReschedule = asyncHandler(
       data: {
         institution,
       },
+    });
+  }
+);
+
+export const listEligibleRestaurantsHandler = asyncHandler(
+  async (req: Request, res: Response): Promise<void> => {
+    if (!req.user) {
+      throw new AppError('Authentication required', 401);
+    }
+    const search = typeof req.query.search === 'string' ? req.query.search : undefined;
+    const restaurants = await listEligibleRestaurantsForInstitution(req.user.id, search);
+    res.status(200).json({
+      success: true,
+      data: { restaurants },
     });
   }
 );
