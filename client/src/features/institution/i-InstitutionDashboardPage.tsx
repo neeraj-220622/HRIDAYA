@@ -11,6 +11,7 @@ import { Link } from 'react-router-dom';
 import { Card } from '../../components/common/Card';
 import { InstitutionDashboardLayout } from './i-InstitutionDashboardLayout';
 import { INSTITUTION_ROUTES } from './i-institution.routes';
+import { getLatestDashboardContributions } from './i-dashboard-contributions';
 import type { InstitutionDashboardData } from './i-institution.types';
 import { NEED_CATEGORY_LABELS, type NeedCategory } from './i-need.types';
 
@@ -61,6 +62,7 @@ export function InstitutionDashboardHomeContent({
   dashboard,
 }: InstitutionDashboardHomeContentProps) {
   const { institution, recentRequests, recentContributions } = dashboard;
+  const latestContributions = getLatestDashboardContributions(recentContributions);
   const greeting = getTimeBasedGreeting();
 
   return (
@@ -323,13 +325,13 @@ export function InstitutionDashboardHomeContent({
                 to={INSTITUTION_ROUTES.DONATIONS}
                 className="inline-flex items-center gap-1 rounded-full border border-[#EBD4C6] bg-[#F6E8DF] px-3.5 py-1.5 text-xs font-semibold text-[#3A2016] transition-colors hover:bg-[#F2D9C9]"
               >
-                View all
+                View All
                 <ArrowRight className="h-3.5 w-3.5 text-[#B85F38]" aria-hidden="true" />
               </Link>
             </div>
           </div>
 
-          {recentContributions.length === 0 ? (
+          {latestContributions.length === 0 ? (
             <div className="mt-5 flex flex-col items-start gap-3.5 rounded-2xl border border-dashed border-[#EBD4C6] bg-[#F6E8DF]/55 p-6">
               <HeartHandshake className="h-7 w-7 text-[#B85F38]" aria-hidden="true" />
               <div className="space-y-1">
@@ -343,8 +345,8 @@ export function InstitutionDashboardHomeContent({
               </div>
             </div>
           ) : (
-            <ul className="mt-5 space-y-4">
-              {recentContributions.map((donation) => (
+            <ul className="mt-5 space-y-3">
+              {latestContributions.map((donation) => (
                 <li
                   key={donation.id}
                   className="rounded-2xl border border-[#EBD4C6] bg-[#F6E8DF]/55 p-4 transition-colors hover:border-[#B85F38]/45"
@@ -360,10 +362,10 @@ export function InstitutionDashboardHomeContent({
                     </div>
                   </div>
 
-                  <h3 className="mt-2.5 text-sm font-bold text-[#2B1A12]">
+                  <h3 className="mt-2.5 min-w-0 break-words text-sm font-bold text-[#2B1A12]">
                     {donation.donorName}
                   </h3>
-                  <p className="mt-1 text-xs text-[#8A6A5C]">
+                  <p className="mt-1 min-w-0 break-words text-xs text-[#8A6A5C]">
                     For: <strong className="text-[#3A2016]">{donation.needTitle}</strong>
                   </p>
 
