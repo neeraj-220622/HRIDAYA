@@ -1,8 +1,8 @@
 import type { ReactNode } from 'react';
-import { ArrowLeft, HeartHandshake, LogOut } from 'lucide-react';
+import { ArrowLeft, HeartHandshake } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
+import { InteractiveBubbleField } from '../../../components/common/InteractiveBubbleField';
 import { NotificationBell } from '../../../components/notifications/NotificationBell';
-import { useAuth } from '../../../context/AuthContext';
 import { useRestaurant } from '../data/r-restaurant-context';
 import {
   RestaurantDesktopPillNav,
@@ -37,7 +37,6 @@ export function RestaurantShell({
   children,
 }: RestaurantShellProps) {
   const navigate = useNavigate();
-  const { logout } = useAuth();
   const { basePath, restaurantName } = useRestaurant();
   const initials = getInitials(restaurantName);
 
@@ -51,14 +50,7 @@ export function RestaurantShell({
 
   return (
     <div className="relative flex min-h-screen flex-col overflow-x-hidden bg-[#F6E8DF] text-[#2B1A12]">
-      {/* Subtle HRIDAYA soft peach organic background shapes */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none fixed inset-0 z-0 overflow-hidden"
-      >
-        <span className="absolute -left-24 top-16 h-72 w-72 rounded-full bg-[#E9B68F]/28" />
-        <span className="absolute -bottom-24 -right-20 h-96 w-96 rounded-full bg-[#E9B68F]/25" />
-      </div>
+      <InteractiveBubbleField />
 
       {/* Institution-matched Top Header */}
       <header className="sticky top-0 z-30 border-b border-[#EBD4C6] bg-[#FCF4EE]/95 backdrop-blur-sm">
@@ -101,17 +93,6 @@ export function RestaurantShell({
               </span>
             </Link>
 
-            <button
-              type="button"
-              onClick={() => {
-                logout();
-                navigate('/login', { replace: true });
-              }}
-              className="inline-flex items-center gap-1.5 rounded-full border border-[#EBD4C6] bg-[#FCF4EE] px-3.5 py-2 text-xs font-semibold text-[#3A2016] transition-colors hover:bg-[#F6E8DF] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B85F38]"
-            >
-              <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-              <span className="hidden sm:inline">Logout</span>
-            </button>
           </div>
         </div>
       </header>
