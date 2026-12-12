@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { Link, NavLink, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { OfficerBackgroundBubbles } from './fo-background-bubbles';
 import { NotificationBell } from './notifications/NotificationBell';
 
 export type OfficerNavSection = 'dashboard' | 'assignments' | 'history' | 'profile';
@@ -62,13 +63,7 @@ export function OfficerShell({
 
   return (
     <div className="relative flex min-h-screen flex-col overflow-x-hidden bg-[#F6E8DF] text-[#2B1A12]">
-      <div
-        aria-hidden="true"
-        className="pointer-events-none fixed inset-0 z-0 overflow-hidden"
-      >
-        <span className="absolute -left-24 top-16 h-72 w-72 rounded-full bg-[#E9B68F]/28" />
-        <span className="absolute -bottom-24 -right-20 h-96 w-96 rounded-full bg-[#E9B68F]/25" />
-      </div>
+      <OfficerBackgroundBubbles />
 
       <header className="sticky top-0 z-30 border-b border-[#EBD4C6] bg-[#FCF4EE]/95 backdrop-blur-sm">
         <div className="mx-auto flex max-w-[1220px] items-center justify-between gap-3 px-4 py-3 sm:px-6">

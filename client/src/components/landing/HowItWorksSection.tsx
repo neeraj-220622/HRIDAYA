@@ -1,5 +1,33 @@
 import { ClipboardList, HandHeart, Truck } from 'lucide-react';
 import { Card } from '../common/Card';
+import {
+  InteractiveBubbleField,
+  type InteractiveBubbleSpec,
+} from '../common/InteractiveBubbleField';
+import { LandingDoodleArt } from './LandingDoodleArt';
+
+const HOW_BUBBLES: ReadonlyArray<InteractiveBubbleSpec> = [
+  {
+    className: '-top-16 -left-16 h-48 w-48 rounded-[48%_52%_58%_42%] bg-[#F2D9C9]/65',
+    xPct: 6,
+    yPct: 12,
+    depth: 1.1,
+    ampX: 12,
+    ampY: 12,
+    speed: 0.45,
+    phase: 0.4,
+  },
+  {
+    className: '-bottom-16 -right-12 h-44 w-44 rounded-[50%_42%_54%_46%] bg-[#E9B68F]/28',
+    xPct: 92,
+    yPct: 86,
+    depth: 1.25,
+    ampX: 13,
+    ampY: 11,
+    speed: 0.5,
+    phase: 2.2,
+  },
+];
 
 const STEPS = [
   {
@@ -29,9 +57,11 @@ export function HowItWorksSection() {
   return (
     <section
       id="how-it-works"
-      className="bg-[#FCF4EE] py-16 sm:py-20 lg:py-24 border-b border-[#EBD4C6]"
+      className="relative overflow-hidden bg-[#FCF4EE] py-16 sm:py-20 lg:py-24 border-b border-[#EBD4C6]"
     >
-      <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
+      <InteractiveBubbleField positionMode="absolute" showRipples={false} specs={HOW_BUBBLES} />
+      <LandingDoodleArt section="how-it-works" />
+      <div className="relative z-10 mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
         <div className="max-w-2xl">
           <p className="text-xs font-bold uppercase tracking-widest text-[#B85F38]">
             How HRIDAYA Works

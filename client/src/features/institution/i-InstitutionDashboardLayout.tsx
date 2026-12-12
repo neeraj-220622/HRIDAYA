@@ -8,6 +8,7 @@ import {
 import { Link, Navigate, useLocation } from 'react-router-dom';
 import { Button } from '../../components/common/Button';
 import { Card } from '../../components/common/Card';
+import { InteractiveBubbleField } from '../../components/common/InteractiveBubbleField';
 import { NotificationBell } from '../../components/notifications/NotificationBell';
 import {
   InstitutionDesktopNav,
@@ -74,14 +75,7 @@ export function InstitutionDashboardChrome({
 
   return (
     <div className="relative flex min-h-screen flex-col overflow-x-clip bg-[#F6E8DF] text-[#2B1A12]">
-      <div
-        aria-hidden="true"
-        className="pointer-events-none fixed -left-24 -top-24 h-80 w-80 rounded-[48%_52%_60%_40%] bg-[#E9B68F]/25"
-      />
-      <div
-        aria-hidden="true"
-        className="pointer-events-none fixed -bottom-28 -right-24 h-96 w-96 rounded-[58%_42%_46%_54%] bg-[#C26A3F]/10"
-      />
+      <InteractiveBubbleField />
 
       <header
         style={{ paddingTop: 'env(safe-area-inset-top, 0px)' }}

@@ -98,7 +98,7 @@ export function Home() {
         : 'landing-lower-content';
 
   return (
-    <div className="min-h-screen bg-[#F6E8DF] text-[#2B1A12] flex flex-col">
+    <div className="relative min-h-screen bg-[#F6E8DF] text-[#2B1A12] flex flex-col">
       <Navbar
         onExploreClick={handleOpenAuth}
         isExploreDisabled={isTransitioning}

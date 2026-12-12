@@ -131,6 +131,36 @@ h3.font-display {
   will-change: transform;
 }
 
+@keyframes hridayaDoodleFloatA {
+  0%,
+  100% {
+    transform: translate3d(0px, 0px, 0px) rotate(0deg);
+  }
+  50% {
+    transform: translate3d(3px, -6px, 0px) rotate(1.6deg);
+  }
+}
+
+@keyframes hridayaDoodleFloatB {
+  0%,
+  100% {
+    transform: translate3d(0px, 0px, 0px) rotate(0deg);
+  }
+  50% {
+    transform: translate3d(-4px, 5px, 0px) rotate(-1.6deg);
+  }
+}
+
+.hridaya-doodle-float-a {
+  animation: hridayaDoodleFloatA 10s ease-in-out infinite;
+  will-change: transform;
+}
+
+.hridaya-doodle-float-b {
+  animation: hridayaDoodleFloatB 12s ease-in-out infinite;
+  will-change: transform;
+}
+
 /* Navbar Upward Shutter Transition */
 .navbar-shutter {
   transform: translateY(0);
@@ -378,6 +408,8 @@ h3.font-display {
   .donor-bubble-float-a,
   .donor-bubble-float-b,
   .donor-bubble-float-c,
+  .hridaya-doodle-float-a,
+  .hridaya-doodle-float-b,
   .hero-tilt-wrapper,
   .hero-bg-parallax,
   .hero-copy-layer .hero-stagger-1,

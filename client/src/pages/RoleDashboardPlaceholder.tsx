@@ -2,6 +2,7 @@ import { ArrowLeft, CheckCircle2, HeartHandshake, LogOut } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Button } from '../components/common/Button';
 import { Card } from '../components/common/Card';
+import { InteractiveBubbleField } from '../components/common/InteractiveBubbleField';
 import { useAuth } from '../context/AuthContext';
 
 export interface RoleDashboardPlaceholderProps {
@@ -16,6 +17,7 @@ export function RoleDashboardPlaceholder({ area }: RoleDashboardPlaceholderProps
 
   return (
     <div className="relative flex min-h-screen flex-col overflow-hidden bg-[#F6E8DF] text-[#2B1A12]">
+      <InteractiveBubbleField />
       <header className="relative z-10 border-b border-[#EBD4C6] bg-[#FCF4EE]/90 backdrop-blur-sm">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3.5 sm:px-6 lg:px-8">
           <Link to="/" className="flex items-center gap-3">

@@ -83,6 +83,42 @@ export function stopCardBubbles(container: HTMLElement): void {
   });
 }
 
+export function moveCardBubbles(
+  container: HTMLElement,
+  clientX: number,
+  clientY: number
+): void {
+  const rect = container.getBoundingClientRect();
+  if (rect.width === 0 || rect.height === 0) return;
+
+  const nx = Math.max(-1, Math.min(1, ((clientX - rect.left) / rect.width - 0.5) * 2));
+  const ny = Math.max(-1, Math.min(1, ((clientY - rect.top) / rect.height - 0.5) * 2));
+
+  const bubbles = container.querySelectorAll<HTMLElement | SVGElement>('[data-bubble]');
+  bubbles.forEach((el, index) => {
+    const running = activeAnimations.get(container);
+    if (running) {
+      running.forEach((anim) => anim.cancel());
+      activeAnimations.delete(container);
+    }
+
+    const ampX = Number(el.dataset.bubbleX ?? (index % 2 === 0 ? 12 : -11));
+    const ampY = Number(el.dataset.bubbleY ?? (index % 2 === 0 ? -12 : 11));
+    const shiftX = -nx * Math.abs(ampX) * 1.15;
+    const shiftY = -ny * Math.abs(ampY) * 1.15;
+    const elRect = el.getBoundingClientRect();
+    const cx = elRect.left + elRect.width / 2;
+    const cy = elRect.top + elRect.height / 2;
+    const dist = Math.hypot(cx - clientX, cy - clientY);
+    const scale = dist < 240 ? 1 + Math.pow(1 - dist / 240, 2) * 0.14 : 1.02;
+
+    el.style.transition = 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)';
+    el.style.transform = `translate3d(${shiftX.toFixed(1)}px, ${shiftY.toFixed(
+      1
+    )}px, 0px) scale(${scale.toFixed(3)})`;
+  });
+}
+
 export function createBubbleHoverHandlers() {
   return {
     onPointerEnter: (event: ReactPointerEvent<HTMLElement>) => {
@@ -90,6 +126,12 @@ export function createBubbleHoverHandlers() {
         return;
       }
       startCardBubbles(event.currentTarget);
+    },
+    onPointerMove: (event: ReactPointerEvent<HTMLElement>) => {
+      if (!canRunBubbleHover(event)) {
+        return;
+      }
+      moveCardBubbles(event.currentTarget, event.clientX, event.clientY);
     },
     onPointerLeave: (event: ReactPointerEvent<HTMLElement>) => {
       if (event.pointerType !== 'mouse') {
