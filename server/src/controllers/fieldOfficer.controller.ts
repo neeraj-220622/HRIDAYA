@@ -44,8 +44,11 @@ export const registerFieldOfficer = asyncHandler(
       res.status(201).json({
         success: true,
         message:
-          'Your Field Officer account has been created successfully. Please log in using your registered email and password.',
-        data: result,
+          'Your Field Officer account has been created successfully. Please verify your email address before signing in.',
+        data: {
+          ...result,
+          requiresEmailVerification: true,
+        },
       });
     } catch (error) {
       await cleanupFieldOfficerDocuments([

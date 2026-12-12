@@ -33,6 +33,16 @@ export function ProtectedRoute({
     return <Navigate to={redirectTo} replace state={{ from: location }} />;
   }
 
+  if (user.emailVerified === false) {
+    return (
+      <Navigate
+        to={`/verify-email?email=${encodeURIComponent(user.email)}`}
+        replace
+        state={{ from: location }}
+      />
+    );
+  }
+
   if (allowedRoles && allowedRoles.length > 0 && !allowedRoles.includes(user.role)) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#F6E8DF] px-4 text-[#2B1A12]">

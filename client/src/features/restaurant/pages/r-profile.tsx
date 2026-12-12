@@ -7,17 +7,19 @@ import {
   ChevronRight,
   Clock,
   FileCheck2,
+  HelpCircle,
   LogOut,
   RefreshCw,
   Settings,
   Store,
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
+import { HelpSupportPanel } from '../../../components/common/HelpSupportPanel';
 import { useAuth } from '../../../context/AuthContext';
 import { RestaurantShell } from '../components/r-shell';
 import { useRestaurant } from '../data/r-restaurant-context';
 
-type ProfileSectionKey = 'DETAILS' | 'DOCS' | 'ACCOUNT';
+type ProfileSectionKey = 'DETAILS' | 'DOCS' | 'ACCOUNT' | 'HELP';
 
 export function RestaurantProfilePage() {
   const navigate = useNavigate();
@@ -283,6 +285,37 @@ export function RestaurantProfilePage() {
                     <strong className="text-[#8A6A5C]">Role:</strong>{' '}
                     {user?.role ?? 'RESTAURANT_REPRESENTATIVE'}
                   </p>
+                </div>
+              )}
+            </div>
+
+            <div>
+              <button
+                type="button"
+                aria-expanded={openSection === 'HELP'}
+                onClick={() => toggleSection('HELP')}
+                className="flex w-full items-center justify-between gap-3 p-4 text-left transition-colors hover:bg-[#F6E8DF]/65 sm:px-5"
+              >
+                <span className="flex items-center gap-3">
+                  <HelpCircle className="h-5 w-5 shrink-0 text-[#B85F38]" aria-hidden="true" />
+                  <span>
+                    <span className="block text-sm font-bold text-[#2B1A12]">
+                      Help &amp; Support
+                    </span>
+                    <span className="block text-xs text-[#8A6A5C]">
+                      Food offer eligibility, cancellations, pickup, and support requests
+                    </span>
+                  </span>
+                </span>
+                {openSection === 'HELP' ? (
+                  <ChevronDown className="h-4 w-4 text-[#8A6A5C]" aria-hidden="true" />
+                ) : (
+                  <ChevronRight className="h-4 w-4 text-[#8A6A5C]" aria-hidden="true" />
+                )}
+              </button>
+              {openSection === 'HELP' && (
+                <div className="bg-[#F6E8DF]/60 px-5 pb-5 pt-2">
+                  <HelpSupportPanel role="RESTAURANT_REPRESENTATIVE" />
                 </div>
               )}
             </div>

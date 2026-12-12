@@ -24,12 +24,15 @@ export interface IUserLocation {
 export interface IUser {
   name: string;
   email: string;
-  phone: string;
+  phone?: string;
   passwordHash?: string;
   authProvider: AuthProvider;
   googleId?: string;
   role: UserRole;
   isActive: boolean;
+  emailVerified?: boolean;
+  emailOtpVerified?: boolean;
+  emailVerifiedAt?: Date | null;
   location?: IUserLocation;
   createdAt: Date;
   updatedAt: Date;
@@ -61,9 +64,8 @@ const userSchema = new Schema<IUser>(
     },
     phone: {
       type: String,
-      required: [true, 'Phone number is required'],
+      required: false,
       trim: true,
-      minlength: [1, 'Phone number cannot be empty'],
     },
     passwordHash: {
       type: String,
@@ -104,6 +106,18 @@ const userSchema = new Schema<IUser>(
     isActive: {
       type: Boolean,
       default: true,
+    },
+    emailVerified: {
+      type: Boolean,
+      default: undefined,
+    },
+    emailOtpVerified: {
+      type: Boolean,
+      default: undefined,
+    },
+    emailVerifiedAt: {
+      type: Date,
+      default: null,
     },
     location: {
       type: {

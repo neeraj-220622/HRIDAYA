@@ -73,11 +73,15 @@ export function OfficerRegisterPage() {
 
   useEffect(() => {
     if (!successMessage) return;
+    const targetEmail = email.trim().toLowerCase();
     const timer = window.setTimeout(() => {
-      navigate('/login', { replace: true });
-    }, 1800);
+      navigate(
+        `/verify-email?email=${encodeURIComponent(targetEmail)}&sent=1`,
+        { replace: true }
+      );
+    }, 1200);
     return () => window.clearTimeout(timer);
-  }, [successMessage, navigate]);
+  }, [successMessage, email, navigate]);
 
   if (isAuthenticated && user?.role === 'VERIFICATION_OFFICER') {
     return <Navigate to="/" replace />;

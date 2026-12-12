@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import http from 'node:http';
 import test, { after, afterEach, before, describe, mock } from 'node:test';
 import bcrypt from 'bcryptjs';
@@ -6,7 +7,11 @@ import dotenv from 'dotenv';
 import express, { Request, Response } from 'express';
 import jwt from 'jsonwebtoken';
 import { Types } from 'mongoose';
+import { env } from '../src/config/env';
+import { createOccasionSchema } from '../src/features/donor/d-donor.validator';
 import { User, UserRole } from '../src/models/user.model';
+import { emailDeliveryStore } from '../src/services/email.service';
+import { emailVerificationStore } from '../src/services/emailVerification.service';
 
 import { googleOAuthClient } from '../src/utils/googleAuth';
 
@@ -93,6 +98,10 @@ describe('POST /api/auth/register', () => {
     const generatedId = new Types.ObjectId();
 
     mock.method(User, 'findOne', async () => null);
+    mock.method(emailDeliveryStore, 'sendEmail', async () => ({
+      delivered: true,
+      provider: 'dev-log' as const,
+    }));
     mock.method(User, 'create', async (doc: Record<string, unknown>) => {
       capturedCreateArg = doc;
       return {
@@ -103,11 +112,13 @@ describe('POST /api/auth/register', () => {
         passwordHash: doc.passwordHash,
         role: doc.role,
         isActive: true,
+        emailVerified: doc.emailVerified,
       };
     });
 
     const { status, body } = await requestJson<{
-      user: { id: string; name: string; email: string; role: string };
+      user: { id: string; name: string; email: string; role: string; emailVerified?: boolean };
+      requiresEmailVerification?: boolean;
       token?: string;
     }>('/api/auth/register', {
       method: 'POST',
@@ -122,12 +133,17 @@ describe('POST /api/auth/register', () => {
 
     assert.equal(status, 201);
     assert.equal(body.success, true);
-    assert.equal(body.message, 'Registration successful');
+    assert.equal(
+      body.message,
+      'Registration successful. Please verify your email address using the code sent to your inbox.'
+    );
+    assert.equal(body.data?.requiresEmailVerification, true);
     assert.deepEqual(body.data?.user, {
       id: generatedId.toString(),
       name: 'Test Donor',
       email: 'donor@example.com',
       role: 'DONOR',
+      emailVerified: false,
     });
     assert.equal('token' in (body.data ?? {}), false);
     assert.equal('passwordHash' in (body.data?.user ?? {}), false);
@@ -596,7 +612,7 @@ describe('authenticate middleware DB active-user & current-role enforcement', ()
       });
       const body = (await res.json()) as ApiResponse<{ user: { id: string; role: UserRole } }>;
       assert.equal(res.status, 200);
-      assert.equal(selectedFields, 'role isActive');
+      assert.equal(selectedFields, 'role isActive emailVerified');
       assert.deepEqual(body.data?.user, { id: userId.toString(), role: 'DONOR' });
     });
   });
@@ -701,7 +717,7 @@ describe('POST /api/auth/google & Google compatibility', () => {
     };
   }
 
-  test('logs in an existing active Google user with HTTP 200 and HRIDAYA JWT', async () => {
+  test('logs in an existing OTP-verified active Google user with HTTP 200 and HRIDAYA JWT', async () => {
     const userId = new Types.ObjectId();
 
     mock.method(googleOAuthClient, 'verifyIdToken', async () => validGooglePayload());
@@ -715,6 +731,8 @@ describe('POST /api/auth/google & Google compatibility', () => {
         authProvider: 'GOOGLE',
         googleId: 'google-sub-123456',
         isActive: true,
+        emailVerified: true,
+        emailOtpVerified: true,
       };
     });
     const createMock = mock.method(User, 'create', async () => {
@@ -722,8 +740,9 @@ describe('POST /api/auth/google & Google compatibility', () => {
     });
 
     const { status, body } = await requestJson<{
-      user: { id: string; name: string; email: string; role: string };
-      token: string;
+      user: { id: string; name: string; email: string; role: string; emailVerified?: boolean };
+      requiresEmailVerification?: boolean;
+      token?: string;
     }>('/api/auth/google', {
       method: 'POST',
       body: JSON.stringify({ credential: 'valid-google-id-token' }),
@@ -731,11 +750,13 @@ describe('POST /api/auth/google & Google compatibility', () => {
 
     assert.equal(status, 200);
     assert.equal(body.success, true);
+    assert.equal(body.data?.requiresEmailVerification, false);
     assert.deepEqual(body.data?.user, {
       id: userId.toString(),
       name: 'Google Donor',
       email: 'google.donor@example.com',
       role: 'DONOR',
+      emailVerified: true,
     });
     assert.equal('passwordHash' in (body.data?.user ?? {}), false);
     assert.ok(body.data?.token);
@@ -746,9 +767,59 @@ describe('POST /api/auth/google & Google compatibility', () => {
     assert.equal(decoded.role, 'DONOR');
   });
 
-  test('creates a new Google user with verified token claims, phone, and role (HTTP 201)', async () => {
+  test('requires HRIDAYA OTP verification for existing Google account not yet OTP-verified and blocks /api/auth/me with pending token', async () => {
+    const userId = new Types.ObjectId();
+    let capturedEmailText = '';
+
+    mock.method(googleOAuthClient, 'verifyIdToken', async () => validGooglePayload());
+    mock.method(User, 'findOne', async () => ({
+      _id: userId,
+      name: 'Legacy Google Donor',
+      email: 'google.donor@example.com',
+      role: 'DONOR' as UserRole,
+      authProvider: 'GOOGLE',
+      googleId: 'google-sub-123456',
+      isActive: true,
+      emailVerified: true,
+      emailOtpVerified: undefined,
+    }));
+    mock.method(User, 'findByIdAndUpdate', async () => null);
+    mock.method(emailDeliveryStore, 'sendEmail', async (payload) => {
+      capturedEmailText = payload.text;
+      return { delivered: true, provider: 'dev-log' as const };
+    });
+
+    const { status, body } = await requestJson<{
+      user: { id: string; email: string; emailVerified?: boolean };
+      requiresEmailVerification?: boolean;
+      verificationToken?: string;
+      token?: string;
+    }>('/api/auth/google', {
+      method: 'POST',
+      body: JSON.stringify({ credential: 'valid-google-id-token' }),
+    });
+
+    assert.equal(status, 200);
+    assert.equal(body.success, true);
+    assert.equal(body.data?.requiresEmailVerification, true);
+    assert.equal(body.data?.user.emailVerified, false);
+    assert.equal('token' in (body.data ?? {}), false);
+    assert.ok(body.data?.verificationToken);
+    assert.match(capturedEmailText, /\b\d{6}\b/);
+
+    // Restricted verificationToken MUST NOT authorize dashboard / /api/auth/me routes
+    const meRes = await requestJson('/api/auth/me', {
+      headers: { Authorization: `Bearer ${body.data.verificationToken}` },
+    });
+    assert.equal(meRes.status, 401);
+  });
+
+  test('creates new Google user unverified until HRIDAYA OTP succeeds, then issues application JWT', async () => {
     const generatedId = new Types.ObjectId();
     let capturedDoc: Record<string, unknown> | undefined;
+    let capturedOtp = '';
+    let storedRecord: Record<string, unknown> | null = null;
+    let verifiedNow = false;
 
     mock.method(googleOAuthClient, 'verifyIdToken', async () => validGooglePayload());
     mock.method(User, 'findOne', async () => null);
@@ -763,12 +834,36 @@ describe('POST /api/auth/google & Google compatibility', () => {
         authProvider: doc.authProvider,
         googleId: doc.googleId,
         isActive: true,
+        emailVerified: doc.emailVerified,
+        emailOtpVerified: doc.emailOtpVerified,
       };
+    });
+    mock.method(emailVerificationStore, 'upsertVerificationRecord', async (params) => {
+      storedRecord = {
+        _id: new Types.ObjectId(),
+        userId: generatedId,
+        email: params.email,
+        otpHash: params.otpHash,
+        tokenHash: params.tokenHash,
+        expiresAt: params.expiresAt,
+        usedAt: null,
+        attemptCount: 0,
+        lastSentAt: params.now,
+        sendWindowStart: params.sendWindowStart,
+        sendCountInWindow: params.sendCountInWindow,
+      };
+    });
+    mock.method(emailDeliveryStore, 'sendEmail', async (payload) => {
+      const m = payload.text.match(/\b(\d{6})\b/);
+      capturedOtp = m ? m[1] : '';
+      return { delivered: true, provider: 'dev-log' as const };
     });
 
     const { status, body } = await requestJson<{
-      user: { id: string; name: string; email: string; role: string };
-      token: string;
+      user: { id: string; name: string; email: string; role: string; emailVerified?: boolean };
+      requiresEmailVerification?: boolean;
+      verificationToken?: string;
+      token?: string;
     }>('/api/auth/google', {
       method: 'POST',
       body: JSON.stringify({
@@ -784,15 +879,58 @@ describe('POST /api/auth/google & Google compatibility', () => {
     assert.equal(body.success, true);
     assert.equal(body.data?.user.email, 'google.donor@example.com');
     assert.equal(body.data?.user.name, 'Google Donor');
-    assert.equal('passwordHash' in (body.data?.user ?? {}), false);
-    assert.ok(body.data?.token);
+    assert.equal(body.data?.user.emailVerified, false);
+    assert.equal(body.data?.requiresEmailVerification, true);
+    assert.equal('token' in (body.data ?? {}), false);
+    assert.ok(body.data?.verificationToken);
+    assert.ok(capturedOtp);
 
     assert.ok(capturedDoc);
     assert.equal(capturedDoc.authProvider, 'GOOGLE');
     assert.equal(capturedDoc.googleId, 'google-sub-123456');
     assert.equal(capturedDoc.email, 'google.donor@example.com');
     assert.equal(capturedDoc.name, 'Google Donor');
+    assert.equal(capturedDoc.emailVerified, false);
+    assert.equal(capturedDoc.emailOtpVerified, false);
     assert.equal('passwordHash' in capturedDoc, false);
+
+    // Complete HRIDAYA OTP verification using Google-verified email + verificationToken
+    mock.method(emailVerificationStore, 'findByEmail', async () =>
+      storedRecord as unknown as ReturnType<typeof emailVerificationStore.findByEmail> extends Promise<infer R> ? R : never
+    );
+    mock.method(User, 'findById', async () => ({
+      _id: generatedId,
+      name: 'Google Donor',
+      email: 'google.donor@example.com',
+      role: 'DONOR' as UserRole,
+      authProvider: 'GOOGLE',
+      isActive: true,
+      emailVerified: verifiedNow,
+      emailOtpVerified: verifiedNow,
+    }));
+    mock.method(emailVerificationStore, 'consumeVerificationRecord', async () => {
+      verifiedNow = true;
+      return true;
+    });
+
+    const verifyRes = await requestJson<{
+      user: { emailVerified: boolean };
+      token?: string;
+    }>('/api/auth/verify-email', {
+      method: 'POST',
+      body: JSON.stringify({
+        email: 'google.donor@example.com',
+        otp: capturedOtp,
+        verificationToken: body.data.verificationToken,
+      }),
+    });
+
+    assert.equal(verifyRes.status, 200);
+    assert.equal(verifyRes.body.data?.user.emailVerified, true);
+    assert.ok(verifyRes.body.data?.token);
+    const sessionClaims = jwt.verify(verifyRes.body.data.token, jwtSecret) as jwt.JwtPayload;
+    assert.equal(sessionClaims.sub, generatedId.toString());
+    assert.equal(sessionClaims.purpose, undefined);
   });
 
   test('rejects missing credential with HTTP 400', async () => {
@@ -891,25 +1029,40 @@ describe('POST /api/auth/google & Google compatibility', () => {
     }
   });
 
-  test('requires phone and role for new Google users (HTTP 400 REGISTRATION_DETAILS_REQUIRED)', async () => {
+  test('requires role for new Google users while allowing optional phone (HTTP 400 vs 201)', async () => {
+    const newId = new Types.ObjectId();
     mock.method(googleOAuthClient, 'verifyIdToken', async () => validGooglePayload());
     mock.method(User, 'findOne', async () => null);
+    mock.method(emailDeliveryStore, 'sendEmail', async () => ({
+      delivered: true,
+      provider: 'dev-log' as const,
+    }));
+    mock.method(User, 'create', async (doc: Record<string, unknown>) => ({
+      _id: newId,
+      name: doc.name,
+      email: doc.email,
+      role: doc.role,
+      authProvider: doc.authProvider,
+      googleId: doc.googleId,
+      isActive: true,
+      emailVerified: doc.emailVerified,
+    }));
 
-    // Missing both / missing phone
-    const missingPhoneRes = await requestJson('/api/auth/google', {
-      method: 'POST',
-      body: JSON.stringify({ credential: 'valid-token', role: 'DONOR' }),
-    });
-    assert.equal(missingPhoneRes.status, 400);
-    assert.equal(missingPhoneRes.body.code, 'REGISTRATION_DETAILS_REQUIRED');
-
-    // Missing role
+    // Missing role -> 400 REGISTRATION_DETAILS_REQUIRED
     const missingRoleRes = await requestJson('/api/auth/google', {
       method: 'POST',
-      body: JSON.stringify({ credential: 'valid-token', phone: '9876543210' }),
+      body: JSON.stringify({ credential: 'valid-token' }),
     });
     assert.equal(missingRoleRes.status, 400);
     assert.equal(missingRoleRes.body.code, 'REGISTRATION_DETAILS_REQUIRED');
+
+    // Role without phone -> 201
+    const withoutPhoneRes = await requestJson<{ user: { role: string } }>('/api/auth/google', {
+      method: 'POST',
+      body: JSON.stringify({ credential: 'valid-token', role: 'DONOR' }),
+    });
+    assert.equal(withoutPhoneRes.status, 201);
+    assert.equal(withoutPhoneRes.body.data?.user.role, 'DONOR');
   });
 
   test('rejects invalid phone, invalid role, ADMIN, and VERIFICATION_OFFICER on Google registration', async () => {
@@ -1039,5 +1192,208 @@ describe('POST /api/auth/google & Google compatibility', () => {
     assert.equal(body.success, true);
     assert.equal(body.data?.user.email, 'legacy@example.com');
     assert.ok(body.data?.token);
+  });
+
+  test('allows public registration without phone number and requests email verification', async () => {
+    const userId = new Types.ObjectId();
+    let capturedEmailPayload: { to: string; text: string } | null = null;
+
+    mock.method(User, 'findOne', async () => null);
+    mock.method(User, 'create', async (doc: Record<string, unknown>) => ({
+      _id: userId,
+      name: doc.name,
+      email: doc.email,
+      role: doc.role,
+      isActive: true,
+      emailVerified: doc.emailVerified,
+    }));
+    mock.method(emailDeliveryStore, 'sendEmail', async (payload) => {
+      capturedEmailPayload = { to: payload.to, text: payload.text };
+      return { delivered: true, provider: 'dev-log' as const };
+    });
+
+    const { status, body } = await requestJson<{
+      user: { id: string; email: string; emailVerified?: boolean; phone?: string };
+      requiresEmailVerification?: boolean;
+    }>('/api/auth/register', {
+      method: 'POST',
+      body: JSON.stringify({
+        name: 'No Phone Donor',
+        email: 'nophone@example.com',
+        password: 'StrongPassword123!',
+        role: 'DONOR',
+      }),
+    });
+
+    assert.equal(status, 201);
+    assert.equal(body.success, true);
+    assert.equal(body.data?.requiresEmailVerification, true);
+    assert.equal(body.data?.user.email, 'nophone@example.com');
+    assert.equal(body.data?.user.emailVerified, false);
+    assert.equal('phone' in (body.data?.user ?? {}), false);
+    assert.ok(capturedEmailPayload);
+    assert.equal((capturedEmailPayload as { to: string }).to, 'nophone@example.com');
+    assert.match((capturedEmailPayload as { text: string }).text, /\b\d{6}\b/);
+  });
+
+  test('blocks login with HTTP 403 EMAIL_NOT_VERIFIED when emailVerified is explicitly false', async () => {
+    const passwordHash = await bcrypt.hash('StrongPass123', 10);
+
+    mock.method(User, 'findOne', () => ({
+      select: async () => ({
+        _id: new Types.ObjectId(),
+        name: 'Unverified Donor',
+        email: 'unverified@example.com',
+        role: 'DONOR' as UserRole,
+        isActive: true,
+        emailVerified: false,
+        passwordHash,
+      }),
+    }));
+
+    const { status, body } = await requestJson('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({
+        email: 'unverified@example.com',
+        password: 'StrongPass123',
+      }),
+    });
+
+    assert.equal(status, 403);
+    assert.equal(body.success, false);
+    assert.equal(body.code, 'EMAIL_NOT_VERIFIED');
+  });
+
+  test('verifies OTP challenge, prevents reuse, and enforces resend cooldown rate limit', async () => {
+    const userId = new Types.ObjectId();
+    const rawOtp = '482913';
+    const otpHash = crypto
+      .createHmac('sha256', env.JWT_SECRET)
+      .update(`email-verification:otp:${rawOtp}`)
+      .digest('hex');
+
+    let markedUsed = false;
+    let markedVerified = false;
+    const fakeRecord = {
+      _id: new Types.ObjectId(),
+      userId,
+      email: 'verifyme@example.com',
+      otpHash,
+      tokenHash: 'unused-token-hash',
+      expiresAt: new Date(Date.now() + 10 * 60 * 1000),
+      usedAt: null as Date | null,
+      attemptCount: 0,
+      lastSentAt: new Date(),
+      sendWindowStart: new Date(),
+      sendCountInWindow: 1,
+    };
+
+    const mockUser = {
+      _id: userId,
+      name: 'Verify Me',
+      email: 'verifyme@example.com',
+      role: 'DONOR' as UserRole,
+      isActive: true,
+      emailVerified: false,
+    };
+
+    mock.method(User, 'findById', async () => ({
+      ...mockUser,
+      emailVerified: markedVerified,
+    }));
+    mock.method(User, 'findOne', async () => ({
+      ...mockUser,
+      emailVerified: markedVerified,
+    }));
+    mock.method(emailVerificationStore, 'findByEmail', async () =>
+      markedUsed ? { ...fakeRecord, usedAt: new Date() } : fakeRecord
+    );
+    mock.method(emailVerificationStore, 'findByUserId', async () =>
+      markedUsed ? { ...fakeRecord, usedAt: new Date() } : fakeRecord
+    );
+    mock.method(emailVerificationStore, 'consumeVerificationRecord', async () => {
+      if (markedUsed) return false;
+      markedUsed = true;
+      markedVerified = true;
+      return true;
+    });
+
+    // Wrong OTP increments attempts
+    const badRes = await requestJson('/api/auth/verify-email', {
+      method: 'POST',
+      body: JSON.stringify({ email: 'verifyme@example.com', otp: '000000' }),
+    });
+    assert.equal(badRes.status, 400);
+
+    // Rate limit rapid resend within cooldown
+    const resendRes = await requestJson('/api/auth/resend-verification', {
+      method: 'POST',
+      body: JSON.stringify({ email: 'verifyme@example.com' }),
+    });
+    assert.equal(resendRes.status, 429);
+
+    // Valid OTP verifies account cleanly without issuing premature JWT
+    const okRes = await requestJson<{ user: { emailVerified: boolean } }>(
+      '/api/auth/verify-email',
+      {
+        method: 'POST',
+        body: JSON.stringify({ email: 'verifyme@example.com', otp: rawOtp }),
+      }
+    );
+    assert.equal(okRes.status, 200);
+    assert.equal(okRes.body.data?.user.emailVerified, true);
+
+    // Reuse attempt fails
+    const reuseRes = await requestJson('/api/auth/verify-email', {
+      method: 'POST',
+      body: JSON.stringify({ email: 'verifyme@example.com', otp: rawOtp }),
+    });
+    assert.equal(reuseRes.status, 400);
+  });
+
+  test('Special Occasions schema rejects retired Cake Cutting option and accepts valid activities', () => {
+    const valid = createOccasionSchema.safeParse({
+      institutionId: new Types.ObjectId().toString(),
+      occasionCategory: 'BIRTHDAY',
+      title: 'Community Lunch Celebration',
+      occasionDate: '2026-12-25',
+      proposedActivities: ['Games / Fun Activities', 'Meal & Refreshment Sharing'],
+    });
+    assert.equal(valid.success, true);
+
+    const rejected = createOccasionSchema.safeParse({
+      institutionId: new Types.ObjectId().toString(),
+      occasionCategory: 'BIRTHDAY',
+      title: 'Birthday Celebration',
+      occasionDate: '2026-12-25',
+      proposedActivities: ['Cake Cutting', 'Games / Fun Activities'],
+    });
+    assert.equal(rejected.success, false);
+  });
+
+  test('blocks protected API routes when JWT user has emailVerified set to false', async () => {
+    const userId = new Types.ObjectId();
+    const token = jwt.sign({ role: 'DONOR' }, jwtSecret, {
+      subject: userId.toString(),
+      expiresIn: '1h',
+    });
+
+    mock.method(User, 'findById', () => ({
+      select: async () => ({
+        _id: userId,
+        id: userId.toString(),
+        role: 'DONOR' as UserRole,
+        isActive: true,
+        emailVerified: false,
+      }),
+    }));
+
+    const { status, body } = await requestJson('/api/auth/me', {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+
+    assert.equal(status, 403);
+    assert.equal(body.success, false);
+    assert.equal(body.code, 'EMAIL_NOT_VERIFIED');
   });
 });

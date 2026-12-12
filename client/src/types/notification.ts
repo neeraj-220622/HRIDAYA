@@ -22,7 +22,9 @@ export type NotificationEventType =
   | 'PICKUP_UPDATED'
   | 'PICKUP_STAGE_UPDATED'
   | 'REQUEST_APPROACHING_EXPIRY'
-  | 'REQUEST_EXPIRED';
+  | 'REQUEST_EXPIRED'
+  | 'SUPPORT_TICKET_SUBMITTED'
+  | 'SUPPORT_TICKET_UPDATED';
 
 export interface SafeNotificationDto {
   id: string;

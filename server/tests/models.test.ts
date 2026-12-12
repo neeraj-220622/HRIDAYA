@@ -29,14 +29,14 @@ function createValidInstitutionInput() {
   };
 }
 
-test('User schema enforces required fields', () => {
+test('User schema enforces required fields (phone optional for public signup)', () => {
   const user = new User({});
   const error = user.validateSync();
 
   assert.ok(error, 'Expected validation error for empty User');
   assert.ok(error.errors.name, 'name should be required');
   assert.ok(error.errors.email, 'email should be required');
-  assert.ok(error.errors.phone, 'phone should be required');
+  assert.equal(error.errors.phone, undefined, 'phone should be optional');
   assert.ok(error.errors.passwordHash, 'passwordHash should be required');
   assert.ok(error.errors.role, 'role should be required');
 });

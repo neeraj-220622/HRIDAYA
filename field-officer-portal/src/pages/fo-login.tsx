@@ -77,10 +77,22 @@ export function OfficerLoginPage() {
         {activeError && (
           <div
             role="alert"
-            className="mt-4 flex items-start gap-2 rounded-2xl border border-[#A8382A]/35 bg-[#A8382A]/10 px-4 py-3 text-xs font-medium text-[#A8382A]"
+            className="mt-4 space-y-2 rounded-2xl border border-[#A8382A]/35 bg-[#A8382A]/10 px-4 py-3 text-xs font-medium text-[#A8382A]"
           >
-            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>{activeError}</span>
+            <div className="flex items-start gap-2">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>{activeError}</span>
+            </div>
+            {/verify your email/i.test(activeError) && (
+              <div className="pl-6">
+                <Link
+                  to={`/verify-email?email=${encodeURIComponent(email.trim().toLowerCase())}`}
+                  className="font-bold text-[#3A2016] underline underline-offset-4 hover:text-[#B85F38]"
+                >
+                  Enter verification code or resend email →
+                </Link>
+              </div>
+            )}
           </div>
         )}
 

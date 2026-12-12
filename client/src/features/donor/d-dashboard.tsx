@@ -170,6 +170,46 @@ export function DonorDashboard() {
     void loadCommunityDetail(selectedCommunityId);
   }, [selectedCommunityId, loadCommunityDetail]);
 
+  const handleRefreshSingleNeed = useCallback(
+    async (needId: string) => {
+      const fresh = await fetchNeedByIdApi(
+        needId,
+        donorLocation
+          ? { lat: donorLocation.latitude, lng: donorLocation.longitude }
+          : undefined
+      );
+      setNeeds((prev) => prev.map((n) => (n.id === needId ? fresh : n)));
+    },
+    [donorLocation]
+  );
+
+  const handleRequestLocation = useCallback(async () => {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setWorkspaceError('Browser geolocation is unavailable in this environment.');
+      return;
+    }
+
+    const position = await new Promise<GeolocationPosition>((resolve, reject) => {
+      navigator.geolocation.getCurrentPosition(resolve, reject, {
+        enableHighAccuracy: true,
+        timeout: 10000,
+      });
+    });
+
+    const coords = {
+      latitude: position.coords.latitude,
+      longitude: position.coords.longitude,
+    };
+    await updateDonorLocationApi(coords);
+    setDonorLocation(coords);
+    const snapshot = await loadDonorWorkspaceSnapshot(user?.id, {
+      lat: coords.latitude,
+      lng: coords.longitude,
+    });
+    setNeeds(snapshot.needs);
+    setInstitutions(snapshot.institutions);
+  }, [user?.id]);
+
   const isCommunityRep = user?.role === 'COMMUNITY_REPRESENTATIVE';
 
   if (
@@ -420,46 +460,6 @@ export function DonorDashboard() {
       throw new Error(message);
     }
   };
-
-  const handleRefreshSingleNeed = useCallback(
-    async (needId: string) => {
-      const fresh = await fetchNeedByIdApi(
-        needId,
-        donorLocation
-          ? { lat: donorLocation.latitude, lng: donorLocation.longitude }
-          : undefined
-      );
-      setNeeds((prev) => prev.map((n) => (n.id === needId ? fresh : n)));
-    },
-    [donorLocation]
-  );
-
-  const handleRequestLocation = useCallback(async () => {
-    if (typeof navigator === 'undefined' || !navigator.geolocation) {
-      setWorkspaceError('Browser geolocation is unavailable in this environment.');
-      return;
-    }
-
-    const position = await new Promise<GeolocationPosition>((resolve, reject) => {
-      navigator.geolocation.getCurrentPosition(resolve, reject, {
-        enableHighAccuracy: true,
-        timeout: 10000,
-      });
-    });
-
-    const coords = {
-      latitude: position.coords.latitude,
-      longitude: position.coords.longitude,
-    };
-    await updateDonorLocationApi(coords);
-    setDonorLocation(coords);
-    const snapshot = await loadDonorWorkspaceSnapshot(user?.id, {
-      lat: coords.latitude,
-      lng: coords.longitude,
-    });
-    setNeeds(snapshot.needs);
-    setInstitutions(snapshot.institutions);
-  }, [user?.id]);
 
   return (
     <div className="relative flex min-h-screen flex-col overflow-x-hidden bg-[#F6E8DF] pb-16 text-[#2B1A12] md:pb-0">

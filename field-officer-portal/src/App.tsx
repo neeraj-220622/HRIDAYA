@@ -7,9 +7,11 @@ import { OfficerEvidencePage } from './pages/fo-evidence';
 import { OfficerHistoryPage } from './pages/fo-history';
 import { OfficerInstitutionDetailsPage } from './pages/fo-institution-details';
 import { OfficerLoginPage } from './pages/fo-login';
+import { OfficerProfilePage } from './pages/fo-profile';
 import { OfficerRegisterPage } from './pages/fo-register';
 import { OfficerReportDetailsPage } from './pages/fo-report-details';
 import { OfficerReportPreviewPage } from './pages/fo-report-preview';
+import { OfficerVerifyEmailPage } from './pages/fo-verify-email';
 import { OfficerVisitDetailsPage } from './pages/fo-visit-details';
 
 export default function App() {
@@ -17,6 +19,7 @@ export default function App() {
     <Routes>
       <Route path="/login" element={<OfficerLoginPage />} />
       <Route path="/register" element={<OfficerRegisterPage />} />
+      <Route path="/verify-email" element={<OfficerVerifyEmailPage />} />
 
       <Route element={<OfficerProtectedRoute />}>
         <Route path="/" element={<OfficerDashboardPage />} />
@@ -37,6 +40,7 @@ export default function App() {
         />
         <Route path="/history" element={<OfficerHistoryPage />} />
         <Route path="/history/:reportId" element={<OfficerReportDetailsPage />} />
+        <Route path="/profile" element={<OfficerProfilePage />} />
       </Route>
 
       <Route path="*" element={<Navigate to="/" replace />} />

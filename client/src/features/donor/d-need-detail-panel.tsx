@@ -29,6 +29,7 @@ export interface NeedDetailPanelProps {
   activeCommunities: DonorCommunityPreview[];
   initialCommunityId?: string;
   embedded?: boolean;
+  overlay?: boolean;
   onBack?: () => void;
   onRefreshNeed?: (needId: string) => Promise<void>;
   onSubmitDonation: (draft: SubmitDonationDraft) => Promise<boolean>;
@@ -40,6 +41,7 @@ export function NeedDetailPanel({
   activeCommunities,
   initialCommunityId,
   embedded = false,
+  overlay = false,
   onBack,
   onRefreshNeed,
   onSubmitDonation,
@@ -175,7 +177,7 @@ export function NeedDetailPanel({
 
   return (
     <div className="space-y-4">
-      {!embedded && onBack && (
+      {!embedded && !overlay && onBack && (
         <button
           type="button"
           onClick={onBack}
@@ -186,34 +188,44 @@ export function NeedDetailPanel({
         </button>
       )}
 
-      <div className="rounded-[24px] border border-[#EBD4C6] bg-[#FCF4EE] p-5 shadow-[0_6px_22px_rgba(80,40,20,0.08)] sm:p-6">
-        <div className="flex flex-wrap items-start justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="rounded-full bg-[#F2D9C9] px-3 py-1 text-[11px] font-semibold text-[#3A2016]">
-              {need.category}
-            </span>
-            <UrgencyBadge urgency={need.urgency} />
-            {need.occasionTag && (
-              <span className="inline-flex items-center gap-1 rounded-full border border-[#B85F38]/35 bg-[#F6E8DF] px-2.5 py-0.5 text-[11px] font-semibold text-[#B85F38]">
-                <Sparkles className="h-3 w-3" aria-hidden="true" />
-                {need.occasionTag}
-              </span>
-            )}
-          </div>
-          {onRefreshNeed && (
-            <CardRefreshButton
-              compact
-              onRefresh={() => onRefreshNeed(need.id)}
-              title="Refresh latest request quantities and items"
-            />
-          )}
-        </div>
+      <div
+        className={
+          overlay
+            ? ''
+            : 'rounded-[24px] border border-[#EBD4C6] bg-[#FCF4EE] p-5 shadow-[0_6px_22px_rgba(80,40,20,0.08)] sm:p-6'
+        }
+      >
+        {!overlay && (
+          <>
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="rounded-full bg-[#F2D9C9] px-3 py-1 text-[11px] font-semibold text-[#3A2016]">
+                  {need.category}
+                </span>
+                <UrgencyBadge urgency={need.urgency} />
+                {need.occasionTag && (
+                  <span className="inline-flex items-center gap-1 rounded-full border border-[#B85F38]/35 bg-[#F6E8DF] px-2.5 py-0.5 text-[11px] font-semibold text-[#B85F38]">
+                    <Sparkles className="h-3 w-3" aria-hidden="true" />
+                    {need.occasionTag}
+                  </span>
+                )}
+              </div>
+              {onRefreshNeed && (
+                <CardRefreshButton
+                  compact
+                  onRefresh={() => onRefreshNeed(need.id)}
+                  title="Refresh latest request quantities and items"
+                />
+              )}
+            </div>
 
-        <h3 className="mt-3.5 font-display text-2xl leading-snug text-[#2B1A12]">
-          {need.title}
-        </h3>
+            <h3 className="mt-3.5 font-display text-2xl leading-snug text-[#2B1A12]">
+              {need.title}
+            </h3>
+          </>
+        )}
 
-        <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1.5 text-xs font-medium text-[#8A6A5C]">
+        <div className={`${overlay ? '' : 'mt-2'} flex flex-wrap gap-x-4 gap-y-1.5 text-xs font-medium text-[#8A6A5C]`}>
           <span className="inline-flex items-center gap-1.5 text-[#3A2016]">
             <Building2 className="h-3.5 w-3.5 text-[#B85F38]" aria-hidden="true" />
             {need.institutionName} (

@@ -150,10 +150,14 @@ export const traditionalRestaurantSignupSchema = restaurantDetailsSchema.extend(
     .trim()
     .toLowerCase()
     .email('Please provide a valid email address'),
-  phone: z
-    .string({ required_error: 'Phone number is required' })
-    .trim()
-    .regex(INDIAN_PHONE_REGEX, 'Please provide a valid Indian mobile number'),
+  phone: z.preprocess(
+    (val) => (typeof val === 'string' && val.trim() === '' ? undefined : val),
+    z
+      .string()
+      .trim()
+      .regex(INDIAN_PHONE_REGEX, 'Please provide a valid Indian mobile number')
+      .optional()
+  ),
   password: z
     .string({ required_error: 'Password is required' })
     .min(8, 'Password must be at least 8 characters long')

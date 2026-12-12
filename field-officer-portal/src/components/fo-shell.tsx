@@ -6,11 +6,12 @@ import {
   History,
   Home,
   LogOut,
+  User,
 } from 'lucide-react';
 import { Link, NavLink, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 
-export type OfficerNavSection = 'dashboard' | 'assignments' | 'history';
+export type OfficerNavSection = 'dashboard' | 'assignments' | 'history' | 'profile';
 
 export function OfficerShell({
   activeSection,
@@ -44,6 +45,7 @@ export function OfficerShell({
       icon: ClipboardList,
     },
     { id: 'history', label: 'History', to: '/history', icon: History },
+    { id: 'profile', label: 'Help', to: '/profile', icon: User },
   ];
 
   const officerName = user?.name || 'Verification Officer';
@@ -103,9 +105,14 @@ export function OfficerShell({
           </nav>
 
           <div className="flex shrink-0 items-center gap-2">
-            <span className="hidden rounded-full border border-[#EBD4C6] bg-[#F6E8DF] px-3.5 py-1.5 text-xs font-semibold text-[#3A2016] sm:inline-flex">
-              {officerName}
-            </span>
+            <Link
+              to="/profile"
+              className="hidden items-center gap-1.5 rounded-full border border-[#EBD4C6] bg-[#F6E8DF] px-3.5 py-1.5 text-xs font-semibold text-[#3A2016] transition-colors hover:border-[#B85F38] hover:bg-[#F2D9C9] sm:inline-flex"
+              title="Open Profile & Help Support"
+            >
+              <User className="h-3.5 w-3.5 text-[#B85F38]" aria-hidden="true" />
+              <span>{officerName}</span>
+            </Link>
             <button
               type="button"
               onClick={() => {
@@ -159,7 +166,7 @@ export function OfficerShell({
         aria-label="Field Officer mobile navigation"
         className="fo-bottom-nav fixed inset-x-0 bottom-0 z-40 border-t border-[#EBD4C6] bg-[#FCF4EE]/95 backdrop-blur-sm lg:hidden"
       >
-        <ul className="mx-auto grid max-w-md grid-cols-3 px-2 pt-1.5">
+        <ul className="mx-auto grid max-w-md grid-cols-4 px-2 pt-1.5">
           {navItems.map((item) => {
             const Icon = item.icon;
             const isActive = activeSection === item.id;
