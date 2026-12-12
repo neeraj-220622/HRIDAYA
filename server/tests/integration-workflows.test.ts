@@ -153,21 +153,26 @@ describe('End-to-End Multi-Item, Distance, Notifications, Expiry, History, Cance
 
   after(async () => {
     if (server) {
-      await new Promise<void>((resolve) => server!.close(() => resolve()));
+      const closeServer = new Promise<void>((resolve) => server!.close(() => resolve()));
+      server.closeAllConnections();
+      await closeServer;
     }
     if (dbConnected) {
-      await Promise.all([
-        Notification.deleteMany({ recipientUserId: { $in: createdUserIds } }),
-        EmailVerification.deleteMany({ userId: { $in: createdUserIds } }),
-        SupportTicket.deleteMany({ userId: { $in: createdUserIds } }),
-        Donation.deleteMany({ _id: { $in: createdDonationIds } }),
-        FoodOffer.deleteMany({ _id: { $in: createdOfferIds } }),
-        NeedModel.deleteMany({ _id: { $in: createdNeedIds } }),
-        Institution.deleteMany({ _id: { $in: createdInstitutionIds } }),
-        Restaurant.deleteMany({ _id: { $in: createdRestaurantIds } }),
-        User.deleteMany({ _id: { $in: createdUserIds } }),
-      ]);
-      await mongoose.disconnect();
+      try {
+        await Promise.all([
+          Notification.deleteMany({ recipientUserId: { $in: createdUserIds } }),
+          EmailVerification.deleteMany({ userId: { $in: createdUserIds } }),
+          SupportTicket.deleteMany({ userId: { $in: createdUserIds } }),
+          Donation.deleteMany({ _id: { $in: createdDonationIds } }),
+          FoodOffer.deleteMany({ _id: { $in: createdOfferIds } }),
+          NeedModel.deleteMany({ _id: { $in: createdNeedIds } }),
+          Institution.deleteMany({ _id: { $in: createdInstitutionIds } }),
+          Restaurant.deleteMany({ _id: { $in: createdRestaurantIds } }),
+          User.deleteMany({ _id: { $in: createdUserIds } }),
+        ]);
+      } finally {
+        await mongoose.disconnect();
+      }
     }
   });
 

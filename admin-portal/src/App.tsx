@@ -25,6 +25,7 @@ export default function App() {
           <Route path="/needs" element={<DonationsPage defaultTab="needs" />} />
           <Route path="/donations" element={<DonationsPage defaultTab="donations" />} />
           <Route path="/reports" element={<ReportsPage />} />
+          <Route path="/profile" element={<SettingsPage />} />
           <Route path="/settings" element={<SettingsPage />} />
         </Route>
       </Route>

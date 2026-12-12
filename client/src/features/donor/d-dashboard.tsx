@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { AlertCircle, RefreshCw, X } from 'lucide-react';
 import { Navigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
+import { useAutoSync } from '../../hooks/useAutoSync';
 import { DonorBackgroundBubbles } from './d-background-bubbles';
 import { CommunitiesSection } from './d-communities-section';
 import { CommunityDetail } from './d-community-detail';
@@ -108,8 +109,10 @@ export function DonorDashboard() {
     logout();
   };
 
-  const loadWorkspace = useCallback(async () => {
-    setIsLoadingData(true);
+  const loadWorkspace = useCallback(async (silent = false) => {
+    if (!silent) {
+      setIsLoadingData(true);
+    }
     setWorkspaceError(null);
     try {
       const snapshot = await loadDonorWorkspaceSnapshot(user?.id);
@@ -139,6 +142,8 @@ export function DonorDashboard() {
   useEffect(() => {
     void loadWorkspace();
   }, [loadWorkspace]);
+
+  useAutoSync(() => loadWorkspace(true), { enabled: Boolean(user?.id) });
 
   const loadCommunityDetail = useCallback(async (communityId: string) => {
     setIsLoadingCommunityDetail(true);

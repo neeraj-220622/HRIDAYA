@@ -5,6 +5,8 @@ import {
   NEED_CATEGORIES,
   NEED_UNITS,
   NEED_URGENCIES,
+  REQUEST_AUDIENCES,
+  areAllNeedItemsFood,
 } from './i-need.model';
 import type {
   CloseNeedInput,
@@ -213,6 +215,13 @@ const createNeedSchema = z
       .min(1, 'At least one request item is required')
       .max(25, 'A single request cannot exceed 25 items')
       .optional(),
+    requestAudience: z.enum(REQUEST_AUDIENCES).nullable().optional(),
+    targetRestaurantId: z
+      .string()
+      .trim()
+      .refine((v) => Types.ObjectId.isValid(v), 'Invalid target restaurant ID')
+      .nullable()
+      .optional(),
     urgency: urgencySchema,
     requiredByDate: z.string({ required_error: 'Required-by date is required' }).trim(),
     requiredByTime: requiredByTimeSchema.optional(),
@@ -235,6 +244,43 @@ const createNeedSchema = z
       });
     }
 
+    const effectiveItems = hasItems
+      ? data.items!
+      : data.category
+        ? [{ category: data.category }]
+        : [];
+    const allFood = areAllNeedItemsFood(effectiveItems);
+    if (!allFood && (data.requestAudience || data.targetRestaurantId)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['requestAudience'],
+        message:
+          'Restaurant targeting is only permitted when all requested items are food-related',
+      });
+    }
+    if (data.requestAudience === 'ANY_ELIGIBLE_RESTAURANT' && data.targetRestaurantId) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['targetRestaurantId'],
+        message:
+          'Target restaurant ID must not be provided when Any Eligible Restaurant is selected',
+      });
+    }
+    if (data.requestAudience === 'SPECIFIC_RESTAURANT' && !data.targetRestaurantId) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['targetRestaurantId'],
+        message: 'Please select an approved restaurant for a targeted request',
+      });
+    }
+    if (!data.requestAudience && data.targetRestaurantId) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['requestAudience'],
+        message: 'Specify requestAudience as SPECIFIC_RESTAURANT when targeting a restaurant',
+      });
+    }
+
     validateAndParseDeadline(data.requiredByDate, data.requiredByTime, ctx);
   })
   .transform((data): CreateNeedInput => {
@@ -248,6 +294,8 @@ const createNeedSchema = z
       quantityRequired: data.quantityRequired,
       unit: data.unit,
       items: data.items,
+      requestAudience: data.requestAudience ?? null,
+      targetRestaurantId: data.targetRestaurantId ?? null,
       urgency: data.urgency,
       requiredByDate: parsedDeadline,
       requiredByTime: data.requiredByTime,

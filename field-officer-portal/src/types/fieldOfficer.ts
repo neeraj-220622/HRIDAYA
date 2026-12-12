@@ -32,6 +32,58 @@ export interface OfficerUser {
   email: string;
   phone?: string;
   role: string;
+  isActive?: boolean;
+  createdAt?: string | null;
+}
+
+export interface OfficerProfileDocumentMeta {
+  documentId: string;
+  originalName: string;
+  mimeType: string;
+  sizeBytes: number;
+  fileAvailable: boolean;
+}
+
+export interface OfficerProfileDetail {
+  id: string;
+  fullName: string;
+  dateOfBirth: string | null;
+  phone: string;
+  address: {
+    houseAndStreet: string;
+    city: string;
+    district: string;
+    state: string;
+    pinCode: string;
+  };
+  qualification: {
+    highestQualification: string;
+    institutionName: string;
+    passingYear: number;
+  };
+  experience: {
+    experienceType: 'FRESHER' | 'EXPERIENCED';
+    totalYears: number;
+    previousOrganisation?: string;
+    relevantExperienceSummary?: string;
+  };
+  qualificationCertificate: OfficerProfileDocumentMeta | null;
+  experienceCertificate: OfficerProfileDocumentMeta | null;
+  createdAt: string | null;
+}
+
+export interface OfficerProfileResponse {
+  user: OfficerUser;
+  assignedRegion: string | null;
+  profile: OfficerProfileDetail | null;
+  stats: {
+    assigned: number;
+    scheduled: number;
+    inProgress: number;
+    completedReports: number;
+    compliantReports: number;
+    issuesFoundReports: number;
+  };
 }
 
 export interface RescheduleRequestDetail {

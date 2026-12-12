@@ -6,10 +6,10 @@ import {
   ClipboardCheck,
   Download,
   ExternalLink,
+  Eye,
   FileCheck2,
   FileText,
   Lock,
-  Printer,
   RefreshCw,
   Search,
   UserCheck,
@@ -84,6 +84,27 @@ export function InstitutionsPage() {
   const [reportLoadingId, setReportLoadingId] = useState<string | null>(null);
   const [reportNotice, setReportNotice] = useState<string | null>(null);
   const [showFullReportModal, setShowFullReportModal] = useState(false);
+  const [reportPreviewMode, setReportPreviewMode] = useState<'STRUCTURED' | 'PDF'>('STRUCTURED');
+  const [previewPdfUrl, setPreviewPdfUrl] = useState<string | null>(null);
+  const [previewPdfLoading, setPreviewPdfLoading] = useState(false);
+  const [previewPdfError, setPreviewPdfError] = useState<string | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (previewPdfUrl) {
+        URL.revokeObjectURL(previewPdfUrl);
+      }
+    };
+  }, [previewPdfUrl]);
+
+  useEffect(() => {
+    setReportPreviewMode('STRUCTURED');
+    setPreviewPdfError(null);
+    setPreviewPdfUrl((prev) => {
+      if (prev) URL.revokeObjectURL(prev);
+      return null;
+    });
+  }, [selectedId]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -205,24 +226,32 @@ export function InstitutionsPage() {
     await handleViewSecureEndpoint(`/api/admin/institutions/${instId}/documents/${docId}`);
   };
 
-  const handleDownloadInspectionPdf = async (
-    instId: string,
-    reportCode?: string
-  ) => {
-    setActionFeedback(null);
+  const handleToggleReportPreview = async () => {
+    if (!selected) return;
+    if (reportPreviewMode === 'PDF') {
+      setReportPreviewMode('STRUCTURED');
+      return;
+    }
+    setReportPreviewMode('PDF');
+    if (previewPdfUrl) return;
+    setPreviewPdfLoading(true);
+    setPreviewPdfError(null);
     const res = await fetchPrivateDocumentBlob(
-      `/api/admin/institutions/${instId}/inspection-report/pdf`
+      `/api/admin/institutions/${selected.id}/inspection-report/pdf?inline=true`
     );
     if (res.status === 'LIVE' && res.data) {
-      const link = document.createElement('a');
-      link.href = res.data.objectUrl;
-      link.download = `HRIDAYA-Inspection-Report-${reportCode || instId}.pdf`;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
+      setPreviewPdfUrl(res.data.objectUrl);
     } else {
-      setActionFeedback(res.message || 'Unable to download inspection PDF.');
+      setPreviewPdfError(
+        res.message || 'Unable to load inspection report preview.'
+      );
     }
+    setPreviewPdfLoading(false);
+  };
+
+  const handleCloseReportModal = () => {
+    setShowFullReportModal(false);
+    setReportPreviewMode('STRUCTURED');
   };
 
   const handleAssignOfficer = async () => {
@@ -276,20 +305,36 @@ export function InstitutionsPage() {
       | 'REINSPECTION_REQUESTED'
   ) => {
     if (!selected) return;
-    if (!decisionRemarks.trim()) {
+    const trimmed = decisionRemarks.trim();
+    if (
+      (decision === 'CORRECTIONS_REQUIRED' ||
+        decision === 'REINSPECTION_REQUESTED') &&
+      !trimmed
+    ) {
       setActionFeedback('Enter decision remarks before confirming.');
       return;
     }
+    const remarksPayload =
+      trimmed ||
+      (decision === 'APPROVED'
+        ? 'Approved by Admin after verification review.'
+        : 'Rejected by Admin after verification review.');
+
     setIsMutating(true);
     setActionFeedback(null);
     const res = await submitInstitutionDecision(selected.id, {
       decision,
-      remarks: decisionRemarks.trim(),
+      remarks: remarksPayload,
     });
     if (res.status === 'LIVE' && res.data) {
+      const updated = res.data;
       setInstitutions((prev) =>
-        prev.map((i) => (i.id === res.data!.id ? res.data! : i))
+        prev.map((i) => (i.id === updated.id ? updated : i))
       );
+      setSelectedId(updated.id);
+      if (scope !== 'ALL' && scope !== updated.verificationStatus) {
+        setScope('ALL');
+      }
       setDecisionRemarks('');
       setActionFeedback(`Decision recorded: ${decision.replace(/_/g, ' ')}.`);
     } else {
@@ -370,7 +415,11 @@ export function InstitutionsPage() {
                 const isSelected = selected?.id === inst.id;
                 return (
                   <li key={inst.id} className="relative overflow-hidden">
-                    <DecisionWatermark status={inst.verificationStatus} compact />
+                    <DecisionWatermark
+                      key={`inst-card-wm-${inst.id}-${inst.verificationStatus}`}
+                      status={inst.verificationStatus}
+                      compact
+                    />
                     <button
                       type="button"
                       onClick={() => handleSelectInstitution(inst.id)}
@@ -416,7 +465,10 @@ export function InstitutionsPage() {
               ref={inspectorRef}
               className="relative scroll-mt-24 space-y-5 overflow-hidden rounded-2xl border border-[#EBD4C6] bg-[#FCF4EE] p-4 sm:p-6 xl:sticky xl:top-20 xl:col-span-7"
             >
-              <DecisionWatermark status={selected.verificationStatus} />
+              <DecisionWatermark
+                key={`inst-detail-wm-${selected.id}-${selected.verificationStatus}`}
+                status={selected.verificationStatus}
+              />
               <div className="relative z-10 flex flex-wrap items-start justify-between gap-3 border-b border-[#EBD4C6] pb-4">
                 <div>
                   <h2 className="font-display text-2xl text-[#2B1A12]">
@@ -538,25 +590,6 @@ export function InstitutionsPage() {
                               {entry.remarks ? ` — "${entry.remarks}"` : ''}
                             </span>
                             <span className="text-[#8A6A5C]">{entry.timestamp}</span>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  )}
-
-                  {selected.verificationHistory.length > 0 && (
-                    <div className="space-y-2 border-t border-[#EBD4C6] pt-4">
-                      <p className="text-xs font-bold text-[#3A2016]">
-                        Verification History
-                      </p>
-                      <ul className="space-y-1.5 text-xs text-[#8A6A5C]">
-                        {selected.verificationHistory.map((h) => (
-                          <li key={h.id} className="flex justify-between gap-2">
-                            <span>
-                              <strong className="text-[#2B1A12]">{h.action}</strong>{' '}
-                              ({h.actorName})
-                            </span>
-                            <span className="shrink-0">{h.timestamp}</span>
                           </li>
                         ))}
                       </ul>
@@ -726,15 +759,6 @@ export function InstitutionsPage() {
                         </div>
 
                         <div className="flex flex-wrap items-center gap-2">
-                          {activeReport.overallOutcome && (
-                            <StatusBadge status={activeReport.overallOutcome} />
-                          )}
-                          {activeReport.recommendation && !activeReport.overallOutcome && (
-                            <StatusBadge status={activeReport.recommendation} />
-                          )}
-                          {activeReport.adminReviewStatus && (
-                            <StatusBadge status={activeReport.adminReviewStatus} />
-                          )}
                           <Button
                             type="button"
                             variant="secondary"
@@ -752,24 +776,12 @@ export function InstitutionsPage() {
                             icon={ExternalLink}
                             iconPosition="left"
                             className="min-h-[34px] px-3 py-1.5 text-xs"
-                            onClick={() => setShowFullReportModal(true)}
+                            onClick={() => {
+                              setReportPreviewMode('STRUCTURED');
+                              setShowFullReportModal(true);
+                            }}
                           >
                             Full Report
-                          </Button>
-                          <Button
-                            type="button"
-                            variant="secondary"
-                            icon={Download}
-                            iconPosition="left"
-                            className="min-h-[34px] px-3 py-1.5 text-xs"
-                            onClick={() =>
-                              void handleDownloadInspectionPdf(
-                                selected.id,
-                                activeReport.reportCode
-                              )
-                            }
-                          >
-                            Download PDF
                           </Button>
                           {activeReport.reportDocumentId && (
                             <Button
@@ -1079,10 +1091,10 @@ export function InstitutionsPage() {
                       <Button
                         variant="primary"
                         icon={CheckCircle2}
-                        disabled={isMutating}
+                        disabled={isMutating || selected.verificationStatus === 'APPROVED'}
                         onClick={() => void handleDecision('APPROVED')}
                       >
-                        Approve
+                        {selected.verificationStatus === 'APPROVED' ? 'Approved' : 'Approve'}
                       </Button>
                       <Button
                         variant="secondary"
@@ -1101,10 +1113,10 @@ export function InstitutionsPage() {
                       <Button
                         variant="danger"
                         icon={XCircle}
-                        disabled={isMutating}
+                        disabled={isMutating || selected.verificationStatus === 'REJECTED'}
                         onClick={() => void handleDecision('REJECTED')}
                       >
-                        Reject
+                        {selected.verificationStatus === 'REJECTED' ? 'Rejected' : 'Reject'}
                       </Button>
                     </div>
                   </div>
@@ -1144,33 +1156,23 @@ export function InstitutionsPage() {
               <div className="flex items-center gap-2">
                 <Button
                   type="button"
-                  variant="secondary"
-                  icon={Download}
+                  variant={reportPreviewMode === 'PDF' ? 'primary' : 'secondary'}
+                  icon={reportPreviewMode === 'PDF' ? FileText : Eye}
                   iconPosition="left"
+                  disabled={previewPdfLoading}
                   className="min-h-[36px] px-3.5 py-1.5 text-xs"
-                  onClick={() =>
-                    void handleDownloadInspectionPdf(
-                      selected.id,
-                      activeReport.reportCode
-                    )
-                  }
+                  onClick={() => void handleToggleReportPreview()}
                 >
-                  Download PDF
-                </Button>
-                <Button
-                  type="button"
-                  variant="secondary"
-                  icon={Printer}
-                  iconPosition="left"
-                  className="min-h-[36px] px-3.5 py-1.5 text-xs"
-                  onClick={() => window.print()}
-                >
-                  Print / Save PDF
+                  {previewPdfLoading
+                    ? 'Loading Preview...'
+                    : reportPreviewMode === 'PDF'
+                    ? 'Structured View'
+                    : 'Preview Report'}
                 </Button>
                 <button
                   type="button"
                   aria-label="Close full report"
-                  onClick={() => setShowFullReportModal(false)}
+                  onClick={handleCloseReportModal}
                   className="cursor-pointer rounded-full border border-[#EBD4C6] bg-[#F6E8DF] p-2 text-[#3A2016] hover:bg-[#E9B68F]/50"
                 >
                   <X className="h-4 w-4" />
@@ -1178,6 +1180,37 @@ export function InstitutionsPage() {
               </div>
             </div>
 
+            {reportPreviewMode === 'PDF' ? (
+              <div className="space-y-3 p-6">
+                {previewPdfLoading ? (
+                  <div className="flex h-[65vh] items-center justify-center rounded-xl border border-[#EBD4C6] bg-[#F6E8DF]/40 text-xs font-medium text-[#8A6A5C]">
+                    Generating live inspection report preview...
+                  </div>
+                ) : previewPdfError ? (
+                  <div className="rounded-xl border border-[#A8382A]/30 bg-[#A8382A]/8 p-6 text-center text-xs text-[#A8382A]">
+                    <p className="font-semibold">{previewPdfError}</p>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      className="mt-3"
+                      onClick={() => {
+                        setPreviewPdfUrl(null);
+                        setReportPreviewMode('STRUCTURED');
+                        void handleToggleReportPreview();
+                      }}
+                    >
+                      Retry Preview
+                    </Button>
+                  </div>
+                ) : previewPdfUrl ? (
+                  <iframe
+                    src={previewPdfUrl}
+                    title={`Inspection report preview for ${selected.name}`}
+                    className="h-[72vh] w-full rounded-xl border border-[#EBD4C6] bg-white"
+                  />
+                ) : null}
+              </div>
+            ) : (
             <div className="space-y-5 p-6 text-xs text-[#3A2016]">
               <div className="grid gap-3 rounded-xl border border-[#EBD4C6] bg-[#F6E8DF]/55 p-4 sm:grid-cols-2 lg:grid-cols-4">
                 <div>
@@ -1419,6 +1452,7 @@ export function InstitutionsPage() {
                 </div>
               )}
             </div>
+            )}
           </div>
         </div>
       )}

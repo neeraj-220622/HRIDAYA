@@ -24,7 +24,16 @@ export type NotificationEventType =
   | 'REQUEST_APPROACHING_EXPIRY'
   | 'REQUEST_EXPIRED'
   | 'SUPPORT_TICKET_SUBMITTED'
-  | 'SUPPORT_TICKET_UPDATED';
+  | 'SUPPORT_TICKET_UPDATED'
+  | 'INSPECTION_ASSIGNED'
+  | 'INSPECTION_REASSIGNED'
+  | 'INSPECTION_RESCHEDULED'
+  | 'VISIT_RESCHEDULE_REQUESTED'
+  | 'VISIT_ACKNOWLEDGED'
+  | 'REINSPECTION_REQUESTED'
+  | 'INSPECTION_REPORT_REVIEWED'
+  | 'VISIT_STARTED'
+  | 'INSPECTION_REPORT_SUBMITTED';
 
 export interface SafeNotificationDto {
   id: string;
@@ -37,6 +46,8 @@ export interface SafeNotificationDto {
   relatedItemId: string | null;
   relatedContributionId: string | null;
   relatedOfferId: string | null;
+  relatedAssignmentId?: string | null;
+  relatedInstitutionId?: string | null;
   destinationPath: string | null;
   isRead: boolean;
   readAt: string | null;

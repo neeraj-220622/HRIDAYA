@@ -17,6 +17,15 @@ export async function fetchInstitutionFoodOffers(): Promise<{
   return response.data.data;
 }
 
+export async function fetchInstitutionFoodOfferById(
+  offerId: string
+): Promise<InstitutionFoodOfferItem> {
+  const response = await api.get<{
+    data: { offer: InstitutionFoodOfferItem };
+  }>(`/food-offers/${offerId}`);
+  return response.data.data.offer;
+}
+
 export async function acceptInstitutionFoodOffer(
   offerId: string,
   acceptedQuantity?: number

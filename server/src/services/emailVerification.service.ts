@@ -36,12 +36,6 @@ function escapeHtml(text: string): string {
     .replace(/'/g, '&#39;');
 }
 
-function resolvePortalBaseUrl(role: UserRole): string {
-  if (role === 'VERIFICATION_OFFICER') return env.FIELD_OFFICER_URL;
-  if (role === 'ADMIN') return env.ADMIN_PORTAL_URL;
-  return env.FRONTEND_URL;
-}
-
 export interface StoredVerificationRecord extends IEmailVerification {
   _id: Types.ObjectId;
 }
@@ -219,40 +213,36 @@ export async function issueAndSendVerificationEmail(params: {
     sendCountInWindow,
   });
 
-  const portalBase = resolvePortalBaseUrl(params.role).replace(/\/$/, '');
-  const verifyUrl = `${portalBase}/verify-email?email=${encodeURIComponent(normalizedEmail)}&token=${encodeURIComponent(token)}`;
   const safeName = escapeHtml(params.name || 'Friend');
 
   await emailDeliveryStore.sendEmail({
     to: normalizedEmail,
-    subject: 'Verify your HRIDAYA account email',
+    subject: 'Your HRIDAYA email verification code',
     text: [
       `Hello ${params.name || 'Friend'},`,
       '',
-      `Welcome to HRIDAYA — A Little From You.`,
-      `Your 6-digit email verification code is: ${otp}`,
+      'Verify your email address',
+      '',
+      `Your verification code is: ${otp}`,
       `This code expires in ${env.EMAIL_VERIFICATION_TTL_MINUTES} minutes.`,
       '',
-      `Or click this secure verification link:`,
-      verifyUrl,
+      'If you did not request this verification, you can ignore this email.',
       '',
-      `Note: This verifies your account email address only (separate from institutional approval).`,
+      'HRIDAYA Team',
+      'A Little From You',
     ].join('\n'),
     html: `
-      <div style="font-family:Segoe UI,Arial,sans-serif;max-width:520px;margin:0 auto;padding:24px;background:#FCF4EE;border:1px solid #EBD4C6;border-radius:16px;color:#2B1A12;">
-        <p style="font-size:12px;letter-spacing:0.12em;text-transform:uppercase;color:#B85F38;font-weight:700;margin:0 0 8px;">HRIDAYA — A Little From You</p>
-        <h1 style="font-size:22px;margin:0 0 12px;">Verify your email address</h1>
-        <p style="font-size:14px;line-height:1.5;margin:0 0 16px;">Hello ${safeName}, enter the 6-digit code below or click the verification button to activate your HRIDAYA account.</p>
-        <div style="background:#F6E8DF;border:1px solid #EBD4C6;border-radius:12px;padding:16px;text-align:center;margin:0 0 18px;">
-          <span style="font-size:28px;font-weight:700;letter-spacing:0.22em;color:#3A2016;">${otp}</span>
-          <p style="font-size:12px;color:#8A6A5C;margin:8px 0 0;">Expires in ${env.EMAIL_VERIFICATION_TTL_MINUTES} minutes</p>
-        </div>
-        <a href="${verifyUrl}" style="display:inline-block;background:#3A2016;color:#FCF4EE;text-decoration:none;font-size:14px;font-weight:600;padding:12px 22px;border-radius:999px;">Verify Email Address</a>
-        <p style="font-size:12px;color:#8A6A5C;margin:18px 0 0;">Account email verification confirms your sign-in address and is separate from institution or restaurant partner review.</p>
+      <div style="font-family:Arial,sans-serif;max-width:480px;margin:0 auto;padding:24px;color:#222;line-height:1.5;">
+        <h1 style="font-size:20px;font-weight:600;margin:0 0 16px;">Verify your email address</h1>
+        <p style="font-size:14px;margin:0 0 16px;">Hello ${safeName},</p>
+        <p style="font-size:14px;margin:0 0 8px;">Use this code to verify your email address:</p>
+        <p style="font-size:28px;font-weight:700;letter-spacing:0.16em;margin:0 0 12px;">${otp}</p>
+        <p style="font-size:14px;margin:0 0 16px;">This code expires in ${env.EMAIL_VERIFICATION_TTL_MINUTES} minutes.</p>
+        <p style="font-size:14px;margin:0 0 20px;">If you did not request this verification, you can ignore this email.</p>
+        <p style="font-size:14px;margin:0;">HRIDAYA Team<br />A Little From You</p>
       </div>
     `,
   });
-
   return {
     expiresAt,
     cooldownSeconds: env.EMAIL_VERIFICATION_COOLDOWN_SECONDS,

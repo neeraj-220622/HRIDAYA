@@ -843,6 +843,7 @@ function ContributionDetailContent({
                   currentRole="INSTITUTION"
                   initialCoordination={contribution.pickupCoordination}
                   defaultLocation="Institution campus"
+                  defaultMethod={contribution.preferredDeliveryMethod ?? undefined}
                   allowsScheduling={allowsPickupScheduling}
                   onUpdated={() => {
                     void loadContribution();

@@ -9,6 +9,8 @@ import {
   addVisitEvidence,
   getAssignmentDetailsForOfficer,
   getEvidenceFileForOfficer,
+  getFieldOfficerOwnDocument,
+  getFieldOfficerProfile,
   getInstitutionDocumentForOfficer,
   getOfficerDashboard,
   getReportDetailsForOfficer,
@@ -21,6 +23,7 @@ import {
   saveVisitChecklist,
   startAssignedVisit,
   submitInspectionVisitReport,
+  updateFieldOfficerProfile,
 } from '../services/fieldOfficer.service';
 import { generateInspectionReportPdf } from '../services/inspectionPdf.service';
 import { sendPrivateBinaryResponse } from '../services/privateDocumentStorage.service';
@@ -30,6 +33,7 @@ import {
   rescheduleRequestSchema,
   saveChecklistSchema,
   submitReportSchema,
+  updateOfficerProfileSchema,
   uploadEvidenceBodySchema,
 } from '../validators/fieldOfficer.validator';
 import { fieldOfficerRegisterSchema } from '../validators/fieldOfficerAuth.validator';
@@ -57,6 +61,35 @@ export const registerFieldOfficer = asyncHandler(
       ]);
       throw error;
     }
+  }
+);
+
+export const getProfile = asyncHandler(async (req: Request, res: Response) => {
+  const data = await getFieldOfficerProfile(req.user!.id);
+  res.status(200).json({ success: true, data });
+});
+
+export const updateProfile = asyncHandler(async (req: Request, res: Response) => {
+  const parsed = updateOfficerProfileSchema.parse(req.body);
+  const data = await updateFieldOfficerProfile(req.user!.id, parsed);
+  res.status(200).json({
+    success: true,
+    message: 'Field Officer profile updated',
+    data,
+  });
+});
+
+export const streamOwnProfileDocument = asyncHandler(
+  async (req: Request, res: Response) => {
+    const doc = await getFieldOfficerOwnDocument(
+      req.user!.id,
+      String(req.params.documentId)
+    );
+    sendPrivateBinaryResponse(res, {
+      binary: doc.binary,
+      mimeType: doc.mimeType,
+      fileName: doc.originalName,
+    });
   }
 );
 

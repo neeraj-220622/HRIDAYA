@@ -91,10 +91,11 @@ export const getInstitutionInspectionReportPdf = asyncHandler(
       String(req.params.id ?? '')
     );
     const safeCode = safeHeaderFilename(reportCode);
+    const disposition = req.query.inline === 'true' ? 'inline' : 'attachment';
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader(
       'Content-Disposition',
-      `attachment; filename="HRIDAYA-Inspection-Report-${safeCode}.pdf"`
+      `${disposition}; filename="HRIDAYA-Inspection-Report-${safeCode}.pdf"`
     );
     res.setHeader('Cache-Control', 'private, no-store');
     res.send(pdfBuffer);

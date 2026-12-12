@@ -13,6 +13,7 @@ import { Button } from '../../components/common/Button';
 import { Card } from '../../components/common/Card';
 import { CardRefreshButton } from '../../components/common/CardRefreshButton';
 import { useAuth } from '../../context/AuthContext';
+import { useAutoSync } from '../../hooks/useAutoSync';
 import { InstitutionDashboardLayout } from './i-InstitutionDashboardLayout';
 import {
   NeedCategoryPill,
@@ -56,8 +57,10 @@ function NeedsListContent() {
   const [error, setError] = useState<string | null>(null);
 
   const loadNeeds = useCallback(
-    async (tab: NeedTabFilter) => {
-      setIsLoading(true);
+    async (tab: NeedTabFilter, silent = false) => {
+      if (!silent) {
+        setIsLoading(true);
+      }
       setError(null);
       try {
         const result = await fetchInstitutionNeeds({ status: tab });
@@ -83,6 +86,8 @@ function NeedsListContent() {
   useEffect(() => {
     void loadNeeds(activeTab);
   }, [activeTab, loadNeeds]);
+
+  useAutoSync(() => loadNeeds(activeTab, true));
 
   return (
     <div className="space-y-6">

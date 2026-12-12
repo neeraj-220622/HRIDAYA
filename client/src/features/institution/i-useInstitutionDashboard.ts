@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
+import { useAutoSync } from '../../hooks/useAutoSync';
 import {
   fetchInstitutionDashboard,
   fetchMyInstitutionApplication,
@@ -26,14 +27,16 @@ export function useInstitutionDashboard(): UseInstitutionDashboardResult {
   const [isLoading, setIsLoading] = useState<boolean>(isInstitutionRep);
   const [error, setError] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (silent = false) => {
     if (!isInstitutionRep) {
       setIsLoading(false);
       setDashboard(null);
       return;
     }
 
-    setIsLoading(true);
+    if (!silent) {
+      setIsLoading(true);
+    }
     setError(null);
     setRedirectPath(null);
 
@@ -71,6 +74,8 @@ export function useInstitutionDashboard(): UseInstitutionDashboardResult {
   useEffect(() => {
     void load();
   }, [load]);
+
+  useAutoSync(() => load(true), { enabled: isInstitutionRep });
 
   return {
     dashboard,

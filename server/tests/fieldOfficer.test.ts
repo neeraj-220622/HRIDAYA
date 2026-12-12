@@ -22,6 +22,9 @@ import { signAuthToken } from '../src/services/auth.service';
 import { User } from '../src/models/user.model';
 import { Institution } from '../src/models/institution.model';
 import { InstitutionDocumentModel } from '../src/features/institution/i-institution-document.model';
+import { FieldOfficerMeta } from '../src/features/admin/a-inspection.models';
+import { Notification } from '../src/features/notifications/notification.model';
+import { FieldOfficerProfile } from '../src/models/fieldOfficerProfile.model';
 import {
   InspectionAssignment,
   InspectionVisit,
@@ -1069,5 +1072,226 @@ test('Field Officer dashboard & assignments expose institution reschedule reques
     (InspectionVisit as unknown as { find: unknown }).find = origVisitFind;
     (InstitutionDocumentModel as unknown as { findOne: unknown }).findOne = origDocFindOne;
     (InstitutionDocumentModel as unknown as { findById: unknown }).findById = origDocFindById;
+  }
+});
+
+test('GET and PATCH /api/field-officer/profile return and update officer profile and stats', async () => {
+  const officerId = new Types.ObjectId().toString();
+  const profileId = new Types.ObjectId();
+
+  let currentName = 'Ananya Sharma';
+  let currentPhone = '9876543210';
+  let currentCity = 'Visakhapatnam';
+
+  const origUserFindById = User.findById;
+  const origUserFindByIdAndUpdate = User.findByIdAndUpdate;
+  const origProfileFindOne = FieldOfficerProfile.findOne;
+  const origProfileFindOneAndUpdate = FieldOfficerProfile.findOneAndUpdate;
+  const origMetaFindOne = FieldOfficerMeta.findOne;
+  const origAssignFind = InspectionAssignment.find;
+  const origReportFind = InspectionReport.find;
+
+  (User as unknown as { findById: unknown }).findById = () => ({
+    select: () => ({
+      lean: async () => ({
+        _id: new Types.ObjectId(officerId),
+        name: currentName,
+        email: 'ananya.fo@hridaya.org',
+        phone: currentPhone,
+        role: 'VERIFICATION_OFFICER',
+        isActive: true,
+        createdAt: new Date('2026-01-10T08:00:00Z'),
+      }),
+      then: (fn: (v: unknown) => unknown) =>
+        Promise.resolve({
+          _id: new Types.ObjectId(officerId),
+          name: currentName,
+          email: 'ananya.fo@hridaya.org',
+          phone: currentPhone,
+          role: 'VERIFICATION_OFFICER',
+          isActive: true,
+        }).then(fn),
+    }),
+  });
+
+  (User as unknown as { findByIdAndUpdate: unknown }).findByIdAndUpdate = async (
+    _id: unknown,
+    update: { $set?: { name?: string; phone?: string } }
+  ) => {
+    if (update.$set?.name) currentName = update.$set.name;
+    if (update.$set?.phone) currentPhone = update.$set.phone;
+    return {
+      _id: new Types.ObjectId(officerId),
+      name: currentName,
+      phone: currentPhone,
+    };
+  };
+
+  (FieldOfficerProfile as unknown as { findOne: unknown }).findOne = () => ({
+    select: () => ({
+      lean: async () => ({
+        _id: profileId,
+        userId: new Types.ObjectId(officerId),
+        fullName: currentName,
+        dateOfBirth: new Date('1994-03-20T00:00:00Z'),
+        phone: currentPhone,
+        address: {
+          houseAndStreet: '45 Beach Road',
+          city: currentCity,
+          district: 'Visakhapatnam',
+          state: 'Andhra Pradesh',
+          pinCode: '530001',
+        },
+        qualification: {
+          highestQualification: 'MSW',
+          institutionName: 'Andhra University',
+          passingYear: 2018,
+        },
+        experience: {
+          experienceType: 'EXPERIENCED',
+          totalYears: 4,
+          previousOrganisation: 'Care Trust',
+          relevantExperienceSummary: 'Social audit and shelter inspections',
+        },
+        qualificationCertificateDocument: {
+          documentId: 'fodoc_qual_1',
+          originalName: 'msw-degree.pdf',
+          mimeType: 'application/pdf',
+          sizeBytes: 24500,
+        },
+        createdAt: new Date('2026-01-10T08:00:00Z'),
+      }),
+    }),
+  });
+
+  (FieldOfficerProfile as unknown as { findOneAndUpdate: unknown }).findOneAndUpdate = async (
+    _filter: unknown,
+    update: { $set?: Record<string, string> }
+  ) => {
+    if (update.$set?.['address.city']) {
+      currentCity = update.$set['address.city'];
+    }
+    return null;
+  };
+
+  (FieldOfficerMeta as unknown as { findOne: unknown }).findOne = () => ({
+    lean: async () => ({
+      userId: new Types.ObjectId(officerId),
+      assignedRegion: 'Coastal Andhra',
+    }),
+  });
+
+  (InspectionAssignment as unknown as { find: unknown }).find = () => ({
+    select: () => ({
+      lean: async () => [
+        { status: 'SCHEDULED' },
+        { status: 'IN_PROGRESS' },
+        { status: 'COMPLETED' },
+      ],
+    }),
+  });
+
+  (InspectionReport as unknown as { find: unknown }).find = () => ({
+    select: () => ({
+      lean: async () => [
+        { overallOutcome: 'COMPLIANT' },
+        { overallOutcome: 'ISSUES_FOUND' },
+      ],
+    }),
+  });
+
+  try {
+    const token = signAuthToken(officerId, 'VERIFICATION_OFFICER');
+    const getRes = await request('GET', '/api/field-officer/profile', { token });
+    assert.equal(getRes.status, 200);
+    assert.equal(getRes.data.data.user.name, 'Ananya Sharma');
+    assert.equal(getRes.data.data.assignedRegion, 'Coastal Andhra');
+    assert.equal(getRes.data.data.stats.assigned, 3);
+    assert.equal(getRes.data.data.stats.completedReports, 2);
+    assert.equal(getRes.data.data.stats.compliantReports, 1);
+
+    const patchRes = await request('PATCH', '/api/field-officer/profile', {
+      token,
+      body: {
+        name: 'Ananya R. Sharma',
+        phone: '9988776655',
+        address: { city: 'Vijayawada' },
+      },
+    });
+    assert.equal(patchRes.status, 200);
+    assert.equal(patchRes.data.data.user.name, 'Ananya R. Sharma');
+    assert.equal(patchRes.data.data.user.phone, '9988776655');
+    assert.equal(patchRes.data.data.profile.address.city, 'Vijayawada');
+  } finally {
+    (User as unknown as { findById: unknown }).findById = origUserFindById;
+    (User as unknown as { findByIdAndUpdate: unknown }).findByIdAndUpdate = origUserFindByIdAndUpdate;
+    (FieldOfficerProfile as unknown as { findOne: unknown }).findOne = origProfileFindOne;
+    (FieldOfficerProfile as unknown as { findOneAndUpdate: unknown }).findOneAndUpdate = origProfileFindOneAndUpdate;
+    (FieldOfficerMeta as unknown as { findOne: unknown }).findOne = origMetaFindOne;
+    (InspectionAssignment as unknown as { find: unknown }).find = origAssignFind;
+    (InspectionReport as unknown as { find: unknown }).find = origReportFind;
+  }
+});
+
+test('GET /api/notifications returns field officer inspection notifications with cursor and serverTime', async () => {
+  const officerId = new Types.ObjectId();
+  const notifId = new Types.ObjectId();
+  const assignmentId = new Types.ObjectId();
+
+  const origUserFindById = User.findById;
+  const origNotifFind = Notification.find;
+  const origNotifCount = Notification.countDocuments;
+
+  (User as unknown as { findById: unknown }).findById = () => ({
+    select: async () => ({
+      _id: officerId,
+      role: 'VERIFICATION_OFFICER',
+      isActive: true,
+    }),
+  });
+
+  (Notification as unknown as { find: unknown }).find = () => ({
+    sort: () => ({
+      limit: async () => [
+        {
+          _id: notifId,
+          recipientUserId: officerId,
+          eventType: 'INSPECTION_ASSIGNED',
+          toastType: 'INFO',
+          title: 'New Inspection Assigned',
+          message: 'You have been assigned to inspect Sunshine Care Home.',
+          relatedRequestId: null,
+          relatedItemId: null,
+          relatedContributionId: null,
+          relatedOfferId: null,
+          relatedAssignmentId: assignmentId,
+          relatedInstitutionId: null,
+          destinationPath: `/assignments/${assignmentId.toString()}`,
+          isRead: false,
+          readAt: null,
+          createdAt: new Date('2026-12-12T04:00:00.000Z'),
+        },
+      ],
+    }),
+  });
+  (Notification as unknown as { countDocuments: unknown }).countDocuments = async () => 1;
+
+  try {
+    const token = signAuthToken(officerId.toString(), 'VERIFICATION_OFFICER');
+    const res = await request('GET', '/api/notifications', { token });
+    assert.equal(res.status, 200);
+    assert.equal(res.data.data.unreadCount, 1);
+    assert.equal(res.data.data.notifications.length, 1);
+    assert.equal(res.data.data.notifications[0].eventType, 'INSPECTION_ASSIGNED');
+    assert.equal(
+      res.data.data.notifications[0].destinationPath,
+      `/assignments/${assignmentId.toString()}`
+    );
+    assert.ok(res.data.data.cursor);
+    assert.ok(res.data.data.serverTime);
+  } finally {
+    (User as unknown as { findById: unknown }).findById = origUserFindById;
+    (Notification as unknown as { find: unknown }).find = origNotifFind;
+    (Notification as unknown as { countDocuments: unknown }).countDocuments = origNotifCount;
   }
 });

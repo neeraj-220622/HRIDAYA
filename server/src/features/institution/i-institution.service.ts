@@ -21,6 +21,7 @@ import {
   loadCanonicalVerificationState,
   projectCanonicalVerificationTracking,
 } from '../../services/canonicalVerification.service';
+import { createNotificationSafe } from '../notifications/notification.service';
 import {
   AllowedDocumentMimeType,
   InstitutionDocumentModel,
@@ -928,7 +929,10 @@ async function queryInstitutionOperationalData(
       status: { $nin: ['CANCELLED', 'REJECTED'] },
     }),
     needsCol
-      .find({ institutionId: institutionObjectId })
+      .find({
+        institutionId: institutionObjectId,
+        status: { $in: ACTIVE_NEED_STATUSES },
+      })
       .sort({ createdAt: -1 })
       .limit(5)
       .toArray(),
@@ -1199,6 +1203,37 @@ export async function acknowledgeInstitutionVisit(
 
   const hydrated = await hydrateCanonicalTrackingForInstitution(updated);
 
+  const assignedOfficerId = hydrated.tracking.assignedOfficerId;
+  if (assignedOfficerId) {
+    let activeAssignmentId: string | null = null;
+    if (canExecuteModelMethod(InspectionAssignment, 'findOne')) {
+      const activeAssignment = await InspectionAssignment.findOne({
+        institutionId,
+        officerId: assignedOfficerId,
+        status: { $ne: 'CANCELLED' },
+      })
+        .sort({ visitNumber: -1, createdAt: -1 })
+        .select('_id')
+        .lean()
+        .catch(() => null);
+      activeAssignmentId = activeAssignment?._id ? activeAssignment._id.toString() : null;
+    }
+
+    await createNotificationSafe({
+      recipientUserId: assignedOfficerId,
+      eventKey: `visit-acknowledged:${institutionId.toString()}:${Date.now()}`,
+      eventType: 'VISIT_ACKNOWLEDGED',
+      toastType: 'SUCCESS',
+      title: 'Visit Acknowledged',
+      message: `${updated.name} acknowledged the scheduled physical verification visit.`,
+      relatedAssignmentId: activeAssignmentId,
+      relatedInstitutionId: institutionId,
+      destinationPath: activeAssignmentId
+        ? `/assignments/${activeAssignmentId}`
+        : '/assignments',
+    });
+  }
+
   return toSafeInstitutionDto(updated, representative, {
     assignedOfficerName: hydrated.assignedOfficerName,
     verificationTracking: hydrated.tracking,
@@ -1285,8 +1320,9 @@ export async function requestInstitutionVisitReschedule(
     );
   }
 
+  let updatedAssignment: { _id?: Types.ObjectId; officerId?: Types.ObjectId } | null = null;
   if (canExecuteModelMethod(InspectionAssignment, 'findOneAndUpdate')) {
-    await InspectionAssignment.findOneAndUpdate(
+    updatedAssignment = (await InspectionAssignment.findOneAndUpdate(
       {
         institutionId,
         status: { $in: ['ASSIGNED', 'PENDING', 'SCHEDULED', 'IN_PROGRESS'] },
@@ -1313,14 +1349,75 @@ export async function requestInstitutionVisitReschedule(
             timestamp: now,
           },
         },
-      }
-    ).catch(() => undefined);
+      },
+      { new: true }
+    ).catch(() => null)) as { _id?: Types.ObjectId; officerId?: Types.ObjectId } | null;
   }
 
   const hydrated = await hydrateCanonicalTrackingForInstitution(updated);
+
+  const notifyOfficerId =
+    updatedAssignment?.officerId ?? hydrated.tracking.assignedOfficerId;
+  if (notifyOfficerId) {
+    const assignmentIdStr = updatedAssignment?._id
+      ? updatedAssignment._id.toString()
+      : null;
+    await createNotificationSafe({
+      recipientUserId: notifyOfficerId,
+      eventKey: `visit-reschedule-requested:${institutionId.toString()}:${now.getTime()}`,
+      eventType: 'VISIT_RESCHEDULE_REQUESTED',
+      toastType: 'WARNING',
+      title: 'Visit Reschedule Requested',
+      message: `${updated.name} requested a visit reschedule (${input.preferredTime}). Reason: ${input.reason}`,
+      relatedAssignmentId: assignmentIdStr,
+      relatedInstitutionId: institutionId,
+      destinationPath: assignmentIdStr
+        ? `/assignments/${assignmentIdStr}/visit`
+        : '/assignments',
+    });
+  }
 
   return toSafeInstitutionDto(updated, representative, {
     assignedOfficerName: hydrated.assignedOfficerName,
     verificationTracking: hydrated.tracking,
   });
+}
+
+export async function listEligibleRestaurantsForInstitution(
+  authenticatedUserId: string,
+  search?: string
+): Promise<
+  Array<{
+    id: string;
+    restaurantName: string;
+    businessType: string;
+    city: string;
+    state: string;
+  }>
+> {
+  await requireApprovedInstitutionContext(authenticatedUserId);
+
+  const { Restaurant } = await import('../../models/restaurant.model');
+  const query: Record<string, unknown> = {
+    applicationStatus: 'APPROVED',
+    isActive: true,
+  };
+  if (search && search.trim()) {
+    const escaped = search.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    query.restaurantName = { $regex: escaped, $options: 'i' };
+  }
+
+  const docs = await Restaurant.find(query)
+    .select('restaurantName businessType city state')
+    .sort({ restaurantName: 1 })
+    .limit(50)
+    .lean();
+
+  return docs.map((doc) => ({
+    id: String(doc._id),
+    restaurantName: doc.restaurantName,
+    businessType: doc.businessType,
+    city: doc.city ?? '',
+    state: doc.state ?? '',
+  }));
 }

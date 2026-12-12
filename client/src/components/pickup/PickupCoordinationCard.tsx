@@ -17,6 +17,7 @@ import {
   respondToPickupProposalApi,
 } from '../../services/pickup.service';
 import type {
+  CanonicalFulfillmentMethod,
   PickupHandoverStage,
   PickupParticipantRole,
   PickupTargetType,
@@ -54,6 +55,39 @@ function getRoleLabel(role: PickupParticipantRole | null): string {
   if (role === 'RESTAURANT') return 'Restaurant';
   if (role === 'INSTITUTION') return 'Institution';
   return 'Other party';
+}
+
+function resolveFulfillmentMethod(
+  coord: SafePickupCoordinationDto | null,
+  defaultMethod: string | undefined,
+  targetType: PickupTargetType
+): CanonicalFulfillmentMethod {
+  if (coord?.fulfillmentMethod) return coord.fulfillmentMethod;
+  const raw = (
+    coord?.confirmedDetails?.method ||
+    coord?.activeProposal?.method ||
+    defaultMethod ||
+    ''
+  )
+    .trim()
+    .toUpperCase();
+  if (
+    raw === 'PICKUP_BY_INSTITUTION' ||
+    raw === 'INSTITUTION_PICKUP' ||
+    raw === 'PICKUP'
+  ) {
+    return 'INSTITUTION_PICKUP';
+  }
+  if (
+    raw === 'DELIVER_BY_DONOR' ||
+    raw === 'RESTAURANT_DELIVER' ||
+    raw === 'SELF_DELIVERY' ||
+    raw === 'DELIVERY' ||
+    raw === 'RESTAURANT_DELIVERY'
+  ) {
+    return 'SELF_DELIVERY';
+  }
+  return targetType === 'food-offer' ? 'INSTITUTION_PICKUP' : 'SELF_DELIVERY';
 }
 
 export interface PickupCoordinationCardProps {
@@ -205,12 +239,17 @@ export function PickupCoordinationCard({
       const updated = await advancePickupHandoverStageApi(targetType, targetId, {
         stage,
       });
-      applyCoordUpdate(
-        updated,
-        stage === 'DELIVERED'
-          ? 'Marked delivered. Final completion remains pending Institution receipt confirmation.'
-          : `Handover updated to ${stage.replace(/_/g, ' ')}.`
-      );
+      const feedback =
+        stage === 'PICKUP_INITIATED'
+          ? 'Pickup initiated. Waiting for contributor pickup confirmation.'
+          : stage === 'PICKED_UP'
+            ? 'Contribution picked up. Waiting for Institution to confirm delivery.'
+            : stage === 'OUT_FOR_DELIVERY'
+              ? 'Marked on the way. Waiting for Institution to confirm receipt.'
+              : stage === 'COMPLETED' || stage === 'DELIVERED'
+                ? 'Delivery confirmed and contribution completed.'
+                : `Delivery status updated to ${stage.replace(/_/g, ' ')}.`;
+      applyCoordUpdate(updated, feedback);
     } catch (err) {
       setErrorMsg(extractPickupError(err));
     } finally {
@@ -226,11 +265,47 @@ export function PickupCoordinationCard({
   const isWaitingOtherResponse =
     Boolean(activeProposal && activeProposal.responseStatus === 'PENDING') &&
     coord?.awaitingResponseFrom !== currentRole;
-  const isConfirmedOrInHandover =
+  const fulfillmentMethod = resolveFulfillmentMethod(coord, defaultMethod, targetType);
+  const isInstitutionPickup = fulfillmentMethod === 'INSTITUTION_PICKUP';
+  const coordStatus = coord?.status ?? 'NOT_SCHEDULED';
+  const isContributionCompleted =
+    coordStatus === 'COMPLETED' ||
+    coord?.recordStatus === 'RECEIPT_CONFIRMED' ||
+    coord?.recordStatus === 'COMPLETED';
+  const isAcceptedOrInDelivery =
+    [
+      'ACCEPTED',
+      'PICKUP_ARRANGED',
+      'PICKUP_SCHEDULED',
+      'IN_TRANSIT',
+      'DELIVERED',
+      'RECEIPT_CONFIRMED',
+      'COMPLETED',
+    ].includes(coord?.recordStatus ?? '') ||
     Boolean(confirmed) ||
-    ['CONFIRMED', 'PICKUP_IN_PROGRESS', 'PICKED_UP', 'DELIVERED', 'COMPLETED'].includes(
-      coord?.status ?? ''
-    );
+    [
+      'CONFIRMED',
+      'PICKUP_INITIATED',
+      'PICKUP_IN_PROGRESS',
+      'PICKED_UP',
+      'OUT_FOR_DELIVERY',
+      'DELIVERED',
+      'COMPLETED',
+    ].includes(coordStatus);
+  const isPreHandover = [
+    'NOT_SCHEDULED',
+    'PROPOSED',
+    'ACCEPTED',
+    'CONFIRMED',
+  ].includes(coordStatus);
+  const isHandoverLocked = [
+    'PICKUP_INITIATED',
+    'PICKUP_IN_PROGRESS',
+    'PICKED_UP',
+    'OUT_FOR_DELIVERY',
+    'DELIVERED',
+    'COMPLETED',
+  ].includes(coordStatus);
 
   return (
     <section className="rounded-3xl border border-[#EBD4C6] bg-[#FCF4EE] p-5 shadow-xs">
@@ -413,79 +488,123 @@ export function PickupCoordinationCard({
         </div>
       )}
 
-      {isConfirmedOrInHandover && coord?.status !== 'COMPLETED' && (
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#EBD4C6] bg-[#F6E8DF]/70 px-4 py-3">
-          <div className="text-xs text-[#3A2016]">
-            <span className="font-bold">Handover Stage: </span>
-            <span>
-              {targetType === 'donation' &&
-              (coord?.status === 'CONFIRMED' ||
-                coord?.status === 'ACCEPTED' ||
-                coord?.status === 'PICKUP_IN_PROGRESS')
-                ? 'PICKUP CONFIRMED'
-                : coord?.status.replace(/_/g, ' ')}
-            </span>
-            <p className="text-[11px] text-[#8A6A5C]">
-              {targetType === 'donation'
-                ? coord?.status === 'DELIVERED'
-                  ? 'Donation reached the institution and awaits physical receipt confirmation.'
-                  : coord?.status === 'PICKED_UP'
-                    ? currentRole === 'DONOR'
-                      ? 'Picked up. Update delivery status once items reach the institution.'
-                      : 'Picked up by contributor. Awaiting delivery arrival before confirming physical receipt.'
-                    : currentRole === 'DONOR'
-                      ? 'Schedule confirmed. Mark as picked up once handover begins.'
-                      : 'Schedule confirmed. Awaiting contributor pickup and delivery updates.'
-                : 'Delivered stage is separate from receiving Institution Receipt Confirmation.'}
+      {isAcceptedOrInDelivery && (
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#EBD4C6] bg-[#F6E8DF]/70 px-4 py-3.5">
+          <div className="space-y-1 text-xs text-[#3A2016]">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-bold">Delivery Method:</span>
+              <span className="rounded-full bg-[#3A2016] px-2.5 py-0.5 text-[11px] font-semibold text-[#FCF4EE]">
+                {isInstitutionPickup ? 'Request Pickup' : 'Deliver Myself'}
+              </span>
+              <span className="rounded-full border border-[#EBD4C6] bg-[#FCF4EE] px-2.5 py-0.5 text-[11px] font-semibold text-[#5E453B]">
+                {isContributionCompleted
+                  ? 'Completed'
+                  : coordStatus.replace(/_/g, ' ')}
+              </span>
+            </div>
+
+            <p className="text-[11px] text-[#6F5044]">
+              {isContributionCompleted
+                ? 'Delivery confirmed and contribution completed.'
+                : isInstitutionPickup
+                  ? coordStatus === 'PICKED_UP'
+                    ? currentRole === 'INSTITUTION'
+                      ? 'Contribution has been picked up. Confirm once it reaches your institution.'
+                      : 'Contribution picked up. Waiting for Institution to confirm delivery.'
+                    : coordStatus === 'PICKUP_INITIATED' ||
+                        coordStatus === 'PICKUP_IN_PROGRESS'
+                      ? currentRole === 'INSTITUTION'
+                        ? 'Pickup initiated. Waiting for contributor to confirm physical pickup.'
+                        : 'Institution is coming to collect your contribution.'
+                      : currentRole === 'INSTITUTION'
+                        ? 'Ready to initiate pickup from the contributor.'
+                        : 'Waiting for Institution to initiate pickup.'
+                  : coordStatus === 'OUT_FOR_DELIVERY'
+                    ? currentRole === 'INSTITUTION'
+                      ? 'Contribution is on the way.'
+                      : 'You are on the way. Waiting for Institution to confirm receipt.'
+                    : currentRole === 'INSTITUTION'
+                      ? 'Waiting for contributor to start delivery.'
+                      : 'Accepted. Click On the Way when you start travelling to the institution.'}
             </p>
           </div>
-          <div className="flex flex-wrap gap-2">
-            {targetType === 'food-offer' &&
-              (coord?.status === 'CONFIRMED' || coord?.status === 'ACCEPTED') && (
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => handleStageAdvance('PICKUP_IN_PROGRESS')}
-                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[#3A2016] bg-[#FCF4EE] px-3 py-1.5 text-xs font-semibold text-[#3A2016] hover:bg-[#F2D9C9]"
-                >
-                  <Truck className="h-3.5 w-3.5" />
-                  Start Pickup
-                </button>
+
+          {!isContributionCompleted && (
+            <div className="flex flex-wrap gap-2">
+              {isInstitutionPickup ? (
+                <>
+                  {currentRole === 'INSTITUTION' && isPreHandover && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => handleStageAdvance('PICKUP_INITIATED')}
+                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-[#3A2016] px-4 py-1.5 text-xs font-semibold text-[#FCF4EE] transition-colors hover:bg-[#B85F38] disabled:opacity-60"
+                    >
+                      <Truck className="h-3.5 w-3.5" aria-hidden="true" />
+                      {busy ? 'Updating...' : 'Initiate Pickup'}
+                    </button>
+                  )}
+
+                  {currentRole !== 'INSTITUTION' &&
+                    (coordStatus === 'PICKUP_INITIATED' ||
+                      coordStatus === 'PICKUP_IN_PROGRESS') && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => handleStageAdvance('PICKED_UP')}
+                        className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-[#B85F38] px-4 py-1.5 text-xs font-semibold text-[#FCF4EE] transition-colors hover:bg-[#3A2016] disabled:opacity-60"
+                      >
+                        <PackageCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                        {busy ? 'Updating...' : 'Picked Up'}
+                      </button>
+                    )}
+
+                  {currentRole === 'INSTITUTION' && coordStatus === 'PICKED_UP' && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => handleStageAdvance('COMPLETED')}
+                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-[#3A2016] px-4 py-1.5 text-xs font-semibold text-[#FCF4EE] transition-colors hover:bg-[#B85F38] disabled:opacity-60"
+                    >
+                      <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      {busy ? 'Confirming...' : 'Mark Delivered'}
+                    </button>
+                  )}
+                </>
+              ) : (
+                <>
+                  {currentRole !== 'INSTITUTION' && isPreHandover && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => handleStageAdvance('OUT_FOR_DELIVERY')}
+                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-[#B85F38] px-4 py-1.5 text-xs font-semibold text-[#FCF4EE] transition-colors hover:bg-[#3A2016] disabled:opacity-60"
+                    >
+                      <Truck className="h-3.5 w-3.5" aria-hidden="true" />
+                      {busy ? 'Updating...' : 'On the Way'}
+                    </button>
+                  )}
+
+                  {currentRole === 'INSTITUTION' &&
+                    coordStatus === 'OUT_FOR_DELIVERY' && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => handleStageAdvance('COMPLETED')}
+                        className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-[#3A2016] px-4 py-1.5 text-xs font-semibold text-[#FCF4EE] transition-colors hover:bg-[#B85F38] disabled:opacity-60"
+                      >
+                        <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        {busy ? 'Confirming...' : 'Confirm Delivery'}
+                      </button>
+                    )}
+                </>
               )}
-            {(targetType === 'food-offer' || currentRole === 'DONOR') &&
-              (coord?.status === 'CONFIRMED' ||
-                coord?.status === 'ACCEPTED' ||
-                coord?.status === 'PICKUP_IN_PROGRESS') && (
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => handleStageAdvance('PICKED_UP')}
-                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[#B85F38] bg-[#FCF4EE] px-3 py-1.5 text-xs font-semibold text-[#B85F38] hover:bg-[#F2D9C9]"
-                >
-                  <PackageCheck className="h-3.5 w-3.5" />
-                  Mark Picked Up
-                </button>
-              )}
-            {(targetType === 'food-offer' || currentRole === 'DONOR') &&
-              coord?.status === 'PICKED_UP' && (
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => handleStageAdvance('DELIVERED')}
-                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-[#3A2016] px-3.5 py-1.5 text-xs font-semibold text-[#FCF4EE] hover:bg-[#B85F38]"
-                >
-                  <CheckCircle2 className="h-3.5 w-3.5" />
-                  Mark Delivered
-                </button>
-              )}
-          </div>
+            </div>
+          )}
         </div>
       )}
 
-      {allowsScheduling &&
-        coord?.status !== 'COMPLETED' &&
-        coord?.status !== 'PICKED_UP' &&
-        coord?.status !== 'DELIVERED' && (
+      {allowsScheduling && !isHandoverLocked && !isContributionCompleted && (
         <div className="mt-4">
           <button
             type="button"
