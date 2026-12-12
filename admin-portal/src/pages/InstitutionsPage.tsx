@@ -305,6 +305,12 @@ export function InstitutionsPage() {
       | 'REINSPECTION_REQUESTED'
   ) => {
     if (!selected) return;
+    if (decision === 'APPROVED' && !activeReport) {
+      setActionFeedback(
+        'Cannot approve institution before its inspection report has been generated.'
+      );
+      return;
+    }
     const trimmed = decisionRemarks.trim();
     if (
       (decision === 'CORRECTIONS_REQUIRED' ||
@@ -1087,11 +1093,23 @@ export function InstitutionsPage() {
                       placeholder="Enter verification remarks..."
                       className="w-full rounded-xl border border-[#EBD4C6] bg-[#F6E8DF]/50 p-3 text-xs text-[#2B1A12]"
                     />
+                    {selected.verificationStatus !== 'APPROVED' && !activeReport && (
+                      <p
+                        role="status"
+                        className="rounded-xl border border-[#B85F38]/30 bg-[#F2D9C9]/65 px-3 py-2 text-xs font-medium text-[#8F4322]"
+                      >
+                        An inspection report must be generated before this institution can be approved.
+                      </p>
+                    )}
                     <div className="flex flex-wrap gap-2">
                       <Button
                         variant="primary"
                         icon={CheckCircle2}
-                        disabled={isMutating || selected.verificationStatus === 'APPROVED'}
+                        disabled={
+                          isMutating ||
+                          selected.verificationStatus === 'APPROVED' ||
+                          !activeReport
+                        }
                         onClick={() => void handleDecision('APPROVED')}
                       >
                         {selected.verificationStatus === 'APPROVED' ? 'Approved' : 'Approve'}
