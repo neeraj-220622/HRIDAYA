@@ -1,14 +1,48 @@
 import { ArrowRight, ArrowUp } from 'lucide-react';
 import { Button } from '../common/Button';
+import {
+  InteractiveBubbleField,
+  type InteractiveBubbleSpec,
+} from '../common/InteractiveBubbleField';
 import { scrollToSection } from '../layout/Navbar';
 import { createBubbleHoverHandlers } from '../../utils/bubbleFloat';
+import { LandingDoodleArt } from './LandingDoodleArt';
+
+const CTA_SECTION_BUBBLES: ReadonlyArray<InteractiveBubbleSpec> = [
+  {
+    className: 'top-4 left-6 h-16 w-16 rounded-full bg-[#E9B68F]/32',
+    xPct: 8,
+    yPct: 18,
+    depth: 1.3,
+    ampX: 12,
+    ampY: 11,
+    speed: 0.5,
+    phase: 1.3,
+  },
+  {
+    className: 'bottom-4 right-10 h-20 w-20 rounded-[46%_54%_50%_50%] bg-[#C26A3F]/18',
+    xPct: 90,
+    yPct: 82,
+    depth: 1.25,
+    ampX: 13,
+    ampY: 12,
+    speed: 0.46,
+    phase: 2.9,
+  },
+];
 
 export function CtaSection() {
   const bubbleHandlers = createBubbleHoverHandlers();
 
   return (
-    <section id="cta" className="bg-[#F6E8DF] py-16 sm:py-20">
-      <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
+    <section id="cta" className="relative overflow-hidden bg-[#F6E8DF] py-16 sm:py-20">
+      <InteractiveBubbleField
+        positionMode="absolute"
+        showRipples={false}
+        specs={CTA_SECTION_BUBBLES}
+      />
+      <LandingDoodleArt section="cta" />
+      <div className="relative z-10 mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
         <div
           {...bubbleHandlers}
           className="hridaya-card-interactive hridaya-card-dark relative overflow-hidden rounded-[28px] bg-[#3A2016] px-6 py-12 text-[#FCF4EE] shadow-[0_12px_32px_rgba(58,32,22,0.22)] sm:px-12 sm:py-16"

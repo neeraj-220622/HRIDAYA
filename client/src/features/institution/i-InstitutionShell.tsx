@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { ArrowLeft, HeartHandshake, LogOut } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
+import { InteractiveBubbleField } from '../../components/common/InteractiveBubbleField';
 import { useAuth } from '../../context/AuthContext';
 
 export interface InstitutionShellProps {
@@ -30,14 +31,7 @@ export function InstitutionShell({
         lockDesktopViewport ? 'lg:h-screen lg:overflow-hidden' : ''
       }`}
     >
-      <div
-        aria-hidden="true"
-        className="pointer-events-none fixed -left-24 -top-24 h-80 w-80 rounded-[48%_52%_60%_40%] bg-[#E9B68F]/25"
-      />
-      <div
-        aria-hidden="true"
-        className="pointer-events-none fixed -bottom-28 -right-24 h-96 w-96 rounded-[58%_42%_46%_54%] bg-[#C26A3F]/10"
-      />
+      <InteractiveBubbleField />
 
       <header className="sticky top-0 z-20 shrink-0 border-b border-[#EBD4C6] bg-[#FCF4EE]/95 backdrop-blur-sm">
         <div
