@@ -1145,6 +1145,19 @@ export async function decideInstitutionApplication(
 
   const previousStatus = inst.verificationStatus;
   if (input.decision === 'APPROVED') {
+    const existingReport = await InspectionReport.findOne({
+      institutionId: instObjectId,
+      submittedAt: { $ne: null },
+    })
+      .select('_id')
+      .lean();
+    if (!existingReport) {
+      throw new AppError(
+        'Cannot approve institution before its inspection report has been generated.',
+        400,
+        'INSPECTION_REPORT_REQUIRED'
+      );
+    }
     inst.verificationStatus = 'APPROVED';
   } else if (input.decision === 'REJECTED') {
     inst.verificationStatus = 'REJECTED';
@@ -1374,9 +1387,10 @@ export async function decideRestaurantApplication(
   actor: ActorIdentity
 ) {
   const restObjectId = validateObjectId(restaurantId, 'restaurant ID');
-  const [rest, actorName] = await Promise.all([
-    Restaurant.findById(restObjectId),
+  const [rest, actorName, storageIndex] = await Promise.all([
+    Restaurant.findById(restObjectId).select('+privateDocuments'),
     getAdminActorName(actor.id),
+    listGridFsStoredBinaryIndex(),
   ]);
 
   if (!rest) {
@@ -1417,14 +1431,24 @@ export async function decideRestaurantApplication(
     remarks: input.remarks,
   });
 
-  const audits = await AdminAuditLog.find({
-    targetType: 'RESTAURANT',
-    targetId: restObjectId,
-  })
-    .sort({ createdAt: -1 })
-    .lean();
+  const [audits, updatedLean] = await Promise.all([
+    AdminAuditLog.find({
+      targetType: 'RESTAURANT',
+      targetId: restObjectId,
+    })
+      .sort({ createdAt: -1 })
+      .lean(),
+    Restaurant.findById(restObjectId).select('+privateDocuments').lean(),
+  ]);
 
-  return buildRestaurantDto(rest.toObject() as IRestaurant & { _id: Types.ObjectId }, audits);
+  return buildRestaurantDto(
+    (updatedLean ??
+      (rest.toObject({ transform: false }) as IRestaurant & {
+        _id: Types.ObjectId;
+      })) as IRestaurant & { _id: Types.ObjectId },
+    audits,
+    storageIndex
+  );
 }
 
 export async function getRestaurantPrivateDocumentFile(

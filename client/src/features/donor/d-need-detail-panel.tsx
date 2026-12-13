@@ -176,7 +176,7 @@ export function NeedDetailPanel({
   };
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-6">
       {!embedded && !overlay && onBack && (
         <button
           type="button"
@@ -191,8 +191,8 @@ export function NeedDetailPanel({
       <div
         className={
           overlay
-            ? ''
-            : 'rounded-[24px] border border-[#EBD4C6] bg-[#FCF4EE] p-5 shadow-[0_6px_22px_rgba(80,40,20,0.08)] sm:p-6'
+            ? 'space-y-6'
+            : 'space-y-6 rounded-[24px] border border-[#EBD4C6] bg-[#FCF4EE] p-6 shadow-[0_6px_22px_rgba(80,40,20,0.08)] sm:p-7'
         }
       >
         {!overlay && (
@@ -225,44 +225,68 @@ export function NeedDetailPanel({
           </>
         )}
 
-        <div className={`${overlay ? '' : 'mt-2'} flex flex-wrap gap-x-4 gap-y-1.5 text-xs font-medium text-[#8A6A5C]`}>
-          <span className="inline-flex items-center gap-1.5 text-[#3A2016]">
-            <Building2 className="h-3.5 w-3.5 text-[#B85F38]" aria-hidden="true" />
-            {need.institutionName} (
-            {need.institutionType === 'ORPHANAGE' ? 'Orphanage' : 'Old-Age Home'})
-          </span>
-          <span className="inline-flex items-center gap-1">
-            <MapPin className="h-3.5 w-3.5 text-[#B85F38]" aria-hidden="true" />
-            {need.area}, {need.city} ·{' '}
-            {formatDonorDistance(need.distanceKm, need.distanceLabel)}
-          </span>
-          {need.requiredByDate && (
-            <span className="inline-flex items-center gap-1 text-[#6F5044]">
-              <Clock className="h-3.5 w-3.5 text-[#B85F38]" aria-hidden="true" />
-              Needed by{' '}
-              {new Date(need.requiredByDate).toLocaleString('en-IN', {
-                timeZone: 'Asia/Kolkata',
-                day: '2-digit',
-                month: 'short',
-                hour: '2-digit',
-                minute: '2-digit',
-              })}{' '}
-              IST
-            </span>
+        <div className="space-y-3.5 rounded-2xl border border-[#EBD4C6] bg-[#FAF0E8]/70 p-4 sm:p-5">
+          <div className="grid grid-cols-1 gap-2.5 text-xs font-medium text-[#6F5044] sm:grid-cols-2">
+            <div className="flex items-start gap-2 text-[#3A2016]">
+              <Building2 className="mt-0.5 h-4 w-4 shrink-0 text-[#B85F38]" aria-hidden="true" />
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-[#8A6A5C]">
+                  Institution
+                </p>
+                <p className="font-semibold text-[#2B1A12]">
+                  {need.institutionName} (
+                  {need.institutionType === 'ORPHANAGE' ? 'Orphanage' : 'Old-Age Home'})
+                </p>
+              </div>
+            </div>
+            <div className="flex items-start gap-2">
+              <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-[#B85F38]" aria-hidden="true" />
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-[#8A6A5C]">
+                  Location
+                </p>
+                <p className="font-medium text-[#2B1A12]">
+                  {need.area}, {need.city} ·{' '}
+                  {formatDonorDistance(need.distanceKm, need.distanceLabel)}
+                </p>
+              </div>
+            </div>
+            {need.requiredByDate && (
+              <div className="flex items-start gap-2 sm:col-span-2">
+                <Clock className="mt-0.5 h-4 w-4 shrink-0 text-[#B85F38]" aria-hidden="true" />
+                <div>
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-[#8A6A5C]">
+                    Needed By
+                  </p>
+                  <p className="font-medium text-[#2B1A12]">
+                    {new Date(need.requiredByDate).toLocaleString('en-IN', {
+                      timeZone: 'Asia/Kolkata',
+                      day: '2-digit',
+                      month: 'short',
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })}{' '}
+                    IST
+                  </p>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {need.description && (
+            <p className="border-t border-[#EBD4C6]/80 pt-3 text-sm leading-relaxed text-[#2B1A12]/85">
+              {need.description}
+            </p>
           )}
         </div>
 
-        <p className="mt-3 text-xs leading-relaxed text-[#2B1A12]/80 sm:text-sm">
-          {need.description}
-        </p>
-
         {needItems.length > 0 && (
-          <div className="mt-4 space-y-2">
+          <div className="space-y-3">
             <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#8A6A5C]">
               <Layers className="h-3.5 w-3.5 text-[#B85F38]" aria-hidden="true" />
               Select an item to contribute ({needItems.length})
             </p>
-            <div className="space-y-2">
+            <div className="space-y-2.5">
               {needItems.map((item) => {
                 const isSelected = selectedItem?.id === item.id;
                 const progressPct =
@@ -289,7 +313,7 @@ export function NeedDetailPanel({
                       );
                       setQuantityError(undefined);
                     }}
-                    className={`w-full rounded-2xl border p-3 text-left transition-all ${
+                    className={`w-full space-y-2.5 rounded-2xl border p-4 text-left transition-all ${
                       itemClosed
                         ? 'cursor-not-allowed border-[#EBD4C6] bg-[#F6E8DF]/50 opacity-65'
                         : isSelected
@@ -297,31 +321,31 @@ export function NeedDetailPanel({
                           : 'cursor-pointer border-[#EBD4C6] bg-[#FCF4EE] hover:border-[#B85F38]'
                     }`}
                   >
-                    <div className="flex items-center justify-between gap-2">
-                      <div>
-                        <p className="text-xs font-bold text-[#2B1A12]">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0 space-y-1">
+                        <p className="text-sm font-bold text-[#2B1A12]">
                           {item.itemName}{' '}
-                          <span className="font-medium text-[#8A6A5C]">
-                            ({item.category})
+                          <span className="text-xs font-medium text-[#8A6A5C]">
+                            · {item.category}
                           </span>
                         </p>
                         {item.description && (
-                          <p className="mt-0.5 text-[11px] text-[#8A6A5C]">
+                          <p className="text-xs leading-relaxed text-[#6F5044]">
                             {item.description}
                           </p>
                         )}
                       </div>
-                      <span className="shrink-0 text-xs font-bold text-[#B85F38]">
+                      <span className="shrink-0 rounded-full bg-[#F6E8DF] px-2.5 py-1 text-xs font-bold text-[#B85F38]">
                         {item.availableQuantity} {item.unit} left
                       </span>
                     </div>
-                    <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[#F2D9C9]">
+                    <div className="h-2 w-full overflow-hidden rounded-full bg-[#F2D9C9]">
                       <div
                         className="h-full rounded-full bg-[#B85F38]"
                         style={{ width: `${progressPct}%` }}
                       />
                     </div>
-                    <div className="mt-1 flex justify-between text-[10px] text-[#8A6A5C]">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#8A6A5C]">
                       <span>
                         Fulfilled: {item.fulfilledQuantity} · Reserved:{' '}
                         {item.reservedQuantity}
@@ -337,12 +361,12 @@ export function NeedDetailPanel({
           </div>
         )}
 
-        <div className="mt-4 grid grid-cols-2 gap-3 rounded-2xl border border-[#EBD4C6] bg-[#F6E8DF] p-3.5">
+        <div className="grid grid-cols-2 gap-4 rounded-2xl border border-[#EBD4C6] bg-[#F6E8DF] p-4 sm:p-5">
           <div>
-            <p className="text-[11px] font-semibold text-[#8A6A5C]">
-              {selectedItem ? `Target (${selectedItem.itemName})` : 'Required'}
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-[#8A6A5C]">
+              {selectedItem ? `Target · ${selectedItem.itemName}` : 'Required'}
             </p>
-            <p className="mt-0.5 font-display text-xl text-[#3A2016]">
+            <p className="mt-1 font-display text-2xl text-[#3A2016]">
               {selectedItem ? selectedItem.quantityRequired : need.requiredQuantity}{' '}
               <span className="font-sans text-xs font-medium text-[#8A6A5C]">
                 {activeUnit}
@@ -350,10 +374,10 @@ export function NeedDetailPanel({
             </p>
           </div>
           <div>
-            <p className="text-[11px] font-semibold text-[#8A6A5C]">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-[#8A6A5C]">
               Remaining Open
             </p>
-            <p className="mt-0.5 font-display text-xl text-[#B85F38]">
+            <p className="mt-1 font-display text-2xl text-[#B85F38]">
               {activeMaxQuantity}{' '}
               <span className="font-sans text-xs font-medium text-[#8A6A5C]">
                 {activeUnit}
@@ -362,7 +386,11 @@ export function NeedDetailPanel({
           </div>
         </div>
 
-        <form onSubmit={(e) => void handleSubmit(e)} noValidate className="mt-5 space-y-4">
+        <form
+          onSubmit={(e) => void handleSubmit(e)}
+          noValidate
+          className="space-y-4 rounded-2xl border border-[#EBD4C6] bg-[#FAF0E8]/60 p-4 sm:p-5"
+        >
           <div>
             <span className="block text-xs font-semibold tracking-wide text-[#8A6A5C]">
               Contribute as

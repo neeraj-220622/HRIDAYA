@@ -436,6 +436,35 @@ async function resolveOptionalTargetNeedAndInstitution(params: {
   };
 }
 
+async function notifyTargetedInstitutionOfFoodOffer(
+  offer: {
+    _id: Types.ObjectId;
+    itemName: string;
+    quantity: number;
+    unit: string;
+    targetNeedId?: Types.ObjectId | null;
+    targetNeedItemId?: Types.ObjectId | null;
+    targetInstitutionId?: Types.ObjectId | null;
+  },
+  restaurantName: string
+): Promise<void> {
+  if (!offer.targetInstitutionId) {
+    return;
+  }
+  await notifyInstitutionRepresentatives(offer.targetInstitutionId, (uid) => ({
+    eventKey: `offer-submitted-${offer._id.toString()}-${uid}`,
+    eventType: 'FOOD_OFFER_SUBMITTED',
+    toastType: 'INFO',
+    title: 'New restaurant food offer received',
+    message: `${restaurantName} offered ${offer.quantity} ${offer.unit} of ${offer.itemName}.`,
+    relatedRequestId: offer.targetNeedId ?? null,
+    relatedItemId: offer.targetNeedItemId ?? null,
+    relatedOfferId: offer._id,
+    relatedInstitutionId: offer.targetInstitutionId,
+    destinationPath: '/institution/offers',
+  }));
+}
+
 export async function createFoodOffer(params: {
   userId: string;
   input: CreateFoodOfferInput;
@@ -545,6 +574,10 @@ export async function createFoodOffer(params: {
       offerStatus,
       idempotencyKey: effectiveKey,
     });
+
+    if (offerStatus === 'PUBLISHED') {
+      await notifyTargetedInstitutionOfFoodOffer(created, restaurant.restaurantName);
+    }
 
     return { offer: serializeFoodOffer(created), deduplicated: false };
   } catch (err: unknown) {
@@ -776,6 +809,7 @@ export async function publishRestaurantDraftOffer(
 
   offer.offerStatus = 'PUBLISHED';
   await offer.save();
+  await notifyTargetedInstitutionOfFoodOffer(offer, restaurant.restaurantName);
   return serializeFoodOffer(offer);
 }
 
@@ -820,26 +854,38 @@ export async function cancelRestaurantFoodOffer(params: {
   }
 
   const previousInstitutionId = offer.acceptedInstitutionId;
-  offer.offerStatus = 'CANCELLED';
-  offer.cancelledAt = new Date();
-  if (trimmedReason) {
-    offer.cancellationReason = trimmedReason;
+  const cancellationFields: Record<string, unknown> = {
+    offerStatus: 'CANCELLED',
+    cancelledAt: new Date(),
+  };
+  if (trimmedReason) cancellationFields.cancellationReason = trimmedReason;
+  const cancelledOffer = await FoodOffer.findOneAndUpdate(
+    {
+      _id: offerObjId,
+      restaurantId: restaurant._id,
+      offerStatus: offer.offerStatus,
+      receiptConfirmedAt: null,
+    },
+    { $set: cancellationFields },
+    { new: true }
+  );
+  if (!cancelledOffer) {
+    throw new AppError('Food offer changed before cancellation could be saved.', 409);
   }
-  await offer.save();
 
   if (previousInstitutionId) {
     await notifyInstitutionRepresentatives(previousInstitutionId, (uid) => ({
-      eventKey: `offer-cancelled-${offer._id.toString()}-${uid}`,
+      eventKey: `offer-cancelled-${cancelledOffer._id.toString()}-${uid}`,
       eventType: 'FOOD_OFFER_CANCELLED',
       toastType: 'WARNING',
       title: 'Accepted food offer cancelled by restaurant',
-      message: `${restaurant.restaurantName} cancelled "${offer.itemName}". Reason: ${trimmedReason}.`,
-      relatedOfferId: offer._id,
+      message: `${restaurant.restaurantName} cancelled "${cancelledOffer.itemName}". Reason: ${trimmedReason}.`,
+      relatedOfferId: cancelledOffer._id,
       destinationPath: '/institution/food-offers',
     }));
   }
 
-  return serializeFoodOffer(offer);
+  return serializeFoodOffer(cancelledOffer);
 }
 
 export async function submitOfferAgainstInstitutionNeed(params: {
@@ -905,19 +951,7 @@ export async function submitOfferAgainstInstitutionNeed(params: {
   offer.offerStatus = 'PUBLISHED';
   await offer.save();
 
-  if (target.institutionId) {
-    await notifyInstitutionRepresentatives(target.institutionId, (uid) => ({
-      eventKey: `offer-submitted-${offer._id.toString()}-${uid}`,
-      eventType: 'FOOD_OFFER_SUBMITTED',
-      toastType: 'INFO',
-      title: 'New restaurant food offer received',
-      message: `${restaurant.restaurantName} offered ${offer.quantity} ${offer.unit} of ${offer.itemName}.`,
-      relatedRequestId: target.needId,
-      relatedItemId: target.needItemId,
-      relatedOfferId: offer._id,
-      destinationPath: '/institution/food-offers',
-    }));
-  }
+  await notifyTargetedInstitutionOfFoodOffer(offer, restaurant.restaurantName);
 
   return serializeFoodOffer(offer);
 }
@@ -1675,51 +1709,108 @@ export async function confirmFoodOfferReceiptByInstitution(params: {
   }
 
   const now = new Date();
-  offer.offerStatus = 'RECEIPT_CONFIRMED';
-  offer.receivedQuantity = params.receivedQuantity;
+  const receiptUpdate: Record<string, unknown> = {
+    offerStatus: 'RECEIPT_CONFIRMED',
+    receivedQuantity: params.receivedQuantity,
+    receiptConfirmedAt: now,
+    receiptConfirmedByUserId: new Types.ObjectId(params.userId),
+  };
   if (params.receiptNotes?.trim()) {
-    offer.receiptNotes = params.receiptNotes.trim();
+    receiptUpdate.receiptNotes = params.receiptNotes.trim();
   }
-  offer.receiptConfirmedAt = now;
-  offer.receiptConfirmedByUserId = new Types.ObjectId(params.userId);
   if (offer.pickupCoordination) {
-    offer.pickupCoordination = {
+    receiptUpdate.pickupCoordination = {
       ...offer.pickupCoordination,
       status: 'COMPLETED',
       completedAt: now,
     };
   }
-  await offer.save();
+  const confirmedOffer = await FoodOffer.findOneAndUpdate(
+    {
+      _id: offerObjId,
+      acceptedInstitutionId: institution._id,
+      offerStatus: offer.offerStatus,
+      receiptConfirmedAt: null,
+    },
+    { $set: receiptUpdate },
+    { new: true }
+  );
+  if (!confirmedOffer) {
+    throw new AppError('Food offer changed before receipt confirmation could be saved.', 409);
+  }
 
-  if (offer.targetNeedId) {
+  if (confirmedOffer.targetNeedId) {
     const { contributionStore } = await import(
       '../institution/i-contribution.service'
     );
     await contributionStore
       .settleNeedOnReceipt({
-        needId: String(offer.targetNeedId),
-        needItemId: offer.targetNeedItemId ? String(offer.targetNeedItemId) : null,
+        needId: String(confirmedOffer.targetNeedId),
+        needItemId: confirmedOffer.targetNeedItemId ? String(confirmedOffer.targetNeedItemId) : null,
         institutionObjectId: institution._id,
-        pledgedQuantity: offer.acceptedQuantity,
+        pledgedQuantity: confirmedOffer.acceptedQuantity,
         receivedQuantity: params.receivedQuantity,
       })
       .catch(() => undefined);
   }
 
   await createNotificationSafe({
-    recipientUserId: offer.restaurantUserId,
-    eventKey: `offer-receipt-${offer._id.toString()}-${offer.restaurantUserId.toString()}`,
+    recipientUserId: confirmedOffer.restaurantUserId,
+    eventKey: `offer-receipt-${confirmedOffer._id.toString()}-${confirmedOffer.restaurantUserId.toString()}`,
     eventType: 'RECEIPT_CONFIRMED',
     toastType: 'SUCCESS',
     title: 'Food donation receipt confirmed',
-    message: `${institution.name} confirmed receipt of ${params.receivedQuantity} ${offer.unit} of ${offer.itemName}.`,
-    relatedRequestId: offer.targetNeedId ?? null,
-    relatedItemId: offer.targetNeedItemId ?? null,
+    message: `${institution.name} confirmed receipt of ${params.receivedQuantity} ${confirmedOffer.unit} of ${confirmedOffer.itemName}.`,
+    relatedRequestId: confirmedOffer.targetNeedId ?? null,
+    relatedItemId: confirmedOffer.targetNeedItemId ?? null,
+    relatedOfferId: confirmedOffer._id,
+    destinationPath: `/restaurant/offers/${confirmedOffer._id.toString()}`,
+  });
+
+  return serializeFoodOffer(confirmedOffer);
+}
+
+export async function cancelFoodOfferByInstitution(params: {
+  userId: string;
+  offerId: string;
+}): Promise<SerializedFoodOffer> {
+  const institution = await ensureApprovedActiveInstitutionForUser(params.userId);
+  const offerObjId = assertObjectId(params.offerId, 'food offer');
+  const offer = await FoodOffer.findById(offerObjId);
+  if (!offer) throw new AppError('Food offer not found.', 404);
+  if (!offer.acceptedInstitutionId || String(offer.acceptedInstitutionId) !== String(institution._id)) {
+    throw new AppError('Only the accepting institution can cancel this food offer.', 403);
+  }
+  const cancellableStatuses = ['ACCEPTED', 'PICKUP_SCHEDULED', 'IN_TRANSIT', 'DELIVERED'];
+  if (!cancellableStatuses.includes(offer.offerStatus) || offer.receiptConfirmedAt) {
+    throw new AppError('This food offer can no longer be cancelled.', 409);
+  }
+  const updated = await FoodOffer.findOneAndUpdate(
+    { _id: offerObjId, acceptedInstitutionId: institution._id, offerStatus: offer.offerStatus, receiptConfirmedAt: null },
+    { $set: { offerStatus: 'CANCELLED', cancelledAt: new Date(), cancellationReason: 'Cancelled by institution' } },
+    { new: true }
+  );
+  if (!updated) throw new AppError('Food offer changed before cancellation could be saved.', 409);
+  await createNotificationSafe({
+    recipientUserId: offer.restaurantUserId,
+    eventKey: `food-offer-cancelled-by-institution-${offer._id}`,
+    eventType: 'FOOD_OFFER_CANCELLED',
+    toastType: 'WARNING',
+    title: 'Accepted food offer cancelled',
+    message: `${institution.name} cancelled the accepted offer "${offer.itemName}" before receipt confirmation.`,
     relatedOfferId: offer._id,
     destinationPath: `/restaurant/offers/${offer._id.toString()}`,
   });
-
-  return serializeFoodOffer(offer);
+  await notifyInstitutionRepresentatives(institution._id, (uid) => ({
+    eventKey: `food-offer-cancelled-by-institution-${offer._id}-${uid}`,
+    eventType: 'FOOD_OFFER_CANCELLED',
+    toastType: 'WARNING',
+    title: 'Food offer cancelled',
+    message: `The accepted offer "${offer.itemName}" from ${offer.restaurantName} was cancelled.`,
+    relatedOfferId: offer._id,
+    destinationPath: '/institution/food-offers',
+  }));
+  return serializeFoodOffer(updated);
 }
 
 export async function getFoodOfferPhotoForActor(params: {

@@ -22,6 +22,7 @@ import {
   projectCanonicalVerificationTracking,
 } from '../../services/canonicalVerification.service';
 import { createNotificationSafe } from '../notifications/notification.service';
+import { SpecialOccasionRequest } from '../donor/d-occasion.model';
 import {
   AllowedDocumentMimeType,
   InstitutionDocumentModel,
@@ -37,6 +38,7 @@ import type {
   CreateInstitutionApplicationInput,
   DashboardContributionSummaryDto,
   DashboardNeedSummaryDto,
+  DashboardOccasionRequestDto,
   InstitutionDashboardSummaryDto,
   SafeInstitutionApplicationDto,
   SafeInstitutionDocumentDto,
@@ -877,7 +879,12 @@ function mapContributionDoc(
     id: raw._id ? String(raw._id) : '',
     needTitle:
       typeof raw.needTitle === 'string' ? raw.needTitle : 'Community Contribution',
-    donorName: typeof raw.donorName === 'string' ? raw.donorName : 'HRIDAYA Donor',
+    donorName:
+      rawSource === 'COMMUNITY' && typeof raw.communityName === 'string'
+        ? raw.communityName
+        : typeof raw.donorName === 'string'
+          ? raw.donorName
+          : 'HRIDAYA Donor',
     ...(rawSource ? { contributionType: rawSource } : {}),
     quantity: typeof raw.quantity === 'number' ? raw.quantity : 0,
     unit: typeof raw.unit === 'string' ? raw.unit : 'units',
@@ -1019,12 +1026,77 @@ export async function getInstitutionDashboardSummary(
     await requireApprovedInstitutionContext(authenticatedUserId);
 
   const operational = await queryInstitutionOperationalData(institutionObjectId);
+  const occasionDocs = mongoose.connection.readyState === 1
+    ? await SpecialOccasionRequest.find({ institutionId: institutionObjectId })
+        .sort({ createdAt: -1 })
+    : [];
 
   return {
     institution: toSafeInstitutionDto(institution, representative),
     stats: operational.stats,
     recentRequests: operational.recentRequests,
     recentContributions: operational.recentContributions,
+    occasionRequests: occasionDocs.map((doc): DashboardOccasionRequestDto => ({
+      id: String(doc._id),
+      donorId: String(doc.donorId),
+      donorName: doc.donorName,
+      title: doc.title,
+      occasionCategory: doc.occasionCategory,
+      occasionDate: doc.occasionDate,
+      description: doc.description,
+      contributionTypes: doc.contributionTypes,
+      proposedActivities: doc.proposedActivities,
+      itinerary: doc.itinerary,
+      status: doc.status,
+      submittedAtLabel: doc.submittedAtLabel,
+      institutionRemarks: doc.institutionRemarks,
+    })),
+  };
+}
+
+export async function decideInstitutionOccasionRequest(
+  authenticatedUserId: string,
+  requestId: string,
+  decision: 'APPROVED' | 'REJECTED',
+  remarks?: string
+): Promise<DashboardOccasionRequestDto> {
+  const { institutionObjectId, institution } =
+    await requireApprovedInstitutionContext(authenticatedUserId);
+  if (!Types.ObjectId.isValid(requestId)) {
+    throw new AppError('Invalid occasion request identifier', 400);
+  }
+  const request = await SpecialOccasionRequest.findOneAndUpdate(
+    { _id: new Types.ObjectId(requestId), institutionId: institutionObjectId, status: 'PENDING' },
+    { $set: { status: decision, institutionRemarks: remarks?.trim() || undefined } },
+    { new: true }
+  );
+  if (!request) {
+    throw new AppError('Pending occasion request not found', 404);
+  }
+  await createNotificationSafe({
+    recipientUserId: request.donorId,
+    eventKey: `occasion-${decision.toLowerCase()}-${request._id}`,
+    eventType: decision === 'APPROVED' ? 'SPECIAL_OCCASION_APPROVED' : 'SPECIAL_OCCASION_REJECTED',
+    toastType: decision === 'APPROVED' ? 'SUCCESS' : 'INFO',
+    title: decision === 'APPROVED' ? 'Special occasion request accepted' : 'Special occasion request declined',
+    message: `${institution.name} ${decision === 'APPROVED' ? 'accepted' : 'declined'} your request: ${request.title}.${request.institutionRemarks ? ` ${request.institutionRemarks}` : ''}`,
+    relatedInstitutionId: institutionObjectId,
+    destinationPath: '/donor',
+  });
+  return {
+    id: String(request._id),
+    donorId: String(request.donorId),
+    donorName: request.donorName,
+    title: request.title,
+    occasionCategory: request.occasionCategory,
+    occasionDate: request.occasionDate,
+    description: request.description,
+    contributionTypes: request.contributionTypes,
+    proposedActivities: request.proposedActivities,
+    itinerary: request.itinerary,
+    status: request.status,
+    submittedAtLabel: request.submittedAtLabel,
+    institutionRemarks: request.institutionRemarks,
   };
 }
 

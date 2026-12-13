@@ -13,6 +13,8 @@ import { FoodOffer } from '../../src/features/restaurant/r-food-offer.model';
 import { Institution } from '../../src/models/institution.model';
 import { Restaurant } from '../../src/models/restaurant.model';
 import { User, UserRole } from '../../src/models/user.model';
+import { Notification } from '../../src/features/notifications/notification.model';
+import { cancelFoodOfferByInstitution, cancelRestaurantFoodOffer } from '../../src/features/restaurant/r-food-offer.service';
 
 dotenv.config();
 
@@ -356,5 +358,87 @@ describe('FoodOffer Routes, Security & Authorization', () => {
     });
     assert.equal(raceRes.status, 409);
     assert.equal(raceRes.body.code, 'OFFER_ALREADY_ALLOCATED');
+  });
+});
+
+describe('Institution cancellation of restaurant contributions', () => {
+  test('cancels before receipt confirmation and notifies the restaurant', async () => {
+    const institutionUserId = new Types.ObjectId();
+    const institutionId = new Types.ObjectId();
+    const restaurantUserId = new Types.ObjectId();
+    const restaurantId = new Types.ObjectId();
+    const offerId = new Types.ObjectId();
+    mock.method(Institution, 'findOne', async () => ({
+      _id: institutionId, name: 'Hope Home', verificationStatus: 'APPROVED', isActive: true,
+    }));
+    const offer = {
+      _id: offerId, restaurantId, restaurantUserId, restaurantName: 'Fresh Meals',
+      itemName: 'Lunch boxes', foodCategory: 'COOKED_MEALS', quantity: 20,
+      allocatedQuantity: 20, remainingQuantity: 0, acceptedQuantity: 20,
+      unit: 'MEALS', description: 'Lunch', availableUntil: new Date(),
+      storageType: 'HOT_HELD', sealedPackaging: true, markedUnsafe: false,
+      pickupAddress: 'Bengaluru', eligibilityStatus: 'ELIGIBLE',
+      ineligibilityReasons: [], eligibilityRuleChecks: [], offerStatus: 'ACCEPTED',
+      acceptedInstitutionId: institutionId, acceptedInstitutionName: 'Hope Home',
+      acceptedAt: new Date(), receiptConfirmedAt: null, createdAt: new Date(), updatedAt: new Date(),
+    };
+    mock.method(FoodOffer, 'findById', async () => offer);
+    mock.method(FoodOffer, 'findOneAndUpdate', async (_filter, update) => ({
+      ...offer, ...update.$set,
+    }));
+    const notificationWrites: Array<Record<string, unknown>> = [];
+    mock.method(Notification, 'findOneAndUpdate', async (_filter, update) => {
+      notificationWrites.push(update.$setOnInsert as Record<string, unknown>);
+      return null;
+    });
+    const institutionQuery = {
+      select() { return this; },
+      async lean() { return { representatives: [institutionUserId] }; },
+    };
+    mock.method(Institution, 'findById', () => institutionQuery);
+
+    const cancelled = await cancelFoodOfferByInstitution({
+      userId: institutionUserId.toString(), offerId: offerId.toString(),
+    });
+    assert.equal(cancelled.offerStatus, 'CANCELLED');
+    assert.ok(notificationWrites.some((item) =>
+      String(item.recipientUserId) === restaurantUserId.toString() &&
+      /cancelled the accepted offer/.test(String(item.message))
+    ));
+  });
+
+  test('a restaurant cancellation loses safely if institution acceptance wins the status race', async () => {
+    const userId = new Types.ObjectId();
+    const restaurantId = new Types.ObjectId();
+    const offerId = new Types.ObjectId();
+    mock.method(Restaurant, 'findOne', async () => ({
+      _id: restaurantId, userId, restaurantName: 'Fresh Meals', applicationStatus: 'APPROVED',
+    }));
+    mock.method(FoodOffer, 'findById', async () => ({
+      _id: offerId, restaurantId, offerStatus: 'PUBLISHED',
+      acceptedInstitutionId: null, itemName: 'Lunch boxes',
+    }));
+    mock.method(FoodOffer, 'findOneAndUpdate', async () => null);
+    await assert.rejects(
+      cancelRestaurantFoodOffer({ userId: userId.toString(), offerId: offerId.toString() }),
+      /changed before cancellation could be saved/
+    );
+  });
+
+  test('an institution cannot cancel a restaurant offer after receipt confirmation', async () => {
+    const userId = new Types.ObjectId();
+    const institutionId = new Types.ObjectId();
+    const offerId = new Types.ObjectId();
+    mock.method(Institution, 'findOne', async () => ({
+      _id: institutionId, name: 'Hope Home', verificationStatus: 'APPROVED', isActive: true,
+    }));
+    mock.method(FoodOffer, 'findById', async () => ({
+      _id: offerId, acceptedInstitutionId: institutionId,
+      offerStatus: 'RECEIPT_CONFIRMED', receiptConfirmedAt: new Date(),
+    }));
+    await assert.rejects(
+      cancelFoodOfferByInstitution({ userId: userId.toString(), offerId: offerId.toString() }),
+      /can no longer be cancelled/
+    );
   });
 });

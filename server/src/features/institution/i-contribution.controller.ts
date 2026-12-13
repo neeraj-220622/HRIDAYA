@@ -4,6 +4,7 @@ import '../../types/auth.types';
 import { asyncHandler } from '../../utils/asyncHandler';
 import {
   acceptInstitutionContribution,
+  cancelInstitutionContribution,
   confirmContributionReceipt,
   getInstitutionContributionById,
   getInstitutionContributionPhoto,
@@ -70,6 +71,19 @@ export const acceptContributionHandler = asyncHandler(
         detail.contribution.donationKind === 'DIRECT_OFFER'
           ? 'Direct donation offer accepted successfully'
           : 'Contribution accepted and capacity reserved successfully',
+      data: detail,
+    });
+  }
+);
+
+export const cancelContributionHandler = asyncHandler(
+  async (req: Request, res: Response): Promise<void> => {
+    if (!req.user) throw new AppError('Authentication required', 401);
+    const contributionId = contributionIdParamSchema.parse(req.params.contributionId);
+    const detail = await cancelInstitutionContribution(req.user.id, contributionId);
+    res.status(200).json({
+      success: true,
+      message: 'Contribution cancelled successfully',
       data: detail,
     });
   }
