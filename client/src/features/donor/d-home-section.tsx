@@ -149,7 +149,7 @@ export function DonorHomeSection({
             </button>
           </div>
 
-          <div className="space-y-3">
+          <div className="space-y-3.5">
             {urgentNeeds.length === 0 ? (
               <div className="rounded-2xl border border-[#EBD4C6] bg-[#F6E8DF]/65 p-5 text-center text-xs text-[#8A6A5C]">
                 No open institutional needs available right now. Check back soon.
@@ -160,27 +160,32 @@ export function DonorHomeSection({
                 key={need.id}
                 type="button"
                 onClick={() => onSelectNeed(need)}
-                className="hridaya-card-interactive flex w-full cursor-pointer items-center justify-between gap-3 rounded-2xl border border-[#EBD4C6] bg-[#F6E8DF]/65 p-4 text-left transition-colors hover:border-[#B85F38]"
+                className="hridaya-card-interactive flex w-full cursor-pointer items-center justify-between gap-4 rounded-2xl border border-[#EBD4C6] bg-[#F6E8DF]/65 p-4 text-left transition-colors hover:border-[#B85F38] sm:p-5"
               >
-                <div className="min-w-0 space-y-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="inline-flex items-center gap-1 text-xs font-bold text-[#3A2016]">
+                <div className="min-w-0 flex-1 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#3A2016]">
                       <Building2
-                        className="h-3.5 w-3.5 text-[#B85F38]"
+                        className="h-3.5 w-3.5 shrink-0 text-[#B85F38]"
                         aria-hidden="true"
                       />
-                      {need.institutionName}
+                      <span className="truncate">{need.institutionName}</span>
                     </span>
                     <UrgencyBadge urgency={need.urgency} />
                   </div>
-                  <p className="truncate text-sm font-semibold text-[#2B1A12]">
-                    {need.title} · {need.remainingQuantity} {need.unit} left
+                  <p className="text-[15px] font-semibold leading-snug text-[#2B1A12] break-words">
+                    {need.title}
                   </p>
-                  <p className="inline-flex items-center gap-1 text-xs text-[#8A6A5C]">
-                    <MapPin className="h-3 w-3 text-[#B85F38]" aria-hidden="true" />
-                    {need.area}, {need.city} ·{' '}
-                    {formatDonorDistance(need.distanceKm, need.distanceLabel)}
-                  </p>
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-[#8A6A5C]">
+                    <span className="inline-flex items-center gap-1.5">
+                      <MapPin className="h-3.5 w-3.5 shrink-0 text-[#B85F38]" aria-hidden="true" />
+                      {need.area}, {need.city} ·{' '}
+                      {formatDonorDistance(need.distanceKm, need.distanceLabel)}
+                    </span>
+                    <span className="rounded-full bg-[#FCF4EE] px-2.5 py-0.5 text-[11px] font-bold text-[#B85F38]">
+                      {need.remainingQuantity} {need.unit} left
+                    </span>
+                  </div>
                 </div>
                 <ChevronRight
                   className="h-5 w-5 shrink-0 text-[#8A6A5C]"

@@ -100,10 +100,7 @@ export function RestaurantsPage() {
       `/api/admin/restaurants/${restaurantId}/documents/${docId}`
     );
     if (res.status === 'LIVE' && res.data) {
-      const popup = window.open(res.data.objectUrl, '_blank', 'noopener,noreferrer');
-      if (!popup) {
-        setFeedback('Document loaded, but browser popup blocker prevented opening a new tab.');
-      }
+      window.open(res.data.objectUrl, '_blank', 'noopener,noreferrer');
     } else {
       setFeedback(res.message || 'Unable to retrieve document.');
     }

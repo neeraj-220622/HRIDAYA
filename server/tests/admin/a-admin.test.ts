@@ -503,7 +503,7 @@ describe('Admin Portal Backend APIs & RBAC', () => {
     assert.equal(restDocRes.headers.get('content-type'), 'application/pdf');
     assert.equal(restDocRes.headers.get('cache-control'), 'private, no-store');
 
-    mock.method(Restaurant, 'findById', async () => restRecord);
+    mock.method(Restaurant, 'findById', () => mockQueryResult(restRecord));
     mock.method(AdminAuditLog, 'create', async (doc: unknown) => ({
       _id: new Types.ObjectId(),
       ...(doc as object),

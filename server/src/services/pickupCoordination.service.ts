@@ -537,7 +537,9 @@ function getDestinationForParty(
   if (role === 'RESTAURANT') {
     return `/restaurant/offers/${targetId}`;
   }
-  return '/donor';
+  return targetType === 'donation'
+    ? `/donor?tab=giving&donationId=${encodeURIComponent(targetId)}`
+    : '/donor?tab=giving';
 }
 
 export async function getPickupCoordinationState(params: {

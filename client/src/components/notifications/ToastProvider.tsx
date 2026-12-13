@@ -20,6 +20,7 @@ import type {
   SafeNotificationDto,
   ToastItem,
 } from '../../types/notification';
+import { resolveNotificationDestination } from '../../utils/notificationDestination';
 import { ToastContainer } from './ToastContainer';
 
 const DEFAULT_TOAST_DURATION_MS = 5000;
@@ -153,7 +154,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             toastType: notif.toastType,
             title: notif.title,
             message: notif.message,
-            destinationPath: notif.destinationPath,
+            destinationPath: resolveNotificationDestination(notif),
             notificationId: notif.id,
           });
         }
@@ -191,7 +192,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                 toastType: notif.toastType,
                 title: notif.title,
                 message: notif.message,
-                destinationPath: notif.destinationPath,
+                destinationPath: resolveNotificationDestination(notif),
                 notificationId: notif.id,
               });
             }
@@ -279,7 +280,9 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         void markAsRead(toast.notificationId);
       }
       if (toast.destinationPath) {
-        navigate(toast.destinationPath);
+        navigate(toast.destinationPath, {
+          state: { notificationNonce: Date.now() },
+        });
       }
     },
     [dismissToast, markAsRead, navigate]
