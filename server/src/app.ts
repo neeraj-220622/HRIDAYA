@@ -17,6 +17,7 @@ import notificationRoutes from './features/notifications/notification.routes';
 import pickupCoordinationRoutes from './routes/pickupCoordination.routes';
 import restaurantRoutes from './routes/restaurant.routes';
 import supportRoutes from './features/support/support.routes';
+import chatbotRoutes from './features/chatbot/chatbot.routes';
 
 export function createApp(): Application {
   const app = express();
@@ -58,6 +59,7 @@ export function createApp(): Application {
   app.use('/api/notifications', notificationRoutes);
   app.use('/api/pickup', pickupCoordinationRoutes);
   app.use('/api/support', supportRoutes);
+  app.use('/api/chatbot', chatbotRoutes);
 
   app.use(notFoundHandler);
   app.use(errorHandler);
