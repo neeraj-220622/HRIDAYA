@@ -34,7 +34,7 @@ export function RestaurantActionCard({
   return (
     <Link
       to={to}
-      className={`group flex flex-col justify-between rounded-[22px] border p-5 transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B85F38] ${
+      className={`group flex cursor-pointer flex-col justify-between rounded-[22px] border p-5 text-left transition-all duration-200 hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B85F38] ${
         highlighted
           ? 'border-[#E9B68F] bg-[#F5E2D5]/90 shadow-[0_6px_20px_rgba(184,95,56,0.10)] hover:border-[#B85F38] hover:shadow-[0_10px_26px_rgba(184,95,56,0.16)]'
           : 'border-[#EBD4C6] bg-[#FCF4EE]/95 shadow-[0_4px_18px_rgba(58,32,22,0.05)] hover:border-[#B85F38] hover:shadow-[0_10px_26px_rgba(184,95,56,0.12)]'
@@ -42,7 +42,7 @@ export function RestaurantActionCard({
     >
       <div className="flex items-start gap-3.5">
         <span
-          className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-[14px] transition-colors ${
+          className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-[14px] transition-all duration-200 group-hover:scale-105 ${
             highlighted
               ? 'bg-[#B85F38] text-[#FCF4EE] group-hover:bg-[#3A2016]'
               : 'bg-[#F6E8DF] text-[#B85F38] group-hover:bg-[#E9B68F]/55 group-hover:text-[#3A2016]'

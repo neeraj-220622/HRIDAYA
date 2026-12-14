@@ -28,7 +28,7 @@ export function RestaurantRequestCard({ request, compact = false }: RequestCardP
         <Link
           to={`${basePath}/institutions/${request.institutionId}`}
           aria-label={`View ${request.institutionName} details`}
-          className="flex h-12 w-12 shrink-0 items-center justify-center rounded-[14px] border border-[#EBD4C6] bg-[#F6E8DF] text-[#3A2016] transition-colors hover:bg-[#F2D9C9]"
+          className="flex h-12 w-12 shrink-0 cursor-pointer items-center justify-center rounded-[14px] border border-[#EBD4C6] bg-[#F6E8DF] text-[#3A2016] transition-colors hover:bg-[#F2D9C9]"
         >
           <Building2 className="h-5 w-5" aria-hidden="true" />
         </Link>
@@ -38,7 +38,7 @@ export function RestaurantRequestCard({ request, compact = false }: RequestCardP
             <div className="min-w-0">
               <Link
                 to={`${basePath}/institutions/${request.institutionId}`}
-                className="block truncate text-sm font-bold text-[#2B1A12] hover:text-[#B85F38] focus-visible:outline-none focus-visible:underline"
+                className="block cursor-pointer truncate text-sm font-bold text-[#2B1A12] hover:text-[#B85F38] focus-visible:outline-none focus-visible:underline"
               >
                 {request.institutionName}
               </Link>
@@ -56,7 +56,7 @@ export function RestaurantRequestCard({ request, compact = false }: RequestCardP
             <Link
               to={`${basePath}/requests/${request.id}`}
               aria-label={`Open ${request.foodTitle} request details`}
-              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[#8A6A5C] transition-colors hover:bg-[#F2D9C9] hover:text-[#3A2016]"
+              className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-[#8A6A5C] transition-colors hover:bg-[#F2D9C9] hover:text-[#3A2016]"
             >
               <ChevronRight className="h-4 w-4" aria-hidden="true" />
             </Link>
@@ -64,7 +64,7 @@ export function RestaurantRequestCard({ request, compact = false }: RequestCardP
 
           <Link
             to={`${basePath}/requests/${request.id}`}
-            className="mt-2 block focus-visible:outline-none"
+            className="mt-2 block cursor-pointer focus-visible:outline-none"
           >
             <div className="flex flex-wrap items-center gap-2">
               <p className="text-sm font-semibold text-[#3A2016]">
