@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { ArrowLeft, HeartHandshake } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
+import { AICompanion } from '../../../components/chatbot/AICompanion';
 import { InteractiveBubbleField } from '../../../components/common/InteractiveBubbleField';
 import { NotificationBell } from '../../../components/notifications/NotificationBell';
 import { useRestaurant } from '../data/r-restaurant-context';
@@ -130,6 +131,8 @@ export function RestaurantShell({
       </main>
 
       <RestaurantMobileBottomNav activeSection={activeSection} />
+
+      <AICompanion />
     </div>
   );
 }

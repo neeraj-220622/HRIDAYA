@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { AlertCircle, RefreshCw, X } from 'lucide-react';
 import { Navigate, useLocation, useSearchParams } from 'react-router-dom';
+import { AICompanion } from '../../components/chatbot/AICompanion';
 import { useAuth } from '../../context/AuthContext';
 import { useAutoSync } from '../../hooks/useAutoSync';
 import { DonorBackgroundBubbles } from './d-background-bubbles';
@@ -817,6 +818,8 @@ export function DonorDashboard() {
           </p>
         </div>
       </footer>
+
+      <AICompanion />
     </div>
   );
 }
