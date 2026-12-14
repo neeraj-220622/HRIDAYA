@@ -1049,7 +1049,19 @@ describe('MongoDB Connection Error Handling & Public/REST Donor APIs', () => {
     assert.equal(createMock.mock.callCount(), 0);
   });
 
-  test('COMMUNITY_REPRESENTATIVE gets scoped /api/donor/workspace without DonorProfile KYC or personal occasions', async () => {
+  test('COMMUNITY_REPRESENTATIVE gets scoped /api/donor/workspace without DonorProfile KYC or personal occasions', async (t) => {
+    // Workspace tests stub Institution.find and run without MongoDB. Do not let a
+    // developer's local Geoapify key trigger external geocoding/persistence here.
+    const previousGeoapifyKey = process.env.GEOAPIFY_API_KEY;
+    process.env.GEOAPIFY_API_KEY = '';
+    t.after(() => {
+      if (previousGeoapifyKey === undefined) {
+        delete process.env.GEOAPIFY_API_KEY;
+      } else {
+        process.env.GEOAPIFY_API_KEY = previousGeoapifyKey;
+      }
+    });
+
     const repId = new Types.ObjectId();
     const communityId = new Types.ObjectId();
     const instId = new Types.ObjectId();

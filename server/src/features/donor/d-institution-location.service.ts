@@ -360,4 +360,3 @@ export async function resolveMissingInstitutionCoordinates<T extends Institution
   for (const institution of candidates) await resolveOne(institution);
   return institutions;
 }
-
