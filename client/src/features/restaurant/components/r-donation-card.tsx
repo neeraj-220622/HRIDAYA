@@ -13,7 +13,7 @@ export function RestaurantDonationCard({
   return (
     <Link
       to={`${basePath}/offers/${donation.id}`}
-      className="hridaya-card-interactive flex h-full flex-col justify-between rounded-[20px] border border-[#EBD4C6] bg-[#FCF4EE] p-4 shadow-[0_2px_10px_rgba(80,40,20,0.08)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B85F38] sm:p-5"
+      className="hridaya-card-interactive flex h-full cursor-pointer flex-col justify-between rounded-[20px] border border-[#EBD4C6] bg-[#FCF4EE] p-4 shadow-[0_2px_10px_rgba(80,40,20,0.08)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B85F38] sm:p-5"
     >
       <div className="flex items-start gap-3.5">
         <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[14px] border border-[#EBD4C6] bg-[#F6E8DF] text-[#3A2016]">

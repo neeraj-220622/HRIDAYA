@@ -10,6 +10,7 @@ import {
   X,
 } from 'lucide-react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useAICompanionContext } from '../../../components/chatbot/chatbot.context';
 import { Button } from '../../../components/common/Button';
 import { Input } from '../../../components/common/Input';
 import { RestaurantShell } from '../components/r-shell';
@@ -111,6 +112,120 @@ export function RestaurantCreateOfferPage() {
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [createdOffer, setCreatedOffer] = useState<RestaurantFoodOffer | null>(null);
   const [wasDeduplicated, setWasDeduplicated] = useState(false);
+
+  const aiContext = useAICompanionContext();
+  const {
+    registerForm,
+    syncFormValues,
+    unregisterForm,
+    consumeFormPatch,
+    notifySubmissionConfirmed,
+    pendingPatch,
+  } = aiContext ?? {};
+
+  useEffect(() => {
+    registerForm?.('restaurant_food_offer', {
+      foodCategory,
+      itemName,
+      quantity: Number(quantity) || '',
+      unit,
+      description,
+      storageType,
+      storageTemperature: Number(storageTemperature) || '',
+      pickupAddress,
+      pickupWindowLabel,
+      preferredDeliveryMethod,
+      sealedPackaging,
+    });
+    return () => {
+      unregisterForm?.('restaurant_food_offer');
+    };
+  }, [registerForm, unregisterForm]);
+
+  useEffect(() => {
+    syncFormValues?.('restaurant_food_offer', {
+      foodCategory,
+      itemName,
+      quantity: Number(quantity) || '',
+      unit,
+      description,
+      storageType,
+      storageTemperature: Number(storageTemperature) || '',
+      pickupAddress,
+      pickupWindowLabel,
+      preferredDeliveryMethod,
+      sealedPackaging,
+    });
+  }, [
+    foodCategory,
+    itemName,
+    quantity,
+    unit,
+    description,
+    storageType,
+    storageTemperature,
+    pickupAddress,
+    pickupWindowLabel,
+    preferredDeliveryMethod,
+    sealedPackaging,
+    syncFormValues,
+  ]);
+
+  useEffect(() => {
+    if (!pendingPatch || pendingPatch.formId !== 'restaurant_food_offer') {
+      return;
+    }
+    for (const upd of pendingPatch.updates) {
+      switch (upd.field) {
+        case 'foodCategory':
+          if (typeof upd.value === 'string') {
+            setFoodCategory(upd.value as FoodCategory);
+          }
+          break;
+        case 'itemName':
+          setItemName(String(upd.value ?? ''));
+          break;
+        case 'quantity':
+          setQuantity(String(upd.value ?? ''));
+          break;
+        case 'unit':
+          if (typeof upd.value === 'string') {
+            setUnit(upd.value as QuantityUnit);
+          }
+          break;
+        case 'description':
+          setDescription(String(upd.value ?? ''));
+          break;
+        case 'storageType':
+          if (typeof upd.value === 'string') {
+            setStorageType(upd.value as FoodStorageType);
+          }
+          break;
+        case 'storageTemperature':
+          setStorageTemperature(String(upd.value ?? ''));
+          break;
+        case 'pickupAddress':
+          setPickupAddress(String(upd.value ?? ''));
+          break;
+        case 'pickupWindowLabel':
+          setPickupWindowLabel(String(upd.value ?? ''));
+          break;
+        case 'preferredDeliveryMethod':
+          if (typeof upd.value === 'string') {
+            setPreferredDeliveryMethod(upd.value as FoodOfferDeliveryMethod);
+          }
+          break;
+        case 'sealedPackaging':
+          if (typeof upd.value === 'boolean') {
+            setSealedPackaging(upd.value);
+          }
+          break;
+        default:
+          break;
+      }
+    }
+    consumeFormPatch?.('restaurant_food_offer', pendingPatch.nonce);
+  }, [pendingPatch, consumeFormPatch]);
 
   useEffect(() => {
     if (!pickupAddress && defaultAddress) {
@@ -231,6 +346,12 @@ export function RestaurantCreateOfferPage() {
       submitKeyRef.current = createIdempotencyKey();
       setCreatedOffer(offer);
       setWasDeduplicated(deduplicated);
+      notifySubmissionConfirmed?.(
+        'restaurant_food_offer',
+        saveAsDraft
+          ? `Your draft food offer "${offer.itemName}" has been saved.`
+          : `Your surplus food offer "${offer.itemName}" has been published!`
+      );
     } catch (error) {
       setErrorBanner(
         getRestaurantApiErrorMessage(error, 'Failed to submit surplus food offer.')

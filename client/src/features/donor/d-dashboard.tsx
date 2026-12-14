@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertCircle, RefreshCw, X } from 'lucide-react';
 import { Navigate, useLocation, useSearchParams } from 'react-router-dom';
+import { AICompanion } from '../../components/chatbot/AICompanion';
 import { useAuth } from '../../context/AuthContext';
 import { useAutoSync } from '../../hooks/useAutoSync';
 import { DonorBackgroundBubbles } from './d-background-bubbles';
@@ -63,6 +64,7 @@ export function DonorDashboard() {
     const needParam = searchParams.get('needId');
     if (donationParam) return 'giving';
     if (needParam) return 'explore';
+
     if (
       tabParam === 'home' ||
       tabParam === 'explore' ||
@@ -95,6 +97,12 @@ export function DonorDashboard() {
     latitude: number;
     longitude: number;
   } | null>(null);
+  const [locationStatus, setLocationStatus] = useState<
+    'IDLE' | 'CHECKING' | 'ENABLED' | 'DENIED' | 'UNAVAILABLE' | 'ERROR'
+  >('IDLE');
+  const [locationError, setLocationError] = useState<string | null>(null);
+  const permissionQueryRef = useRef<Promise<PermissionStatus> | null>(null);
+  const locationRequestRef = useRef<Promise<void> | null>(null);
   const [isLoadingData, setIsLoadingData] = useState(true);
   const [hasLoadedWorkspace, setHasLoadedWorkspace] = useState(false);
   const [workspaceError, setWorkspaceError] = useState<string | null>(null);
@@ -127,11 +135,13 @@ export function DonorDashboard() {
     const tabParam = searchParams.get('tab');
     const donationParam = searchParams.get('donationId');
     const needParam = searchParams.get('needId');
+    const actionParam = searchParams.get('action');
 
     if (
       !tabParam &&
       !donationParam &&
       !needParam &&
+      !actionParam &&
       notificationNonce === undefined
     ) {
       return;
@@ -183,6 +193,16 @@ export function DonorDashboard() {
         .catch(() => {
           // Keep existing snapshot if single-record fetch fails
         });
+      return;
+    }
+
+    if (actionParam === 'donate') {
+      setIsNewDonationModalOpen(true);
+      return;
+    }
+
+    if (actionParam === 'donate') {
+      setIsNewDonationModalOpen(true);
       return;
     }
 
@@ -289,32 +309,141 @@ export function DonorDashboard() {
     [donorLocation]
   );
 
-  const handleRequestLocation = useCallback(async () => {
-    if (typeof navigator === 'undefined' || !navigator.geolocation) {
-      setWorkspaceError('Browser geolocation is unavailable in this environment.');
+  const handleRequestLocation = useCallback((): Promise<void> => {
+    if (locationRequestRef.current) return locationRequestRef.current;
+    setLocationStatus('CHECKING');
+    setLocationError(null);
+
+    const request = (async () => {
+      if (typeof navigator === 'undefined' || !navigator.geolocation) {
+        setLocationStatus('UNAVAILABLE');
+        setLocationError('Location is unavailable in this browser.');
+        return;
+      }
+
+      let position: GeolocationPosition;
+      try {
+        position = await new Promise<GeolocationPosition>((resolve, reject) => {
+          navigator.geolocation.getCurrentPosition(resolve, reject, {
+            enableHighAccuracy: true,
+            timeout: 10000,
+            maximumAge: 0,
+          });
+        });
+
+      } catch (error) {
+        const code = (error as { code?: number })?.code;
+        if (code === 1) {
+          setLocationStatus('DENIED');
+          setLocationError('Location permission denied. Allow location in your browser site settings, then retry.');
+        } else if (code === 2 || code === 3) {
+          setLocationStatus('UNAVAILABLE');
+          setLocationError('Device location is unavailable. Check device location settings and retry.');
+        } else {
+          setLocationStatus('ERROR');
+          setLocationError('Could not retrieve your location. Please try again.');
+        }
+        return;
+      }
+
+      const coords = {
+        latitude: position.coords.latitude,
+        longitude: position.coords.longitude,
+      };
+      if (
+        !Number.isFinite(coords.latitude) ||
+        coords.latitude < -90 || coords.latitude > 90 ||
+        !Number.isFinite(coords.longitude) ||
+        coords.longitude < -180 || coords.longitude > 180 ||
+        (coords.latitude === 0 && coords.longitude === 0)
+      ) {
+        setLocationStatus('ERROR');
+        setLocationError('The device returned invalid location coordinates. Please retry.');
+        return;
+      }
+
+      setDonorLocation(coords);
+      setLocationStatus('ENABLED');
+      try {
+        await updateDonorLocationApi(coords);
+        // A valid device fix is enough to enable location; persistence and the
+        // workspace refresh continue without leaving the status in CHECKING.
+        const snapshot = await loadDonorWorkspaceSnapshot(user?.id, {
+          lat: coords.latitude,
+          lng: coords.longitude,
+        });
+        setNeeds(snapshot.needs);
+        setInstitutions(snapshot.institutions);
+        setWorkspaceError(null);
+      } catch {
+        setLocationStatus('ERROR');
+        setLocationError('Location was detected, but HRIDAYA could not save it or refresh Explore. Please retry.');
+        setWorkspaceError('Location was detected but could not be saved or used to refresh Explore. Please retry.');
+      }
+    })();
+
+    const trackedRequest = request.finally(() => {
+      if (locationRequestRef.current === trackedRequest) {
+        locationRequestRef.current = null;
+      }
+    });
+    locationRequestRef.current = trackedRequest;
+    return trackedRequest;
+  }, [user?.id]);
+
+  useEffect(() => {
+    if (!hasLoadedWorkspace) return;
+    if (typeof navigator === 'undefined') {
+      setLocationStatus('UNAVAILABLE');
+      return;
+    }
+    const permissions = navigator.permissions;
+    if (!permissions?.query) {
+      // Without Permissions API support, wait for the donor to request a fix.
+      setLocationStatus('IDLE');
       return;
     }
 
-    const position = await new Promise<GeolocationPosition>((resolve, reject) => {
-      navigator.geolocation.getCurrentPosition(resolve, reject, {
-        enableHighAccuracy: true,
-        timeout: 10000,
-      });
+    try {
+      permissionQueryRef.current ??= permissions.query({ name: 'geolocation' });
+    } catch {
+      setLocationStatus('IDLE');
+      return;
+    }
+    void permissionQueryRef.current.then((permission) => {
+      if (permission.state === 'denied') {
+        setLocationStatus('DENIED');
+        setLocationError('Location permission denied. Allow location in your browser site settings, then retry.');
+      } else if (permission.state === 'granted') {
+        const validSavedLocation = donorLocation &&
+          Number.isFinite(donorLocation.latitude) &&
+          donorLocation.latitude >= -90 && donorLocation.latitude <= 90 &&
+          Number.isFinite(donorLocation.longitude) &&
+          donorLocation.longitude >= -180 && donorLocation.longitude <= 180 &&
+          !(donorLocation.latitude === 0 && donorLocation.longitude === 0);
+        if (validSavedLocation) {
+          setLocationStatus('ENABLED');
+          setLocationError(null);
+        } else {
+          // One shared request promise makes this safe under StrictMode and rerenders.
+          void handleRequestLocation();
+        }
+      } else {
+        setLocationStatus('IDLE');
+      }
+      permission.onchange = () => {
+        if (permission.state === 'denied') {
+          setLocationStatus('DENIED');
+          setLocationError('Location permission denied. Allow location in your browser site settings, then retry.');
+        } else if (permission.state === 'prompt') {
+          setLocationStatus('IDLE');
+          setLocationError(null);
+        }
+      };
+    }).catch(() => {
+      setLocationStatus('IDLE');
     });
-
-    const coords = {
-      latitude: position.coords.latitude,
-      longitude: position.coords.longitude,
-    };
-    await updateDonorLocationApi(coords);
-    setDonorLocation(coords);
-    const snapshot = await loadDonorWorkspaceSnapshot(user?.id, {
-      lat: coords.latitude,
-      lng: coords.longitude,
-    });
-    setNeeds(snapshot.needs);
-    setInstitutions(snapshot.institutions);
-  }, [user?.id]);
+  }, [hasLoadedWorkspace, donorLocation, handleRequestLocation]);
 
   const isCommunityRep = user?.role === 'COMMUNITY_REPRESENTATIVE';
 
@@ -686,6 +815,15 @@ export function DonorDashboard() {
                 selectedNeed={selectedNeed}
                 initialCommunityId={preselectedCommunityId}
                 onSelectNeed={(need) => {
+                  if (need) {
+                    setNeeds((prev) =>
+                      prev.some((existing) => existing.id === need.id)
+                        ? prev.map((existing) =>
+                            existing.id === need.id ? need : existing
+                          )
+                        : [need, ...prev]
+                    );
+                  }
                   const nextId = need ? need.id : null;
                   setSelectedNeedId(nextId);
                   setSearchParams(
@@ -697,6 +835,8 @@ export function DonorDashboard() {
                 }}
                 onRefreshNeed={handleRefreshSingleNeed}
                 onRequestLocation={handleRequestLocation}
+                locationStatus={locationStatus}
+                locationError={locationError}
                 onSubmitDonation={handleSubmitDonation}
               />
             )}
@@ -817,6 +957,8 @@ export function DonorDashboard() {
           </p>
         </div>
       </footer>
+
+      <AICompanion />
     </div>
   );
 }

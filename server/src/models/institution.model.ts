@@ -1,4 +1,5 @@
 import { HydratedDocument, Schema, Types, model } from 'mongoose';
+import { isValidCoordinates, normalizeCoordinates } from '../services/location.service';
 
 export const INSTITUTION_TYPES = ['ORPHANAGE', 'OLD_AGE_HOME'] as const;
 export type InstitutionType = (typeof INSTITUTION_TYPES)[number];
@@ -71,6 +72,17 @@ export interface IInstitutionLocation {
   area?: string;
   latitude?: number;
   longitude?: number;
+  coordinateAccuracy?: 'EXACT' | 'APPROXIMATE';
+  coordinateSource?: 'MANUAL' | 'GEOCODED_ADDRESS' | 'GEOCODED_LOCALITY';
+  coordinateAttribution?: string;
+  geocodingAttemptedAt?: Date;
+  geocodingStatus?: 'RESOLVED_EXACT' | 'RESOLVED_APPROXIMATE' | 'FAILED';
+  geocodingError?: string;
+}
+
+export interface IInstitutionGeoLocation {
+  type: 'Point';
+  coordinates: [number, number];
 }
 
 export const INSTITUTION_DOCUMENT_CATEGORIES = [
@@ -101,6 +113,7 @@ export interface IInstitution {
   residentCapacity?: number;
   address: IInstitutionAddress;
   location: IInstitutionLocation;
+  geoLocation?: IInstitutionGeoLocation;
   representatives: Types.ObjectId[];
   representativeProfile?: IInstitutionRepresentativeProfile;
   documents?: IInstitutionAttachedDocument[];
@@ -173,6 +186,43 @@ const institutionLocationSchema = new Schema<IInstitutionLocation>(
       type: Number,
       min: [-180, 'Longitude must be between -180 and 180'],
       max: [180, 'Longitude must be between -180 and 180'],
+    },
+    coordinateAccuracy: {
+      type: String,
+      enum: ['EXACT', 'APPROXIMATE'],
+    },
+    coordinateSource: {
+      type: String,
+      enum: ['MANUAL', 'GEOCODED_ADDRESS', 'GEOCODED_LOCALITY'],
+    },
+    coordinateAttribution: { type: String, trim: true },
+    geocodingAttemptedAt: { type: Date },
+    geocodingStatus: {
+      type: String,
+      enum: ['RESOLVED_EXACT', 'RESOLVED_APPROXIMATE', 'FAILED'],
+    },
+    geocodingError: { type: String, trim: true, maxlength: 80 },
+  },
+  { _id: false }
+);
+
+const institutionGeoLocationSchema = new Schema<IInstitutionGeoLocation>(
+  {
+    type: {
+      type: String,
+      enum: ['Point'],
+      required: true,
+    },
+    coordinates: {
+      type: [Number],
+      required: true,
+      validate: {
+        validator: (coords: unknown): boolean => {
+          if (!Array.isArray(coords) || coords.length !== 2) return false;
+          return isValidCoordinates(coords[1], coords[0]);
+        },
+        message: 'GeoJSON coordinates must be valid [longitude, latitude]',
+      },
     },
   },
   { _id: false }
@@ -388,6 +438,10 @@ const institutionSchema = new Schema<IInstitution>(
       type: institutionLocationSchema,
       required: [true, 'Location is required'],
     },
+    geoLocation: {
+      type: institutionGeoLocationSchema,
+      default: undefined,
+    },
     representatives: {
       type: [
         {
@@ -438,6 +492,19 @@ const institutionSchema = new Schema<IInstitution>(
   }
 );
 
+institutionSchema.pre('validate', function (next) {
+  const coords = normalizeCoordinates(this.location?.latitude, this.location?.longitude);
+  if (coords) {
+    this.geoLocation = {
+      type: 'Point',
+      coordinates: [coords.longitude, coords.latitude],
+    };
+  } else {
+    this.geoLocation = undefined;
+  }
+  next();
+});
+
 institutionSchema.index(
   { registrationNumber: 1 },
   {
@@ -445,5 +512,6 @@ institutionSchema.index(
     partialFilterExpression: { registrationNumber: { $type: 'string' } },
   }
 );
+institutionSchema.index({ geoLocation: '2dsphere' });
 
 export const Institution = model<IInstitution>('Institution', institutionSchema);

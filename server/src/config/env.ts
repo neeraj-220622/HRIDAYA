@@ -55,6 +55,11 @@ const envSchema = z.object({
     .trim()
     .optional()
     .transform((val) => (val && val.length > 0 ? val : undefined)),
+  GEOAPIFY_API_KEY: z
+    .string()
+    .trim()
+    .optional()
+    .transform((val) => (val && val.length > 0 ? val : undefined)),
   UPLOAD_DIR: z
     .string()
     .trim()
@@ -118,6 +123,16 @@ const envSchema = z.object({
     .min(1)
     .max(3600)
     .default(60),
+  GROQ_API_KEY: z
+    .string()
+    .trim()
+    .optional()
+    .transform((val) => (val && val.length > 0 ? val : undefined)),
+  GROQ_MODEL: z
+    .string()
+    .trim()
+    .optional()
+    .transform((val) => (val && val.length > 0 ? val : 'qwen/qwen3-32b')),
   DEV_TEST_MODE: z
     .string()
     .trim()

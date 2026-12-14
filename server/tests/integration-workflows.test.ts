@@ -1243,14 +1243,14 @@ describe('End-to-End Multi-Item, Distance, Notifications, Expiry, History, Cance
       // Valid OTP verifies account & issues session JWT
       const verifyRes = await requestJson<{
         user: { id: string; emailVerified: boolean };
-        token: string;
+        token?: string;
       }>(baseUrl, '/api/auth/verify-email', {
         method: 'POST',
         body: JSON.stringify({ email: testEmail, otp }),
       });
       assert.equal(verifyRes.status, 200);
       assert.equal(verifyRes.body.data!.user.emailVerified, true);
-      assert.ok(verifyRes.body.data!.token);
+      assert.equal(verifyRes.body.data!.token, undefined);
 
       // Token/OTP cannot be reused
       const reuseRes = await requestJson(baseUrl, '/api/auth/verify-email', {
@@ -1260,7 +1260,7 @@ describe('End-to-End Multi-Item, Distance, Notifications, Expiry, History, Cance
       assert.equal(reuseRes.status, 400);
 
       // Login succeeds once verified
-      const loginOk = await requestJson(baseUrl, '/api/auth/login', {
+      const loginOk = await requestJson<{ token: string }>(baseUrl, '/api/auth/login', {
         method: 'POST',
         body: JSON.stringify({
           email: testEmail,
@@ -1270,7 +1270,7 @@ describe('End-to-End Multi-Item, Distance, Notifications, Expiry, History, Cance
       assert.equal(loginOk.status, 200);
 
       // Support ticket creation, retrieval, and Admin triage workflow
-      const donorJwt = verifyRes.body.data!.token;
+      const donorJwt = loginOk.body.data!.token;
       const createTicketRes = await requestJson<{
         ticket: { id: string; status: string; subject: string };
       }>(baseUrl, '/api/support/tickets', {
