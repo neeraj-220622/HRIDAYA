@@ -42,9 +42,11 @@ import {
   drivePickupSchema,
   listCommunitiesQuerySchema,
   listNeedsQuerySchema,
+  nearbyInstitutionsQuerySchema,
   scheduleDeliverySchema,
   updateMembershipSchema,
 } from './d-donor.validator';
+import { discoverNearbyVerifiedInstitutions } from './d-nearby-institutions.service';
 
 function requireDonorId(req: Request): string {
   if (!req.user?.id) {
@@ -77,6 +79,22 @@ export const patchDonorLocation = asyncHandler(
       success: true,
       message: 'Donor location updated successfully',
       data: location,
+    });
+  }
+);
+
+export const getNearbyInstitutions = asyncHandler(
+  async (req: Request, res: Response): Promise<void> => {
+    const query = nearbyInstitutionsQuerySchema.parse(req.query);
+    const result = await discoverNearbyVerifiedInstitutions({
+      userId: requireDonorId(req),
+      requesterRole: req.user?.role,
+      query,
+    });
+    res.status(200).json({
+      success: true,
+      message: 'Nearby verified institutions fetched successfully',
+      data: result,
     });
   }
 );

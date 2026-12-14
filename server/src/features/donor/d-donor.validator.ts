@@ -113,6 +113,52 @@ export const donorLocationSchema = z
     'Valid coordinates cannot both be 0'
   );
 
+export const NEARBY_RADIUS_OPTIONS = [5, 10, 25, 50] as const;
+export type NearbyRadiusKm = (typeof NEARBY_RADIUS_OPTIONS)[number];
+export const DEFAULT_NEARBY_RADIUS_KM: NearbyRadiusKm = 10;
+export const MAX_NEARBY_RADIUS_KM: NearbyRadiusKm = 50;
+
+export const nearbyInstitutionsQuerySchema = z
+  .object({
+    lat: optionalQueryCoordinate(-90, 90),
+    lng: optionalQueryCoordinate(-180, 180),
+    radiusKm: z
+      .preprocess(
+        (val) =>
+          val === undefined || val === null || val === ''
+            ? DEFAULT_NEARBY_RADIUS_KM
+            : Number(val),
+        z
+          .number({ invalid_type_error: 'Radius must be 5, 10, 25, or 50 km' })
+          .refine(
+            (val): val is NearbyRadiusKm =>
+              (NEARBY_RADIUS_OPTIONS as readonly number[]).includes(val),
+            'Supported search radius options are 5, 10, 25, and 50 km'
+          )
+      )
+      .default(DEFAULT_NEARBY_RADIUS_KM),
+    institutionType: z.enum(INSTITUTION_TYPES).optional(),
+    search: z.string().trim().max(120).optional(),
+  })
+  .superRefine((data, ctx) => {
+    const hasLat = data.lat !== undefined;
+    const hasLng = data.lng !== undefined;
+    if (hasLat !== hasLng) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Both latitude and longitude must be provided together',
+        path: ['lat'],
+      });
+    }
+    if (hasLat && hasLng && data.lat === 0 && data.lng === 0) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Valid coordinates cannot both be 0',
+        path: ['lat'],
+      });
+    }
+  });
+
 export const listNeedsQuerySchema = z.object({
   category: z.string().trim().min(1).optional(),
   urgency: z.enum(DONOR_FILTER_URGENCIES).optional(),
@@ -372,6 +418,7 @@ export const createOccasionSchema = z.object({
 
 export type DonorLocationInput = z.infer<typeof donorLocationSchema>;
 export type DonorLocationQueryInput = z.infer<typeof donorLocationQuerySchema>;
+export type NearbyInstitutionsQueryInput = z.infer<typeof nearbyInstitutionsQuerySchema>;
 export type ListNeedsQueryInput = z.infer<typeof listNeedsQuerySchema>;
 export type ListCommunitiesQueryInput = z.infer<typeof listCommunitiesQuerySchema>;
 export type DonorOnboardingInput = z.infer<typeof donorOnboardingSchema>;

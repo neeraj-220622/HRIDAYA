@@ -247,7 +247,7 @@ export function NeedDetailPanel({
                 </p>
                 <p className="font-medium text-[#2B1A12]">
                   {need.area}, {need.city} ·{' '}
-                  {formatDonorDistance(need.distanceKm, need.distanceLabel)}
+                  {formatDonorDistance(need.distanceKm, need.distanceLabel, need.distanceAccuracy)}
                 </p>
               </div>
             </div>

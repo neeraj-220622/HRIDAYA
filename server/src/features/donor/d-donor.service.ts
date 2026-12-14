@@ -44,6 +44,7 @@ import {
   SpecialOccasionRequest,
   SpecialOccasionRequestDocument,
 } from './d-occasion.model';
+import { resolveMissingInstitutionCoordinates } from './d-institution-location.service';
 
 function formatFileSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -97,11 +98,11 @@ function serializeOnboardingProfile(doc: DonorProfileDocument | null) {
   };
 }
 
-function escapeRegex(value: string): string {
+export function escapeRegex(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-interface ApprovedInstitutionSummary {
+export interface ApprovedInstitutionSummary {
   _id: Types.ObjectId | string;
   name: string;
   institutionType: InstitutionType;
@@ -109,17 +110,24 @@ interface ApprovedInstitutionSummary {
     street?: string;
     city?: string;
     district?: string;
+    state?: string;
+    postalCode?: string;
+    country?: string;
   };
   location?: {
     area?: string;
     latitude?: number;
     longitude?: number;
+    coordinateAccuracy?: 'EXACT' | 'APPROXIMATE';
+    coordinateAttribution?: string;
+    coordinateSource?: 'MANUAL' | 'GEOCODED_ADDRESS' | 'GEOCODED_LOCALITY';
+    geocodingAttemptedAt?: Date;
   };
   verificationStatus: string;
   isActive: boolean;
 }
 
-async function resolveDonorCoordinates(
+export async function resolveDonorCoordinates(
   userId?: string,
   queryCoords?: DonorLocationQueryInput,
   requesterRole?: string
@@ -161,7 +169,7 @@ async function resolveDonorCoordinates(
   return null;
 }
 
-function getUnallocatedNeedQuantity(doc: {
+export function getUnallocatedNeedQuantity(doc: {
   quantityRequired: number;
   fulfilledQuantity?: number;
   reservedQuantity?: number;
@@ -176,7 +184,7 @@ function getUnallocatedNeedQuantity(doc: {
   );
 }
 
-function isNeedExpiredAt(doc: {
+export function isNeedExpiredAt(doc: {
   status?: string;
   requiredByDate?: Date | string;
 }): boolean {
@@ -186,7 +194,7 @@ function isNeedExpiredAt(doc: {
   return !Number.isNaN(dt.getTime()) && dt.getTime() <= Date.now();
 }
 
-function serializeNeed(
+export function serializeNeed(
   doc: NeedDocument,
   institution?: ApprovedInstitutionSummary,
   donorCoords?: Coordinates | null
@@ -206,6 +214,9 @@ function serializeNeed(
     institution?.location
   );
   const distanceLabel = formatDistanceLabel(distanceKm);
+  const distanceAccuracy = distanceKm === null
+    ? null
+    : institution?.location?.coordinateAccuracy ?? 'EXACT';
 
   const items = Array.isArray(doc.items)
     ? doc.items.map((item) => {
@@ -262,6 +273,8 @@ function serializeNeed(
     area: instArea,
     distanceKm,
     distanceLabel,
+    distanceAccuracy,
+    locationAttribution: institution?.location?.coordinateAttribution ?? null,
     description: doc.description,
     urgency: doc.urgency,
     unit: doc.unit,
@@ -604,6 +617,16 @@ export async function getDonorWorkspaceData(
       : SpecialOccasionRequest.find({ donorId: userId }).sort({ createdAt: -1 }),
   ]);
 
+  await resolveMissingInstitutionCoordinates(
+    institutionDocs as unknown as Array<{
+      _id: { toString(): string };
+      address: ApprovedInstitutionSummary['address'];
+      location: NonNullable<ApprovedInstitutionSummary['location']>;
+      verificationStatus: string;
+      isActive: boolean;
+    }>
+  );
+
   const approvedInstIds = institutionDocs.map((inst) => inst._id);
   const instMap = new Map<string, ApprovedInstitutionSummary>();
   for (const inst of institutionDocs) {
@@ -653,6 +676,10 @@ export async function getDonorWorkspaceData(
       city: inst.address.district ?? inst.address.city,
       distanceKm,
       distanceLabel: formatDistanceLabel(distanceKm),
+      distanceAccuracy: distanceKm === null
+        ? null
+        : summary.location?.coordinateAccuracy ?? 'EXACT',
+      locationAttribution: summary.location?.coordinateAttribution ?? null,
       location:
         isValidCoordinates(summary.location?.latitude, summary.location?.longitude)
           ? {
