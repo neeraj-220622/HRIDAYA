@@ -446,3 +446,106 @@ h3.font-display {
     opacity: 1;
   }
 }
+
+@keyframes hridayaMascotFloat {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+@keyframes hridayaMascotLaugh {
+  0%, 100% {
+    transform: translateY(0) scale(1);
+  }
+  25% {
+    transform: translateY(-4px) scale(1.05);
+  }
+  50% {
+    transform: translateY(0) scale(0.98);
+  }
+  75% {
+    transform: translateY(-3px) scale(1.04);
+  }
+}
+
+@keyframes hridayaMascotListen {
+  0%, 100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.04);
+  }
+}
+
+@keyframes hridayaMascotThink {
+  0%, 100% {
+    transform: rotate(-2deg);
+  }
+  50% {
+    transform: rotate(2deg);
+  }
+}
+
+@keyframes hridayaMascotSpeakMouth {
+  0%, 100% {
+    transform: scaleY(0.7);
+  }
+  50% {
+    transform: scaleY(1.25);
+  }
+}
+
+@keyframes hridayaMascotPulse {
+  0% {
+    transform: scale(0.95);
+    opacity: 0.75;
+  }
+  70% {
+    transform: scale(1.22);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.22);
+    opacity: 0;
+  }
+}
+
+.hridaya-mascot-float {
+  animation: hridayaMascotFloat 3.4s ease-in-out infinite;
+}
+
+.hridaya-mascot-laugh {
+  animation: hridayaMascotLaugh 0.65s ease-in-out 2;
+}
+
+.hridaya-mascot-listen {
+  animation: hridayaMascotListen 1.4s ease-in-out infinite;
+}
+
+.hridaya-mascot-think {
+  animation: hridayaMascotThink 1.8s ease-in-out infinite;
+}
+
+.hridaya-mascot-speak-mouth {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: hridayaMascotSpeakMouth 0.35s ease-in-out infinite;
+}
+
+.hridaya-mascot-pulse {
+  animation: hridayaMascotPulse 1.4s ease-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hridaya-mascot-float,
+  .hridaya-mascot-laugh,
+  .hridaya-mascot-listen,
+  .hridaya-mascot-think,
+  .hridaya-mascot-speak-mouth,
+  .hridaya-mascot-pulse {
+    animation: none !important;
+  }
+}

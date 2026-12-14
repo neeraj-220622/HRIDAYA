@@ -1,5 +1,6 @@
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { AppErrorBoundary } from './components/common/AppErrorBoundary';
+import { AICompanionProvider } from './components/chatbot/chatbot.context';
 import { ToastProvider } from './components/notifications/ToastProvider';
 import { DonorDashboard, DonorOnboardingPage } from './features/donor/d-index';
 import { AdminVerificationPage } from './features/institution/i-AdminVerificationPage';
@@ -32,7 +33,8 @@ export default function App() {
   return (
     <AppErrorBoundary>
       <ToastProvider>
-        <Routes>
+        <AICompanionProvider>
+          <Routes>
       <Route path="/" element={<Home />} />
       <Route path="/register" element={<Register />} />
       <Route path="/verify-email" element={<VerifyEmail />} />
@@ -169,6 +171,7 @@ export default function App() {
 
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
+        </AICompanionProvider>
       </ToastProvider>
     </AppErrorBoundary>
   );

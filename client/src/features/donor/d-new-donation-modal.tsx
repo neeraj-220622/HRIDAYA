@@ -1,4 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useAICompanionContext } from '../../components/chatbot/chatbot.context';
 import {
   AlertCircle,
   ArrowLeft,
@@ -131,6 +132,99 @@ export function NewDonationModal({
   const [directMethod, setDirectMethod] = useState<DeliveryMethod>('DELIVER_BY_DONOR');
   const [directPhotoFile, setDirectPhotoFile] = useState<File | null>(null);
   const [directQuantityError, setDirectQuantityError] = useState<string | undefined>();
+  const aiContext = useAICompanionContext();
+  const {
+    registerForm,
+    syncFormValues,
+    unregisterForm,
+    consumeFormPatch,
+    notifySubmissionConfirmed,
+    pendingPatch,
+  } = aiContext ?? {};
+
+  useEffect(() => {
+    if (!isOpen) {
+      unregisterForm?.('donor_direct_offer');
+      return;
+    }
+    registerForm?.('donor_direct_offer', {
+      directCategory,
+      directItemName,
+      directQuantity: Number(directQuantityInput) || '',
+      directUnit,
+      directMethod,
+      directDescription,
+      note,
+    });
+    return () => {
+      unregisterForm?.('donor_direct_offer');
+    };
+  }, [isOpen, registerForm, unregisterForm]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    syncFormValues?.('donor_direct_offer', {
+      directCategory,
+      directItemName,
+      directQuantity: Number(directQuantityInput) || '',
+      directUnit,
+      directMethod,
+      directDescription,
+      note,
+    });
+  }, [
+    isOpen,
+    directCategory,
+    directItemName,
+    directQuantityInput,
+    directUnit,
+    directMethod,
+    directDescription,
+    note,
+    syncFormValues,
+  ]);
+
+  useEffect(() => {
+    if (!isOpen || !pendingPatch || pendingPatch.formId !== 'donor_direct_offer') {
+      return;
+    }
+    setStep('direct');
+    for (const upd of pendingPatch.updates) {
+      switch (upd.field) {
+        case 'directCategory':
+          if (typeof upd.value === 'string') {
+            setDirectCategory(upd.value as DirectOfferCategory);
+          }
+          break;
+        case 'directItemName':
+          setDirectItemName(String(upd.value ?? ''));
+          break;
+        case 'directQuantity':
+          setDirectQuantityInput(String(upd.value ?? ''));
+          setDirectQuantityError(undefined);
+          break;
+        case 'directUnit':
+          if (typeof upd.value === 'string') {
+            setDirectUnit(upd.value as DirectOfferUnit);
+          }
+          break;
+        case 'directMethod':
+          if (typeof upd.value === 'string') {
+            setDirectMethod(upd.value as DeliveryMethod);
+          }
+          break;
+        case 'directDescription':
+          setDirectDescription(String(upd.value ?? ''));
+          break;
+        case 'note':
+          setNote(String(upd.value ?? ''));
+          break;
+        default:
+          break;
+      }
+    }
+    consumeFormPatch?.('donor_direct_offer', pendingPatch.nonce);
+  }, [isOpen, pendingPatch, consumeFormPatch]);
 
   const selectedNeed =
     openNeeds.find((n) => n.id === selectedNeedId) ?? openNeeds[0] ?? null;
@@ -347,6 +441,10 @@ export function NewDonationModal({
         setDirectDescription('');
         setDirectPhotoFile(null);
         setNote('');
+        notifySubmissionConfirmed?.(
+          'donor_direct_offer',
+          'Your donation offer has been submitted and recorded!'
+        );
         onClose();
       } else {
         setFormError(

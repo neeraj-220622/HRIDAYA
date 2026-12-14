@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useAICompanionContext } from '../../components/chatbot/chatbot.context';
 import {
   AlertCircle,
   Calendar,
@@ -157,6 +158,112 @@ export function NeedForm({
     EligibleRestaurantOption[]
   >([]);
   const [loadingRestaurants, setLoadingRestaurants] = useState(false);
+
+  const aiContext = useAICompanionContext();
+  const {
+    registerForm,
+    syncFormValues,
+    unregisterForm,
+    consumeFormPatch,
+    pendingPatch,
+  } = aiContext ?? {};
+
+  useEffect(() => {
+    if (mode !== 'create') return;
+    registerForm?.('institution_create_need', {
+      title: values.title,
+      description: values.description,
+      urgency: values.urgency,
+      requiredByDate: values.requiredByDate,
+      itemName: items[0]?.itemName ?? '',
+      category: items[0]?.category ?? 'GROCERIES',
+      quantityRequired: Number(items[0]?.quantityRequired) || '',
+      unit: items[0]?.unit ?? 'kg',
+      additionalDetails: values.additionalDetails,
+    });
+    return () => {
+      unregisterForm?.('institution_create_need');
+    };
+  }, [mode, registerForm, unregisterForm]);
+
+  useEffect(() => {
+    if (mode !== 'create') return;
+    syncFormValues?.('institution_create_need', {
+      title: values.title,
+      description: values.description,
+      urgency: values.urgency,
+      requiredByDate: values.requiredByDate,
+      itemName: items[0]?.itemName ?? '',
+      category: items[0]?.category ?? 'GROCERIES',
+      quantityRequired: Number(items[0]?.quantityRequired) || '',
+      unit: items[0]?.unit ?? 'kg',
+      additionalDetails: values.additionalDetails,
+    });
+  }, [mode, values, items, syncFormValues]);
+
+  useEffect(() => {
+    if (
+      mode !== 'create' ||
+      !pendingPatch ||
+      pendingPatch.formId !== 'institution_create_need'
+    ) {
+      return;
+    }
+
+    const nextValues: Partial<NeedFormValues> = {};
+    const nextItemZero: Partial<NeedItemDraft> = {};
+
+    for (const upd of pendingPatch.updates) {
+      switch (upd.field) {
+        case 'title':
+          nextValues.title = String(upd.value ?? '');
+          break;
+        case 'description':
+          nextValues.description = String(upd.value ?? '');
+          break;
+        case 'urgency':
+          if (typeof upd.value === 'string') {
+            nextValues.urgency = upd.value as NeedUrgency;
+          }
+          break;
+        case 'requiredByDate':
+          nextValues.requiredByDate = String(upd.value ?? '');
+          break;
+        case 'additionalDetails':
+          nextValues.additionalDetails = String(upd.value ?? '');
+          break;
+        case 'itemName':
+          nextItemZero.itemName = String(upd.value ?? '');
+          break;
+        case 'category':
+          if (typeof upd.value === 'string') {
+            nextItemZero.category = upd.value as NeedCategory;
+          }
+          break;
+        case 'quantityRequired':
+          nextItemZero.quantityRequired = String(upd.value ?? '');
+          break;
+        case 'unit':
+          if (typeof upd.value === 'string') {
+            nextItemZero.unit = upd.value as NeedUnit;
+          }
+          break;
+        default:
+          break;
+      }
+    }
+
+    if (Object.keys(nextValues).length > 0) {
+      setValues((prev) => ({ ...prev, ...nextValues }));
+    }
+    if (Object.keys(nextItemZero).length > 0) {
+      setItems((prev) =>
+        prev.map((row, idx) => (idx === 0 ? { ...row, ...nextItemZero } : row))
+      );
+    }
+
+    consumeFormPatch?.('institution_create_need', pendingPatch.nonce);
+  }, [mode, pendingPatch, consumeFormPatch]);
 
   useEffect(() => {
     if (!allItemsFood) {
