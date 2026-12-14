@@ -180,7 +180,7 @@ export function DonorHomeSection({
                     <span className="inline-flex items-center gap-1.5">
                       <MapPin className="h-3.5 w-3.5 shrink-0 text-[#B85F38]" aria-hidden="true" />
                       {need.area}, {need.city} ·{' '}
-                      {formatDonorDistance(need.distanceKm, need.distanceLabel)}
+                      {formatDonorDistance(need.distanceKm, need.distanceLabel, need.distanceAccuracy)}
                     </span>
                     <span className="rounded-full bg-[#FCF4EE] px-2.5 py-0.5 text-[11px] font-bold text-[#B85F38]">
                       {need.remainingQuantity} {need.unit} left

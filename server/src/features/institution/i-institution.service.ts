@@ -1120,6 +1120,7 @@ export async function updateInstitutionProfile(
     await requireApprovedInstitutionContext(authenticatedUserId);
 
   const updateFields: Record<string, unknown> = {};
+  const unsetFields: Record<string, 1> = {};
   if (input.description !== undefined) {
     updateFields.description = input.description;
   }
@@ -1149,6 +1150,16 @@ export async function updateInstitutionProfile(
     if (coords) {
       updateFields['location.latitude'] = coords.latitude;
       updateFields['location.longitude'] = coords.longitude;
+      updateFields['location.coordinateAccuracy'] = 'EXACT';
+      updateFields['location.coordinateSource'] = 'MANUAL';
+      updateFields['location.geocodingStatus'] = 'RESOLVED_EXACT';
+      updateFields.geoLocation = {
+        type: 'Point',
+        coordinates: [coords.longitude, coords.latitude],
+      };
+      unsetFields['location.coordinateAttribution'] = 1;
+      unsetFields['location.geocodingAttemptedAt'] = 1;
+      unsetFields['location.geocodingError'] = 1;
     }
   }
 
@@ -1158,7 +1169,10 @@ export async function updateInstitutionProfile(
       isActive: true,
       verificationStatus: 'APPROVED',
     },
-    { $set: updateFields },
+    {
+      $set: updateFields,
+      ...(Object.keys(unsetFields).length ? { $unset: unsetFields } : {}),
+    },
     { new: true, runValidators: true }
   )) as InstitutionRecord | null;
 

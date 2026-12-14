@@ -11,6 +11,8 @@ import type {
   DonorNeedPreview,
   DonorOnboardingProfile,
   DonorOnboardingState,
+  NearbyInstitutionsQuery,
+  NearbyInstitutionsResponse,
   SaveOnboardingPayload,
   SpecialOccasionRequestPreview,
   SubmitDonationDraft,
@@ -30,16 +32,18 @@ export interface DonorWorkspaceSnapshot {
 
 export function formatDonorDistance(
   distanceKm?: number | null,
-  distanceLabel?: string
+  distanceLabel?: string,
+  distanceAccuracy?: 'EXACT' | 'APPROXIMATE' | null
 ): string {
   if (typeof distanceKm === 'number' && Number.isFinite(distanceKm)) {
-    if (distanceLabel && distanceLabel.trim()) {
-      return distanceLabel;
-    }
-    if (distanceKm < 1) {
-      return `${Math.max(1, Math.round(distanceKm * 1000))} m`;
-    }
-    return `${Number(distanceKm.toFixed(1))} km`;
+    const distance = distanceLabel && distanceLabel.trim()
+      ? distanceLabel
+      : distanceKm < 1
+        ? `${Math.max(1, Math.round(distanceKm * 1000))} m`
+        : `${Number(distanceKm.toFixed(1))} km`;
+    return distanceAccuracy === 'APPROXIMATE'
+      ? `Approximately ${distance} away`
+      : `${distance} away`;
   }
   return 'Distance unavailable';
 }
@@ -421,4 +425,38 @@ export async function createOccasionApi(
     data: { occasionRequest: SpecialOccasionRequestPreview };
   }>('/donor/occasions', draft);
   return response.data.data.occasionRequest;
+}
+
+export async function fetchNearbyInstitutionsApi(
+  query: NearbyInstitutionsQuery
+): Promise<NearbyInstitutionsResponse> {
+  const params: Record<string, string | number> = {};
+  if (typeof query.lat === 'number' && typeof query.lng === 'number') {
+    params.lat = query.lat;
+    params.lng = query.lng;
+  }
+  if (query.radiusKm !== undefined) {
+    params.radiusKm = query.radiusKm;
+  }
+  if (query.institutionType) {
+    params.institutionType = query.institutionType;
+  }
+  if (query.search && query.search.trim()) {
+    params.search = query.search.trim();
+  }
+
+  try {
+    const response = await api.get<{ data: NearbyInstitutionsResponse }>(
+      '/donor/institutions/nearby',
+      { params }
+    );
+    return response.data.data;
+  } catch (err) {
+    throw new Error(
+      getDonorApiErrorMessage(
+        err,
+        'Unable to load nearby verified institutions.'
+      )
+    );
+  }
 }

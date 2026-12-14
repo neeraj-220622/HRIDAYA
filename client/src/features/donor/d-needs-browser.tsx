@@ -6,7 +6,6 @@ import {
   Flame,
   Layers,
   MapPin,
-  Navigation,
   PackageOpen,
   Search,
   Sparkles,
@@ -21,7 +20,11 @@ import type {
   SubmitDonationDraft,
 } from './d-donor.types';
 import { NeedDetailPanel } from './d-need-detail-panel';
+import { NearbyInstitutionsBrowser } from './d-nearby-institutions';
+import { DonorLocationControl, type DonorLocationStatus } from './d-location-control';
 import { UrgencyBadge } from './d-status-badge';
+
+type ExploreViewMode = 'needs' | 'nearby';
 
 type InstitutionScopeFilter =
   | 'ALL'
@@ -38,6 +41,8 @@ export interface NeedsBrowserProps {
   onSelectNeed: (need: DonorNeedPreview | null) => void;
   onRefreshNeed?: (needId: string) => Promise<void>;
   onRequestLocation?: () => Promise<void>;
+  locationStatus: DonorLocationStatus;
+  locationError?: string | null;
   onSubmitDonation: (draft: SubmitDonationDraft) => Promise<boolean>;
 }
 
@@ -58,8 +63,11 @@ export function NeedsBrowser({
   onSelectNeed,
   onRefreshNeed,
   onRequestLocation,
+  locationStatus,
+  locationError,
   onSubmitDonation,
 }: NeedsBrowserProps) {
+  const [exploreView, setExploreView] = useState<ExploreViewMode>('needs');
   const [searchTerm, setSearchTerm] = useState('');
   const [institutionScope, setInstitutionScope] =
     useState<InstitutionScopeFilter>('ALL');
@@ -112,25 +120,71 @@ export function NeedsBrowser({
 
   return (
     <section aria-label="Explore institutional needs" className="space-y-6">
-      <ExploreWorkspaceContent
-        searchTerm={searchTerm}
-        onSearchChange={setSearchTerm}
-        institutionScope={institutionScope}
-        onScopeChange={setInstitutionScope}
-        categories={categories}
-        selectedCategory={selectedCategory}
-        onCategoryChange={setSelectedCategory}
-        selectedUrgency={selectedUrgency}
-        onUrgencyChange={setSelectedUrgency}
-        filteredNeeds={filteredNeeds}
-        spotlightNeed={spotlightNeed}
-        activeNeed={selectedNeed}
-        donorName={donorName}
-        donorLocation={donorLocation}
-        onSelectNeed={onSelectNeed}
-        onRefreshNeed={onRefreshNeed}
-        onRequestLocation={onRequestLocation}
-      />
+      <div
+        role="tablist"
+        aria-label="Explore view mode"
+        className="inline-flex rounded-full border border-[#EBD4C6] bg-[#FCF4EE] p-1 shadow-[0_2px_8px_rgba(80,40,20,0.05)]"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={exploreView === 'needs'}
+          onClick={() => setExploreView('needs')}
+          className={`inline-flex cursor-pointer items-center gap-2 rounded-full px-4 py-2 text-xs font-semibold transition-colors ${
+            exploreView === 'needs'
+              ? 'bg-[#3A2016] text-[#FCF4EE]'
+              : 'text-[#6F5044] hover:text-[#2B1A12]'
+          }`}
+        >
+          <PackageOpen className="h-3.5 w-3.5" aria-hidden="true" />
+          All Verified Needs
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={exploreView === 'nearby'}
+          onClick={() => setExploreView('nearby')}
+          className={`inline-flex cursor-pointer items-center gap-2 rounded-full px-4 py-2 text-xs font-semibold transition-colors ${
+            exploreView === 'nearby'
+              ? 'bg-[#3A2016] text-[#FCF4EE]'
+              : 'text-[#6F5044] hover:text-[#2B1A12]'
+          }`}
+        >
+          <Building2 className="h-3.5 w-3.5" aria-hidden="true" />
+          Nearby Institutions
+        </button>
+      </div>
+
+      {exploreView === 'nearby' ? (
+        <NearbyInstitutionsBrowser
+          donorLocation={donorLocation}
+          onSelectNeed={(need) => onSelectNeed(need)}
+          onRequestLocation={onRequestLocation}
+          locationStatus={locationStatus}
+          locationError={locationError}
+        />
+      ) : (
+        <ExploreWorkspaceContent
+          searchTerm={searchTerm}
+          onSearchChange={setSearchTerm}
+          institutionScope={institutionScope}
+          onScopeChange={setInstitutionScope}
+          categories={categories}
+          selectedCategory={selectedCategory}
+          onCategoryChange={setSelectedCategory}
+          selectedUrgency={selectedUrgency}
+          onUrgencyChange={setSelectedUrgency}
+          filteredNeeds={filteredNeeds}
+          spotlightNeed={spotlightNeed}
+          activeNeed={selectedNeed}
+          donorName={donorName}
+          onSelectNeed={onSelectNeed}
+          onRefreshNeed={onRefreshNeed}
+          onRequestLocation={onRequestLocation}
+          locationStatus={locationStatus}
+          locationError={locationError}
+        />
+      )}
 
       {selectedNeed && (
         <FloatingNeedDetailModal
@@ -289,10 +343,11 @@ interface ExploreWorkspaceContentProps {
   spotlightNeed: DonorNeedPreview | null;
   activeNeed: DonorNeedPreview | null;
   donorName: string;
-  donorLocation?: { latitude: number; longitude: number } | null;
   onSelectNeed: (need: DonorNeedPreview | null) => void;
   onRefreshNeed?: (needId: string) => Promise<void>;
   onRequestLocation?: () => Promise<void>;
+  locationStatus: DonorLocationStatus;
+  locationError?: string | null;
 }
 
 function ExploreWorkspaceContent({
@@ -308,10 +363,11 @@ function ExploreWorkspaceContent({
   filteredNeeds,
   spotlightNeed,
   activeNeed,
-  donorLocation,
   onSelectNeed,
   onRefreshNeed,
   onRequestLocation,
+  locationStatus,
+  locationError,
 }: ExploreWorkspaceContentProps) {
   const [locating, setLocating] = useState(false);
 
@@ -320,6 +376,8 @@ function ExploreWorkspaceContent({
     setLocating(true);
     try {
       await onRequestLocation();
+    } catch {
+      // The shared location control renders denied and unavailable states.
     } finally {
       setLocating(false);
     }
@@ -360,22 +418,13 @@ function ExploreWorkspaceContent({
             </div>
 
             {onRequestLocation && (
-              <button
-                type="button"
-                onClick={() => void handleDetectLocation()}
-                disabled={locating}
-                className="inline-flex h-11 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-full border border-[#EBD4C6] bg-[#F6E8DF] px-4 text-xs font-semibold text-[#3A2016] transition-colors hover:border-[#B85F38] hover:bg-[#F2D9C9] disabled:opacity-60"
-                title="Use current location for Haversine distances"
-              >
-                <Navigation className="h-3.5 w-3.5 text-[#B85F38]" aria-hidden="true" />
-                <span>
-                  {locating
-                    ? 'Locating...'
-                    : donorLocation
-                      ? 'Location Active'
-                      : 'Use My Location'}
-                </span>
-              </button>
+              <DonorLocationControl
+                status={locationStatus}
+                errorMessage={locationError}
+                busy={locating}
+                onEnable={() => void handleDetectLocation()}
+                onRefresh={() => void handleDetectLocation()}
+              />
             )}
           </div>
         </div>
@@ -457,9 +506,15 @@ function ExploreWorkspaceContent({
                   {spotlightNeed.area}, {spotlightNeed.city} ·{' '}
                   {formatDonorDistance(
                     spotlightNeed.distanceKm,
-                    spotlightNeed.distanceLabel
+                    spotlightNeed.distanceLabel,
+                    spotlightNeed.distanceAccuracy
                   )}
                 </span>
+                {spotlightNeed.locationAttribution && (
+                  <span className="text-[10px] text-[#F2D9C9]/80">
+                    {spotlightNeed.locationAttribution}
+                  </span>
+                )}
               </div>
               <h3 className="font-display text-2xl leading-snug text-[#FCF4EE] sm:text-3xl">
                 {spotlightNeed.title}
@@ -590,9 +645,14 @@ function ExploreWorkspaceContent({
                         />
                         <span>
                           {need.area}, {need.city} ·{' '}
-                          {formatDonorDistance(need.distanceKm, need.distanceLabel)}
+                          {formatDonorDistance(need.distanceKm, need.distanceLabel, need.distanceAccuracy)}
                         </span>
                       </p>
+                      {need.locationAttribution && (
+                        <p className="pl-5 text-[10px] text-[#8A6A5C]">
+                          {need.locationAttribution}
+                        </p>
+                      )}
                     </div>
                   </div>
 

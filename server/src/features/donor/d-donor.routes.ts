@@ -10,6 +10,7 @@ import {
   getMyCommunities,
   getMyDonations,
   getMyOccasions,
+  getNearbyInstitutions,
   getNeedByIdController,
   getNeeds,
   getOnboarding,
@@ -43,6 +44,7 @@ router.use(authenticate);
 // Scoped workspace snapshot & community-representative supported routes
 router.get('/workspace', donorOrCommunityRep, getWorkspace);
 router.patch('/location', donorOrCommunityRep, patchDonorLocation);
+router.get('/institutions/nearby', donorOrCommunityRep, getNearbyInstitutions);
 
 // Individual Donor Aadhaar KYC onboarding — strictly DONOR only
 router.get('/onboarding', donorOnly, getOnboarding);

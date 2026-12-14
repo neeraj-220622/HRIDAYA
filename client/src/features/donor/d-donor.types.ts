@@ -72,9 +72,49 @@ export interface VerifiedInstitutionPreview {
   residentLabel: string;
   distanceKm?: number | null;
   distanceLabel?: string;
+  distanceAccuracy?: 'EXACT' | 'APPROXIMATE' | null;
+  locationAttribution?: string | null;
   location?: { latitude: number; longitude: number } | null;
   needsSummary: string[];
   verified: boolean;
+}
+
+export type NearbyRadiusKm = 5 | 10 | 25 | 50;
+
+export type NearbySearchMode = 'COORDINATES' | 'LOCALITY';
+
+export interface NearbyInstitutionsQuery {
+  lat?: number;
+  lng?: number;
+  radiusKm?: NearbyRadiusKm;
+  institutionType?: InstitutionType;
+  search?: string;
+}
+
+export interface NearbyInstitutionItem {
+  id: string;
+  name: string;
+  institutionType: InstitutionType;
+  area: string;
+  city: string;
+  district: string;
+  state: string;
+  distanceKm: number | null;
+  distanceLabel: string;
+  distanceAccuracy: 'EXACT' | 'APPROXIMATE' | null;
+  locationAttribution?: string | null;
+  location: { latitude: number; longitude: number } | null;
+  verified: boolean;
+  openNeedsCount: number;
+  openNeeds: DonorNeedPreview[];
+}
+
+export interface NearbyInstitutionsResponse {
+  donorLocation: { latitude: number; longitude: number } | null;
+  radiusKm: NearbyRadiusKm;
+  searchMode: NearbySearchMode;
+  searchQuery: string | null;
+  institutions: NearbyInstitutionItem[];
 }
 
 export interface DonorNeedRequestItemPreview {
@@ -102,6 +142,8 @@ export interface DonorNeedPreview {
   area: string;
   distanceKm?: number | null;
   distanceLabel?: string;
+  distanceAccuracy?: 'EXACT' | 'APPROXIMATE' | null;
+  locationAttribution?: string | null;
   description: string;
   urgency: NeedUrgency;
   unit: string;
