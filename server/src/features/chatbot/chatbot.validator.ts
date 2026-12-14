@@ -8,7 +8,17 @@ export const CHATBOT_ALLOWED_ROLES: readonly UserRole[] = [
   'RESTAURANT_REPRESENTATIVE',
 ] as const;
 
-export const CHATBOT_ACTIONS = ['NONE', 'NAVIGATE', 'SHOW_HELP'] as const;
+export const CHATBOT_ACTIONS = [
+  'ANSWER',
+  'NONE',
+  'NAVIGATE',
+  'FILL_FORM',
+  'UPDATE_FIELD',
+  'ASK_CLARIFICATION',
+  'FORM_READY',
+  'CANCEL_ACTION',
+  'SHOW_HELP',
+] as const;
 export type ChatbotAction = (typeof CHATBOT_ACTIONS)[number];
 
 export const MAX_CHAT_MESSAGE_LENGTH = 1000;
@@ -18,8 +28,23 @@ export const ROLE_ALLOWED_ROUTES: Record<
   'DONOR' | 'COMMUNITY_REPRESENTATIVE' | 'INSTITUTION_REPRESENTATIVE' | 'RESTAURANT_REPRESENTATIVE',
   readonly string[]
 > = {
-  DONOR: ['/donor', '/donor/onboarding'],
-  COMMUNITY_REPRESENTATIVE: ['/donor'],
+  DONOR: [
+    '/donor',
+    '/donor?action=donate',
+    '/donor?tab=explore',
+    '/donor?tab=community',
+    '/donor?tab=giving',
+    '/donor?tab=profile',
+    '/donor/onboarding',
+  ],
+  COMMUNITY_REPRESENTATIVE: [
+    '/donor',
+    '/donor?action=donate',
+    '/donor?tab=explore',
+    '/donor?tab=community',
+    '/donor?tab=giving',
+    '/donor?tab=profile',
+  ],
   INSTITUTION_REPRESENTATIVE: [
     '/institution/dashboard',
     '/institution/requests',
@@ -48,6 +73,15 @@ export const chatHistoryEntrySchema = z.object({
   content: z.string().trim().min(1).max(MAX_CHAT_MESSAGE_LENGTH),
 });
 
+export const chatbotContextSchema = z
+  .object({
+    currentRoute: z.string().trim().max(200).optional(),
+    activeFormId: z.string().trim().max(80).nullable().optional(),
+    formValues: z.record(z.string(), z.unknown()).optional(),
+    manuallyEditedFields: z.array(z.string().trim().max(80)).max(30).optional(),
+  })
+  .optional();
+
 export const postChatbotMessageSchema = z.object({
   message: z
     .string({ required_error: 'Message is required.' })
@@ -64,21 +98,28 @@ export const postChatbotMessageSchema = z.object({
       `Conversation history cannot exceed ${MAX_CHAT_HISTORY_ITEMS} messages.`
     )
     .default([]),
+  context: chatbotContextSchema,
 });
 
 export type PostChatbotMessageInput = z.infer<typeof postChatbotMessageSchema>;
+
+export const fieldUpdateSchema = z.object({
+  field: z.string().trim().min(1).max(80),
+  value: z.union([z.string(), z.number(), z.boolean(), z.null()]),
+});
 
 export const rawModelResponseSchema = z.object({
   reply: z.string().trim().min(1).max(2000),
   action: z.enum(CHATBOT_ACTIONS).default('NONE'),
   route: z.string().trim().nullable().optional(),
+  formId: z.string().trim().nullable().optional(),
+  fieldUpdates: z.array(fieldUpdateSchema).max(20).optional().default([]),
+  missingFields: z.array(z.string().trim().min(1)).max(20).optional().default([]),
 });
 
 export function getAllowedRoutesForRole(role: UserRole): readonly string[] {
-  if (role in ROLE_ALLOWED_ROLES_MAP) {
-    return ROLE_ALLOWED_ROLES_MAP[role as keyof typeof ROLE_ALLOWED_ROLES_MAP];
+  if (role in ROLE_ALLOWED_ROUTES) {
+    return ROLE_ALLOWED_ROUTES[role as keyof typeof ROLE_ALLOWED_ROUTES];
   }
   return [];
 }
-
-const ROLE_ALLOWED_ROLES_MAP = ROLE_ALLOWED_ROUTES;

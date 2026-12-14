@@ -295,4 +295,244 @@ describe('HRIDAYA Chatbot API (/api/chatbot/message)', () => {
     const limitedRes = await postChatbot({ message: 'One more', history: [] }, token);
     assert.equal(limitedRes.status, 429);
   });
+
+  test('11. Supports FILL_FORM autofill, missing-field detection, and progressive filling', async () => {
+    const donorId = new Types.ObjectId();
+    mockAuthUser(donorId, 'DONOR');
+    const token = makeToken(donorId, 'DONOR');
+
+    globalThis.fetch = (async () =>
+      new Response(
+        JSON.stringify({
+          choices: [
+            {
+              message: {
+                content: JSON.stringify({
+                  reply: "I've filled in Rice and 20 kg. What is your pickup location?",
+                  action: 'FILL_FORM',
+                  route: '/donor?action=donate',
+                  formId: 'donor_direct_offer',
+                  fieldUpdates: [
+                    { field: 'directCategory', value: 'FOOD' },
+                    { field: 'directItemName', value: 'Rice' },
+                    { field: 'directQuantity', value: 20 },
+                    { field: 'directUnit', value: 'kg' },
+                  ],
+                  missingFields: ['directMethod'],
+                }),
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )) as typeof fetch;
+
+    const res = await postChatbot(
+      {
+        message: 'I want to donate 20 kg of rice',
+        history: [],
+        context: {
+          currentRoute: '/donor',
+          activeFormId: null,
+          formValues: {},
+        },
+      },
+      token
+    );
+
+    assert.equal(res.status, 200);
+    const data = res.body.data as {
+      action: string;
+      route: string | null;
+      formId: string | null;
+      fieldUpdates: Array<{ field: string; value: unknown }>;
+      missingFields: string[];
+    };
+    assert.equal(data.action, 'FILL_FORM');
+    assert.equal(data.route, '/donor?action=donate');
+    assert.equal(data.formId, 'donor_direct_offer');
+    assert.equal(data.fieldUpdates.length, 4);
+    assert.ok(data.missingFields.includes('directMethod'));
+  });
+
+  test('12. Rejects invalid field values (negative quantity) and protects manual edits during FILL_FORM', async () => {
+    const donorId = new Types.ObjectId();
+    mockAuthUser(donorId, 'DONOR');
+    const token = makeToken(donorId, 'DONOR');
+
+    globalThis.fetch = (async () =>
+      new Response(
+        JSON.stringify({
+          choices: [
+            {
+              message: {
+                content: JSON.stringify({
+                  reply: 'Updated your donation.',
+                  action: 'FILL_FORM',
+                  route: '/donor?action=donate',
+                  formId: 'donor_direct_offer',
+                  fieldUpdates: [
+                    { field: 'directQuantity', value: -10 },
+                    { field: 'directItemName', value: 'Wheat' },
+                    { field: 'directUnit', value: 'kg' },
+                  ],
+                }),
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )) as typeof fetch;
+
+    const res = await postChatbot(
+      {
+        message: 'Donate -10 kg',
+        history: [],
+        context: {
+          currentRoute: '/donor?action=donate',
+          activeFormId: 'donor_direct_offer',
+          formValues: { directItemName: 'Rice' },
+          manuallyEditedFields: ['directItemName'],
+        },
+      },
+      token
+    );
+
+    assert.equal(res.status, 200);
+    const data = res.body.data as {
+      fieldUpdates: Array<{ field: string; value: unknown }>;
+      rejectedFields: Array<{ field: string; reason: string }>;
+    };
+    assert.deepEqual(data.fieldUpdates, [{ field: 'directUnit', value: 'kg' }]);
+    assert.equal(data.rejectedFields.length, 2);
+    assert.equal(data.rejectedFields[0].field, 'directQuantity');
+    assert.equal(data.rejectedFields[1].field, 'directItemName');
+  });
+
+  test('13. Allows UPDATE_FIELD to modify a field and blocks cross-role form access', async () => {
+    const donorId = new Types.ObjectId();
+    mockAuthUser(donorId, 'DONOR');
+    const token = makeToken(donorId, 'DONOR');
+
+    // Donor attempting to fill institution_create_need is blocked
+    globalThis.fetch = (async () =>
+      new Response(
+        JSON.stringify({
+          choices: [
+            {
+              message: {
+                content: JSON.stringify({
+                  reply: 'Attempting institution need.',
+                  action: 'FILL_FORM',
+                  route: '/institution/requests/new',
+                  formId: 'institution_create_need',
+                  fieldUpdates: [{ field: 'title', value: 'Rice Need' }],
+                }),
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )) as typeof fetch;
+
+    const blockedRes = await postChatbot(
+      { message: 'Create an institution need', history: [] },
+      token
+    );
+    assert.equal(blockedRes.status, 200);
+    const blockedData = blockedRes.body.data as {
+      action: string;
+      route: string | null;
+      formId: string | null;
+      fieldUpdates: unknown[];
+    };
+    assert.equal(blockedData.route, null);
+    assert.equal(blockedData.formId, null);
+    assert.equal(blockedData.fieldUpdates.length, 0);
+
+    // Explicit UPDATE_FIELD on donor_direct_offer updates quantity
+    globalThis.fetch = (async () =>
+      new Response(
+        JSON.stringify({
+          choices: [
+            {
+              message: {
+                content: JSON.stringify({
+                  reply: 'Changed quantity to 25 kg.',
+                  action: 'UPDATE_FIELD',
+                  formId: 'donor_direct_offer',
+                  fieldUpdates: [{ field: 'directQuantity', value: 25 }],
+                }),
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )) as typeof fetch;
+
+    const updateRes = await postChatbot(
+      {
+        message: 'Change quantity to 25 kg',
+        history: [],
+        context: {
+          currentRoute: '/donor?action=donate',
+          activeFormId: 'donor_direct_offer',
+          formValues: { directItemName: 'Rice', directQuantity: 20, directUnit: 'kg' },
+          manuallyEditedFields: ['directQuantity'],
+        },
+      },
+      token
+    );
+    assert.equal(updateRes.status, 200);
+    const updateData = updateRes.body.data as {
+      action: string;
+      fieldUpdates: Array<{ field: string; value: unknown }>;
+    };
+    assert.equal(updateData.action, 'UPDATE_FIELD');
+    assert.deepEqual(updateData.fieldUpdates, [{ field: 'directQuantity', value: 25 }]);
+  });
+
+  test('14. Supports CANCEL_ACTION without returning field updates', async () => {
+    const donorId = new Types.ObjectId();
+    mockAuthUser(donorId, 'DONOR');
+    const token = makeToken(donorId, 'DONOR');
+
+    globalThis.fetch = (async () =>
+      new Response(
+        JSON.stringify({
+          choices: [
+            {
+              message: {
+                content: JSON.stringify({
+                  reply: 'Cancelled the form autofill session.',
+                  action: 'CANCEL_ACTION',
+                  formId: 'donor_direct_offer',
+                  fieldUpdates: [{ field: 'directQuantity', value: 99 }],
+                }),
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )) as typeof fetch;
+
+    const res = await postChatbot(
+      {
+        message: 'Cancel this form',
+        history: [],
+        context: {
+          currentRoute: '/donor?action=donate',
+          activeFormId: 'donor_direct_offer',
+        },
+      },
+      token
+    );
+    assert.equal(res.status, 200);
+    const data = res.body.data as {
+      action: string;
+      fieldUpdates: unknown[];
+    };
+    assert.equal(data.action, 'CANCEL_ACTION');
+    assert.equal(data.fieldUpdates.length, 0);
+  });
 });

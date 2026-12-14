@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { ArrowRight, Loader2, Square, Volume2 } from 'lucide-react';
+import { ArrowRight, CheckCircle2, Loader2, Square, Volume2 } from 'lucide-react';
 import type { UserRole } from '../../types/auth';
 import { SuggestedQuestions } from './SuggestedQuestions';
 import type { ChatMessage } from './chatbot.types';
@@ -41,6 +41,9 @@ export function ChatMessages({
     <div className="flex-1 space-y-3 overflow-y-auto px-3.5 py-3 text-xs">
       {messages.map((msg) => {
         const isUser = msg.role === 'user';
+        const filledCount = msg.fieldUpdates?.length ?? 0;
+        const missingCount = msg.missingFields?.length ?? 0;
+
         return (
           <div
             key={msg.id}
@@ -57,13 +60,33 @@ export function ChatMessages({
             >
               <p className="whitespace-pre-wrap break-words">{msg.content}</p>
 
-              {!isUser && msg.action === 'NAVIGATE' && msg.route && (
+              {!isUser && filledCount > 0 && (
+                <div className="mt-2 flex flex-wrap gap-1">
+                  {msg.fieldUpdates!.map((upd) => (
+                    <span
+                      key={upd.field}
+                      className="inline-flex items-center gap-1 rounded-full border border-[#2D6A4F]/30 bg-[#E6F4EA] px-2 py-0.5 text-[10px] font-semibold text-[#1E4620]"
+                    >
+                      <CheckCircle2 className="h-2.5 w-2.5" aria-hidden="true" />
+                      {upd.field}: {String(upd.value ?? 'cleared')}
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              {!isUser && msg.formId && missingCount === 0 && msg.action === 'FORM_READY' && (
+                <p className="mt-1.5 text-[10px] font-semibold text-[#1E4620]">
+                  Form is ready for your review. Click Submit on the form to confirm.
+                </p>
+              )}
+
+              {!isUser && msg.route && (
                 <button
                   type="button"
                   onClick={() => onNavigateRoute(msg.route!)}
                   className="mt-2 inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-[#B85F38] px-3 py-1 text-[11px] font-semibold text-[#FCF4EE] transition-colors hover:bg-[#3A2016]"
                 >
-                  <span>Go to {msg.route}</span>
+                  <span>Open page</span>
                   <ArrowRight className="h-3 w-3" aria-hidden="true" />
                 </button>
               )}

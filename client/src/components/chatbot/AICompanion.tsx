@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { ChatWindow } from './ChatWindow';
 import { Mascot } from './Mascot';
+import { useAICompanionContext } from './chatbot.context';
 import {
   extractChatbotErrorMessage,
   sendChatbotMessage,
@@ -17,7 +18,7 @@ import { useSpeechRecognition } from './useSpeechRecognition';
 import { useSpeechSynthesis } from './useSpeechSynthesis';
 
 const WELCOME_MESSAGE =
-  "Hi! I'm your HRIDAYA companion. How can I help you today?";
+  "Hi! I'm your HRIDAYA companion. I can open pages, fill forms with you, and answer questions in English, Telugu, or Hindi.";
 const INACTIVITY_SLEEP_MS = 60_000;
 
 function createWelcomeMessages(): ChatMessage[] {
@@ -41,6 +42,8 @@ function isGreetingOrFriendlySuccess(userText: string): boolean {
 export function AICompanion() {
   const { user, isAuthenticated, logout } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
+  const aiContext = useAICompanionContext();
 
   const storageKey = useMemo(
     () => (user?.id ? `hridaya_ai_chat_${user.id}` : null),
@@ -87,6 +90,22 @@ export function AICompanion() {
     }
   }, [messages, storageKey]);
 
+  // Listen for backend-confirmed form submissions
+  useEffect(() => {
+    if (!aiContext?.submissionConfirmation) return;
+    const { message, nonce } = aiContext.submissionConfirmation;
+    setMessages((prev) => [
+      ...prev,
+      {
+        id: `sub-${nonce}`,
+        role: 'assistant',
+        content: message,
+        timestamp: new Date().toISOString(),
+      },
+    ]);
+    aiContext.clearSubmissionConfirmation();
+  }, [aiContext]);
+
   const speechSynth = useSpeechSynthesis(language);
   const speechRec = useSpeechRecognition({
     language,
@@ -128,7 +147,6 @@ export function AICompanion() {
     };
   }, []);
 
-  // Priority expression resolution
   const activeExpression: MascotExpression = speechRec.isListening
     ? 'LISTENING'
     : isThinking
@@ -167,6 +185,7 @@ export function AICompanion() {
 
   const handleClearConversation = () => {
     speechSynth.stopSpeaking();
+    aiContext?.cancelAutofillSession();
     const fresh = createWelcomeMessages();
     setMessages(fresh);
     if (storageKey) {
@@ -205,11 +224,34 @@ export function AICompanion() {
     setIsThinking(true);
     setBaseExpression('IDLE');
 
+    const currentRoute = `${location.pathname}${location.search}`;
+
     try {
       const data = await sendChatbotMessage({
         message: trimmed,
         history: historyForBackend,
+        context: {
+          currentRoute,
+          activeFormId: aiContext?.activeFormId ?? null,
+          formValues: aiContext?.formValues ?? {},
+          manuallyEditedFields: aiContext?.manuallyEditedFields ?? [],
+        },
       });
+
+      if (data.action === 'CANCEL_ACTION') {
+        aiContext?.cancelAutofillSession();
+      } else {
+        if (data.formId && data.fieldUpdates?.length > 0) {
+          aiContext?.queueFormPatch(data.formId, data.fieldUpdates);
+        }
+        if (
+          data.route &&
+          data.route !== currentRoute &&
+          ['NAVIGATE', 'FILL_FORM', 'FORM_READY'].includes(data.action)
+        ) {
+          navigate(data.route);
+        }
+      }
 
       const assistantMsg: ChatMessage = {
         id: `a-${Date.now()}`,
@@ -217,6 +259,9 @@ export function AICompanion() {
         content: data.reply,
         action: data.action,
         route: data.route,
+        formId: data.formId,
+        fieldUpdates: data.fieldUpdates,
+        missingFields: data.missingFields,
         timestamp: new Date().toISOString(),
       };
       setMessages((prev) => [...prev, assistantMsg]);

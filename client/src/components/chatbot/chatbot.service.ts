@@ -1,6 +1,10 @@
 import axios from 'axios';
 import api from '../../services/api';
-import type { ChatHistoryEntry, ChatbotApiResponse } from './chatbot.types';
+import type {
+  ChatHistoryEntry,
+  ChatbotApiResponse,
+  ChatbotContextPayload,
+} from './chatbot.types';
 
 export const CHATBOT_UNAVAILABLE_FALLBACK =
   "I'm having trouble connecting right now. You can still navigate HRIDAYA using the normal dashboard.";
@@ -8,6 +12,7 @@ export const CHATBOT_UNAVAILABLE_FALLBACK =
 export async function sendChatbotMessage(params: {
   message: string;
   history: ChatHistoryEntry[];
+  context?: ChatbotContextPayload;
 }): Promise<ChatbotApiResponse> {
   const response = await api.post<{
     success: boolean;

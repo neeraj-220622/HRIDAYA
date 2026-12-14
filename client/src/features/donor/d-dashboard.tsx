@@ -64,6 +64,7 @@ export function DonorDashboard() {
     const needParam = searchParams.get('needId');
     if (donationParam) return 'giving';
     if (needParam) return 'explore';
+
     if (
       tabParam === 'home' ||
       tabParam === 'explore' ||
@@ -128,11 +129,13 @@ export function DonorDashboard() {
     const tabParam = searchParams.get('tab');
     const donationParam = searchParams.get('donationId');
     const needParam = searchParams.get('needId');
+    const actionParam = searchParams.get('action');
 
     if (
       !tabParam &&
       !donationParam &&
       !needParam &&
+      !actionParam &&
       notificationNonce === undefined
     ) {
       return;
@@ -184,6 +187,16 @@ export function DonorDashboard() {
         .catch(() => {
           // Keep existing snapshot if single-record fetch fails
         });
+      return;
+    }
+
+    if (actionParam === 'donate') {
+      setIsNewDonationModalOpen(true);
+      return;
+    }
+
+    if (actionParam === 'donate') {
+      setIsNewDonationModalOpen(true);
       return;
     }
 

@@ -2,6 +2,13 @@ import { env } from '../../config/env';
 import { AppError } from '../../middleware/error.middleware';
 import { UserRole } from '../../models/user.model';
 import {
+  computeMissingRequiredFields,
+  getFormDefinitionForRole,
+  getFormsForRole,
+  ValidatedFieldUpdate,
+  validateProposedFieldUpdates,
+} from './chatbot.formRegistry';
+import {
   ChatbotAction,
   getAllowedRoutesForRole,
   PostChatbotMessageInput,
@@ -12,6 +19,10 @@ export interface ChatbotReplyData {
   reply: string;
   action: ChatbotAction;
   route: string | null;
+  formId: string | null;
+  fieldUpdates: ValidatedFieldUpdate[];
+  missingFields: string[];
+  rejectedFields: Array<{ field: string; reason: string }>;
 }
 
 const GROQ_CHAT_COMPLETIONS_URL =
@@ -25,13 +36,13 @@ const FALLBACK_UNAVAILABLE_MESSAGE =
 
 const ROLE_GUIDANCE: Record<string, string> = {
   DONOR:
-    'The user is an authenticated DONOR. They can browse verified institutional needs, make donations, track their contributions, join community drives, and use Celebrate with Purpose on /donor (and complete onboarding at /donor/onboarding if needed).',
+    'Authenticated DONOR. Routes: /donor (home), /donor?action=donate (open donation form), /donor?tab=explore (browse verified institution needs & Celebrate with Purpose), /donor?tab=community (community drives), /donor?tab=giving (track my donations), /donor?tab=profile (my profile), /donor/onboarding.',
   COMMUNITY_REPRESENTATIVE:
-    'The user is an authenticated COMMUNITY_REPRESENTATIVE. They can coordinate community drives, browse verified institutional needs, make group donations, and track contributions on /donor.',
+    'Authenticated COMMUNITY_REPRESENTATIVE. Routes: /donor (home), /donor?action=donate (open donation form), /donor?tab=explore (browse verified institution needs), /donor?tab=community (community drives), /donor?tab=giving (track donations), /donor?tab=profile.',
   INSTITUTION_REPRESENTATIVE:
-    'The user is an authenticated INSTITUTION_REPRESENTATIVE. They can view their verification status (/institution/pending), manage dashboard (/institution/dashboard), publish and manage needs (/institution/requests, /institution/requests/new), review incoming donor contributions (/institution/donations), review eligible restaurant food offers (/institution/offers), view fulfilment history (/institution/history), and update their profile (/institution/profile).',
+    'Authenticated INSTITUTION_REPRESENTATIVE. Routes: /institution/dashboard, /institution/requests, /institution/requests/new (create a new need/requirement), /institution/donations (incoming donor contributions), /institution/offers (restaurant food offers), /institution/history, /institution/profile, /institution/pending.',
   RESTAURANT_REPRESENTATIVE:
-    'The user is an authenticated RESTAURANT_REPRESENTATIVE. They can view their dashboard (/restaurant), explore institution food requests (/restaurant/explore, /restaurant/search), publish surplus food offers (/restaurant/offers/new), track active donations and deliveries (/restaurant/donations, /restaurant/updates), view history (/restaurant/history), and manage their restaurant profile (/restaurant/profile) or verification status (/restaurant/status).',
+    'Authenticated RESTAURANT_REPRESENTATIVE. Routes: /restaurant, /restaurant/explore, /restaurant/search, /restaurant/offers/new (publish surplus food offer), /restaurant/donations, /restaurant/history, /restaurant/updates, /restaurant/profile, /restaurant/status.',
 };
 
 const userRequestTimestamps = new Map<string, number[]>();
@@ -60,52 +71,100 @@ export function enforceChatbotRateLimit(
   userRequestTimestamps.set(userId, recent);
 }
 
-function buildSystemInstruction(role: UserRole): string {
+function formatFormsMetadataForPrompt(role: UserRole): string {
+  const forms = getFormsForRole(role);
+  if (forms.length === 0) return 'No autofill forms available for this role.';
+
+  return forms
+    .map((form) => {
+      const fieldsText = form.fields
+        .map((f) => {
+          const req = f.required
+            ? 'REQUIRED'
+            : f.requiredWhen
+              ? `REQUIRED_WHEN(${f.requiredWhen.field} in [${f.requiredWhen.inValues.join(',')}])`
+              : 'OPTIONAL';
+          const opts = f.options ? ` options=[${f.options.join(', ')}]` : '';
+          return `  - ${f.id} (${f.label}, ${f.type}, ${req}${opts})`;
+        })
+        .join('\n');
+      return `Form "${form.formId}" (${form.title}, route: ${form.route}):\n${fieldsText}`;
+    })
+    .join('\n\n');
+}
+
+function buildSystemInstruction(
+  role: UserRole,
+  context?: PostChatbotMessageInput['context']
+): string {
   const allowedRoutes = getAllowedRoutesForRole(role);
   const roleContext =
     ROLE_GUIDANCE[role] ??
     'The user is an authenticated HRIDAYA user. Provide general platform navigation help.';
+  const formsMetadata = formatFormsMetadataForPrompt(role);
+
+  const activeFormDef = getFormDefinitionForRole(context?.activeFormId, role);
+  const currentValues = context?.formValues ?? {};
+  const missingNow = activeFormDef
+    ? computeMissingRequiredFields(activeFormDef, currentValues)
+    : [];
+
+  const contextSection = [
+    `Current route: ${context?.currentRoute ?? 'unknown'}`,
+    `Active formId: ${activeFormDef ? activeFormDef.formId : 'none'}`,
+    activeFormDef
+      ? `Current form values: ${JSON.stringify(currentValues)}`
+      : null,
+    activeFormDef && context?.manuallyEditedFields?.length
+      ? `Manually edited fields (do NOT overwrite unless user explicitly asks to change them): ${context.manuallyEditedFields.join(', ')}`
+      : null,
+    activeFormDef
+      ? `Currently missing required fields: ${missingNow.length > 0 ? missingNow.join(', ') : 'NONE (all required fields filled)'}`
+      : null,
+  ]
+    .filter(Boolean)
+    .join('\n');
 
   return [
     'You are the HRIDAYA AI Assistant.',
     '',
     'HRIDAYA is a needs-driven donation and resource coordination platform connecting donors, community groups, restaurants, verified orphanages and verified old-age homes.',
     '',
-    'Your job is to help authenticated users understand and navigate the HRIDAYA platform.',
+    'Your job is to help authenticated users navigate HRIDAYA, fill forms conversationally, ask for missing required fields, and update specific fields on request.',
     '',
     `Current user role: ${role}`,
     `Role context: ${roleContext}`,
     `Approved routes for this role: ${allowedRoutes.join(', ') || 'None'}`,
     '',
+    'Supported Forms Registry:',
+    formsMetadata,
+    '',
+    'Live Session Context:',
+    contextSection,
+    '',
     'Rules:',
-    '1. Respond in the language used by the user.',
-    '2. Support English, Telugu and Hindi.',
-    '3. Use simple, friendly language.',
-    "4. Understand the authenticated user's role.",
-    '5. Give relevant role-specific guidance.',
-    '6. Do not invent institutions, needs, donations or transactions.',
-    '7. Do not claim an action has been completed unless the backend confirms it.',
-    '8. Never approve an institution or confirm a donation.',
-    '9. Suggest only approved application routes and actions.',
-    "10. If a question is outside HRIDAYA's scope, politely explain your limitation.",
-    '11. Never expose private user or institution information.',
-    '12. Prefer concise answers.',
+    '1. Respond in the language used by the user (English, Telugu, or Hindi).',
+    '2. Use simple, friendly, concise language.',
+    '3. Only suggest approved routes and forms allowed for this role. If the user asks for an admin, field-officer, or unauthorized feature, politely explain they do not have access and use action="ANSWER".',
+    '4. When the user wants to open a page (e.g. "show my donations", "open create need"), set action="NAVIGATE" and route to the exact approved route.',
+    '5. When the user describes something to submit (e.g. "donate 20 kg of rice"), set action="FILL_FORM", formId to the matching form, route to that form route, and fieldUpdates to ONLY the fields clearly stated by the user. Never invent values or arbitrary defaults for missing required fields.',
+    '6. When the user asks to change/modify/remove a previously filled field (e.g. "change quantity to 25 kg"), set action="UPDATE_FIELD", formId to the active form, and fieldUpdates to ONLY the modified field(s). Preserve all other fields.',
+    '7. If a modification request is ambiguous (e.g. "change it"), set action="ASK_CLARIFICATION" and ask which field they want to change.',
+    '8. If the user asks to cancel autofill ("cancel", "cancel this form"), set action="CANCEL_ACTION" and fieldUpdates=[].',
+    '9. NEVER claim a donation, food offer, or need has been submitted/saved. The user must click Submit themselves. If all required fields are filled, set action="FORM_READY" (or "FILL_FORM") and tell the user the form is ready for review.',
+    '10. If a value is invalid (e.g. negative quantity), explain why and do not include it in fieldUpdates.',
     '',
     'Return ONLY a valid JSON object with this exact shape:',
-    '{"reply": "<concise helpful answer>", "action": "NONE" | "NAVIGATE" | "SHOW_HELP", "route": "<one approved route from the list above or null>"}',
+    '{"reply": "<concise helpful answer>", "action": "ANSWER" | "NONE" | "NAVIGATE" | "FILL_FORM" | "UPDATE_FIELD" | "ASK_CLARIFICATION" | "FORM_READY" | "CANCEL_ACTION" | "SHOW_HELP", "route": "<approved route or null>", "formId": "<formId or null>", "fieldUpdates": [{"field": "<fieldId>", "value": "<string|number|boolean|null>"}], "missingFields": ["<fieldId>"]}',
   ].join('\n');
 }
 
 export function sanitizeAndValidateModelOutput(
   rawText: string,
-  role: UserRole
+  role: UserRole,
+  context?: PostChatbotMessageInput['context']
 ): ChatbotReplyData {
-  // Strip optional <think>...</think> blocks emitted by reasoning models before JSON
-  const cleaned = rawText
-    .replace(/<think>[\s\S]*?<\/think>/gi, '')
-    .trim();
-
-  // Extract JSON object if wrapped in markdown code fences
+  const cleaned = rawText.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
   const fenceMatch = cleaned.match(/```(?:json)?\s*([\s\S]*?)```/i);
   const candidateJson = (fenceMatch ? fenceMatch[1] : cleaned).trim();
 
@@ -134,18 +193,61 @@ export function sanitizeAndValidateModelOutput(
   const isRouteAllowed =
     requestedRoute !== null && allowedRoutes.includes(requestedRoute);
 
-  if (validated.data.action === 'NAVIGATE' && !isRouteAllowed) {
-    return {
-      reply: validated.data.reply,
-      action: 'NONE',
-      route: null,
+  const effectiveFormId =
+    validated.data.formId?.trim() || context?.activeFormId || null;
+  const formDef = getFormDefinitionForRole(effectiveFormId, role);
+
+  let fieldUpdates: ValidatedFieldUpdate[] = [];
+  let rejectedFields: Array<{ field: string; reason: string }> = [];
+  let missingFields: string[] = [];
+
+  if (formDef && validated.data.action !== 'CANCEL_ACTION') {
+    const validation = validateProposedFieldUpdates({
+      formDef,
+      updates: validated.data.fieldUpdates ?? [],
+      manuallyEditedFields: context?.manuallyEditedFields,
+      allowOverwriteManual: validated.data.action === 'UPDATE_FIELD',
+    });
+    fieldUpdates = validation.accepted;
+    rejectedFields = validation.rejected;
+
+    const mergedValues: Record<string, unknown> = {
+      ...(context?.formValues ?? {}),
     };
+    for (const upd of fieldUpdates) {
+      mergedValues[upd.field] = upd.value;
+    }
+    missingFields = computeMissingRequiredFields(formDef, mergedValues);
+  }
+
+  let finalAction: ChatbotAction = validated.data.action;
+  let finalRoute: string | null = isRouteAllowed ? requestedRoute : null;
+
+  if (finalAction === 'NAVIGATE' && !finalRoute) {
+    finalAction = 'NONE';
+  }
+
+  if (
+    (finalAction === 'FILL_FORM' || finalAction === 'UPDATE_FIELD') &&
+    !formDef
+  ) {
+    finalAction = finalRoute ? 'NAVIGATE' : 'ANSWER';
+    fieldUpdates = [];
+    missingFields = [];
+  }
+
+  if (finalAction === 'FILL_FORM' && !finalRoute && formDef) {
+    finalRoute = formDef.route;
   }
 
   return {
     reply: validated.data.reply,
-    action: validated.data.action,
-    route: isRouteAllowed ? requestedRoute : null,
+    action: finalAction,
+    route: finalRoute,
+    formId: formDef ? formDef.formId : null,
+    fieldUpdates,
+    missingFields,
+    rejectedFields,
   };
 }
 
@@ -154,7 +256,8 @@ async function requestGroqCompletion(params: {
   timeoutMs: number;
 }): Promise<string> {
   const apiKey = process.env.GROQ_API_KEY?.trim() || env.GROQ_API_KEY;
-  const model = process.env.GROQ_MODEL?.trim() || env.GROQ_MODEL || 'qwen/qwen3-32b';
+  const model =
+    process.env.GROQ_MODEL?.trim() || env.GROQ_MODEL || 'qwen/qwen3-32b';
 
   if (!apiKey) {
     throw new AppError(
@@ -181,8 +284,8 @@ async function requestGroqCompletion(params: {
         body: JSON.stringify({
           model,
           messages: params.messages,
-          temperature: 0.3,
-          max_tokens: 512,
+          temperature: 0.25,
+          max_tokens: 700,
           response_format: { type: 'json_object' },
         }),
         signal: controller.signal,
@@ -248,7 +351,10 @@ export async function generateChatbotReply(params: {
 }): Promise<ChatbotReplyData> {
   enforceChatbotRateLimit(params.userId);
 
-  const systemInstruction = buildSystemInstruction(params.role);
+  const systemInstruction = buildSystemInstruction(
+    params.role,
+    params.input.context
+  );
   const messages: Array<{
     role: 'system' | 'user' | 'assistant';
     content: string;
@@ -266,5 +372,9 @@ export async function generateChatbotReply(params: {
     timeoutMs: params.timeoutMs ?? DEFAULT_GROQ_TIMEOUT_MS,
   });
 
-  return sanitizeAndValidateModelOutput(rawContent, params.role);
+  return sanitizeAndValidateModelOutput(
+    rawContent,
+    params.role,
+    params.input.context
+  );
 }
