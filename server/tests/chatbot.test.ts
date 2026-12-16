@@ -202,7 +202,7 @@ describe('HRIDAYA Chatbot API (/api/chatbot/message)', () => {
       )) as typeof fetch;
 
     const res = await postChatbot(
-      { message: 'Hello', history: [] },
+      { message: 'What eligibility requirements apply?', history: [] },
       makeToken(donorId, 'DONOR')
     );
     assert.equal(res.status, 502);
@@ -241,8 +241,9 @@ describe('HRIDAYA Chatbot API (/api/chatbot/message)', () => {
       action: string;
       route: string | null;
     };
-    assert.equal(data.action, 'NONE');
+    assert.equal(data.action, 'ANSWER');
     assert.equal(data.route, null);
+    assert.match(data.reply, /cannot open that page/i);
   });
 
   test('9. Sends role-specific system context to Groq', async () => {

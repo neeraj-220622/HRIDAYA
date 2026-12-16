@@ -3,6 +3,7 @@ import { ArrowRight, Bell, CheckCheck } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useNotifications } from '../../hooks/useNotifications';
 import { resolveNotificationDestination } from '../../utils/notificationDestination';
+import { useAICompanionContext } from '../chatbot/chatbot.context';
 
 function formatRelativeTime(isoDate: string): string {
   const diffSec = Math.max(
@@ -29,8 +30,19 @@ export function NotificationBell({ className = '' }: { className?: string }) {
     refreshNotifications,
   } = useNotifications();
   const navigate = useNavigate();
+  const aiContext = useAICompanionContext();
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const lastTriggerRef = useRef(0);
+
+  useEffect(() => {
+    const nonce = aiContext?.notificationsOpenNonce ?? 0;
+    if (nonce > 0 && nonce !== lastTriggerRef.current) {
+      lastTriggerRef.current = nonce;
+      setOpen(true);
+      void refreshNotifications();
+    }
+  }, [aiContext?.notificationsOpenNonce, refreshNotifications]);
 
   useEffect(() => {
     if (!open) return;

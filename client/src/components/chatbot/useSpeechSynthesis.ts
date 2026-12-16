@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
-import type { SpeechLanguage } from './chatbot.types';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import type { SpeechLanguage, VoiceOutputCapability } from './chatbot.types';
 
 function selectVoiceForLanguage(
   voices: SpeechSynthesisVoice[],
@@ -44,24 +44,34 @@ export function useSpeechSynthesis(language: SpeechLanguage) {
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>(() =>
     isSupported ? window.speechSynthesis.getVoices() : []
   );
+  const [voicesSettled, setVoicesSettled] = useState<boolean>(() =>
+    !isSupported || window.speechSynthesis.getVoices().length > 0
+  );
   const [isSpeaking, setIsSpeaking] = useState(false);
+  const [speechError, setSpeechError] = useState<string | null>(null);
   const [isMuted, setIsMuted] = useState(false);
   const [autoSpeak, setAutoSpeak] = useState(false);
 
   useEffect(() => {
-    if (!isSupported) return;
+    if (!isSupported) {
+      setVoicesSettled(true);
+      return;
+    }
 
     const refreshVoices = () => {
-      setVoices(window.speechSynthesis.getVoices());
+      const next = window.speechSynthesis.getVoices();
+      setVoices(next);
+      if (next.length > 0) {
+        setVoicesSettled(true);
+      }
     };
 
     refreshVoices();
+    const timer = window.setTimeout(() => setVoicesSettled(true), 1200);
     window.speechSynthesis.addEventListener('voiceschanged', refreshVoices);
     return () => {
-      window.speechSynthesis.removeEventListener(
-        'voiceschanged',
-        refreshVoices
-      );
+      window.clearTimeout(timer);
+      window.speechSynthesis.removeEventListener('voiceschanged', refreshVoices);
     };
   }, [isSupported]);
 
@@ -75,9 +85,54 @@ export function useSpeechSynthesis(language: SpeechLanguage) {
     setIsSpeaking(false);
   }, [isSupported]);
 
+  const matchedVoice = useMemo(
+    () => selectVoiceForLanguage(voices, language),
+    [voices, language]
+  );
+
+  const outputCapability = useMemo<VoiceOutputCapability>(() => {
+    const langLabel =
+      language === 'te-IN' ? 'Telugu' : language === 'hi-IN' ? 'Hindi' : 'English';
+    if (!isSupported) {
+      return {
+        available: false,
+        loading: false,
+        voiceName: null,
+        label: `${langLabel} Spoken Response: Unavailable`,
+        detail: 'Speech synthesis is unsupported in this browser. Replies stay readable as text.',
+      };
+    }
+    if (!voicesSettled && voices.length === 0) {
+      return {
+        available: false,
+        loading: true,
+        voiceName: null,
+        label: `${langLabel} Spoken Response: Checking voices...`,
+        detail: 'Waiting for browser voices to finish loading.',
+      };
+    }
+    if (!matchedVoice) {
+      return {
+        available: false,
+        loading: false,
+        voiceName: null,
+        label: `${langLabel} Spoken Response: Unavailable`,
+        detail: `No ${langLabel} TTS voice is installed on this browser/OS. Text replies remain active.`,
+      };
+    }
+    return {
+      available: true,
+      loading: false,
+      voiceName: matchedVoice.name,
+      label: `${langLabel} Spoken Response: Ready`,
+      detail: `Using voice: ${matchedVoice.name}`,
+    };
+  }, [isSupported, language, matchedVoice, voices.length, voicesSettled]);
+
   const speak = useCallback(
     (text: string) => {
       if (!isSupported || isMuted || !text.trim()) return;
+      setSpeechError(null);
       try {
         window.speechSynthesis.cancel();
         const utterance = new SpeechSynthesisUtterance(text);
@@ -85,18 +140,35 @@ export function useSpeechSynthesis(language: SpeechLanguage) {
 
         const currentVoices =
           voices.length > 0 ? voices : window.speechSynthesis.getVoices();
-        const matchedVoice = selectVoiceForLanguage(currentVoices, language);
-        if (matchedVoice) {
-          utterance.voice = matchedVoice;
+        const activeVoice = selectVoiceForLanguage(currentVoices, language);
+        if (!activeVoice) {
+          const languageName = language.startsWith('te')
+            ? 'Telugu'
+            : language.startsWith('hi')
+              ? 'Hindi'
+              : 'English';
+          setSpeechError(
+            `No ${languageName} spoken voice is available on this device. Your ${languageName} text reply remains visible.`
+          );
+          return;
         }
+        utterance.voice = activeVoice;
 
         utterance.onstart = () => setIsSpeaking(true);
         utterance.onend = () => setIsSpeaking(false);
-        utterance.onerror = () => setIsSpeaking(false);
+        utterance.onerror = () => {
+          setIsSpeaking(false);
+          setSpeechError(
+            'Speech playback failed. You can continue with typed messages.'
+          );
+        };
 
         window.speechSynthesis.speak(utterance);
       } catch {
         setIsSpeaking(false);
+        setSpeechError(
+          'Speech playback failed. You can continue with typed messages.'
+        );
       }
     },
     [isMuted, isSupported, language, voices]
@@ -127,6 +199,9 @@ export function useSpeechSynthesis(language: SpeechLanguage) {
   return {
     isSupported,
     isSpeaking,
+    speechError,
+    outputCapability,
+    clearSpeechError: () => setSpeechError(null),
     isMuted,
     autoSpeak,
     setAutoSpeak,

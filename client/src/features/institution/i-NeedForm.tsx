@@ -165,6 +165,7 @@ export function NeedForm({
     syncFormValues,
     unregisterForm,
     consumeFormPatch,
+    markManualEdit,
     pendingPatch,
   } = aiContext ?? {};
 
@@ -313,6 +314,9 @@ export function NeedForm({
     field: K,
     value: NeedFormValues[K]
   ) => {
+    if (mode === 'create' && ['title', 'description', 'urgency', 'requiredByDate', 'additionalDetails'].includes(field)) {
+      markManualEdit?.('institution_create_need', field);
+    }
     setValues((prev) => ({ ...prev, [field]: value }));
     setClientErrors((prev) => {
       if (!prev[field]) {
@@ -329,6 +333,8 @@ export function NeedForm({
     field: K,
     value: NeedItemDraft[K]
   ) => {
+    const registryField = field === 'itemName' || field === 'category' || field === 'quantityRequired' || field === 'unit' ? String(field) : null;
+    if (mode === 'create' && index === 0 && registryField) markManualEdit?.('institution_create_need', registryField);
     setItems((prev) =>
       prev.map((row, idx) => (idx === index ? { ...row, [field]: value } : row))
     );

@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import {
   AlertCircle,
   BadgeCheck,
@@ -16,7 +16,7 @@ import {
   ShieldCheck,
   UserCheck,
 } from 'lucide-react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Button } from '../../components/common/Button';
 import { Card } from '../../components/common/Card';
 import { HelpSupportPanel } from '../../components/common/HelpSupportPanel';
@@ -54,10 +54,32 @@ export function InstitutionProfileContent({
 }: InstitutionProfileContentProps) {
   const { logout } = useAuth();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const { institution, stats } = dashboard;
 
+  const sectionParam = searchParams.get('section');
   const [expandedSection, setExpandedSection] =
-    useState<ProfileMenuSectionId | null>('institution');
+    useState<ProfileMenuSectionId | null>(
+      sectionParam === 'support' ||
+        sectionParam === 'preferences' ||
+        sectionParam === 'documents' ||
+        sectionParam === 'security' ||
+        sectionParam === 'representative'
+        ? sectionParam
+        : 'institution'
+    );
+
+  useEffect(() => {
+    if (
+      sectionParam === 'support' ||
+      sectionParam === 'preferences' ||
+      sectionParam === 'documents' ||
+      sectionParam === 'security' ||
+      sectionParam === 'representative'
+    ) {
+      setExpandedSection(sectionParam);
+    }
+  }, [sectionParam]);
   const [previewDoc, setPreviewDoc] = useState<UploadedDocumentRecord | null>(null);
   const [confirmLogoutOpen, setConfirmLogoutOpen] = useState(false);
 

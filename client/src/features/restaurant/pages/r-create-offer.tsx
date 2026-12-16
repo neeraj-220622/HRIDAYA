@@ -120,6 +120,7 @@ export function RestaurantCreateOfferPage() {
     unregisterForm,
     consumeFormPatch,
     notifySubmissionConfirmed,
+    markManualEdit,
     pendingPatch,
   } = aiContext ?? {};
 
@@ -476,7 +477,7 @@ export function RestaurantCreateOfferPage() {
             placeholder="e.g., Fresh Vegetable Biryani & Raita"
             value={itemName}
             disabled={isSubmitting}
-            onChange={(e) => setItemName(e.target.value)}
+            onChange={(e) => { markManualEdit?.('restaurant_food_offer', 'itemName'); setItemName(e.target.value); }}
           />
 
           <div className="grid gap-4 sm:grid-cols-3">
@@ -492,7 +493,7 @@ export function RestaurantCreateOfferPage() {
                 name="foodCategory"
                 value={foodCategory}
                 disabled={isSubmitting}
-                onChange={(e) => setFoodCategory(e.target.value as FoodCategory)}
+                onChange={(e) => { markManualEdit?.('restaurant_food_offer', 'foodCategory'); setFoodCategory(e.target.value as FoodCategory); }}
                 className="mt-1.5 h-12 w-full rounded-[14px] border border-[#EBD4C6] bg-[#FCF4EE] px-3.5 text-sm text-[#2B1A12] focus-visible:border-[#B85F38] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B85F38]"
               >
                 {CATEGORY_OPTIONS.map((opt) => (
@@ -511,7 +512,7 @@ export function RestaurantCreateOfferPage() {
               step="1"
               value={quantity}
               disabled={isSubmitting}
-              onChange={(e) => setQuantity(e.target.value)}
+              onChange={(e) => { markManualEdit?.('restaurant_food_offer', 'quantity'); setQuantity(e.target.value); }}
             />
 
             <div>
@@ -526,7 +527,7 @@ export function RestaurantCreateOfferPage() {
                 name="unit"
                 value={unit}
                 disabled={isSubmitting}
-                onChange={(e) => setUnit(e.target.value as QuantityUnit)}
+                onChange={(e) => { markManualEdit?.('restaurant_food_offer', 'unit'); setUnit(e.target.value as QuantityUnit); }}
                 className="mt-1.5 h-12 w-full rounded-[14px] border border-[#EBD4C6] bg-[#FCF4EE] px-3.5 text-sm text-[#2B1A12] focus-visible:border-[#B85F38] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B85F38]"
               >
                 {UNIT_OPTIONS.map((u) => (
@@ -551,7 +552,7 @@ export function RestaurantCreateOfferPage() {
                 name="storageType"
                 value={storageType}
                 disabled={isSubmitting}
-                onChange={(e) => setStorageType(e.target.value as FoodStorageType)}
+                onChange={(e) => { markManualEdit?.('restaurant_food_offer', 'storageType'); setStorageType(e.target.value as FoodStorageType); }}
                 className="mt-1.5 h-12 w-full rounded-[14px] border border-[#EBD4C6] bg-[#FCF4EE] px-3.5 text-sm text-[#2B1A12] focus-visible:border-[#B85F38] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B85F38]"
               >
                 {STORAGE_OPTIONS.map((opt) => (
@@ -571,7 +572,7 @@ export function RestaurantCreateOfferPage() {
                 placeholder="e.g., 65 or 4"
                 value={storageTemperature}
                 disabled={isSubmitting}
-                onChange={(e) => setStorageTemperature(e.target.value)}
+                onChange={(e) => { markManualEdit?.('restaurant_food_offer', 'storageTemperature'); setStorageTemperature(e.target.value); }}
               />
             )}
           </div>
@@ -606,7 +607,7 @@ export function RestaurantCreateOfferPage() {
             placeholder="Street address & kitchen loading point"
             value={pickupAddress}
             disabled={isSubmitting}
-            onChange={(e) => setPickupAddress(e.target.value)}
+            onChange={(e) => { markManualEdit?.('restaurant_food_offer', 'pickupAddress'); setPickupAddress(e.target.value); }}
           />
 
           <div className="grid gap-4 sm:grid-cols-2">
@@ -617,7 +618,7 @@ export function RestaurantCreateOfferPage() {
               placeholder="e.g., Rear kitchen gate before 8 PM"
               value={pickupWindowLabel}
               disabled={isSubmitting}
-              onChange={(e) => setPickupWindowLabel(e.target.value)}
+              onChange={(e) => { markManualEdit?.('restaurant_food_offer', 'pickupWindowLabel'); setPickupWindowLabel(e.target.value); }}
             />
 
             <div>
@@ -657,7 +658,7 @@ export function RestaurantCreateOfferPage() {
             <div className="mt-1.5 grid grid-cols-2 gap-2.5">
               <button
                 type="button"
-                onClick={() => setPreferredDeliveryMethod('INSTITUTION_PICKUP')}
+                onClick={() => { markManualEdit?.('restaurant_food_offer', 'preferredDeliveryMethod'); setPreferredDeliveryMethod('INSTITUTION_PICKUP'); }}
                 className={`flex items-center justify-center gap-2 rounded-2xl border py-3 text-xs font-bold transition-colors ${
                   preferredDeliveryMethod === 'INSTITUTION_PICKUP'
                     ? 'border-[#3A2016] bg-[#3A2016] text-[#FCF4EE]'
@@ -669,7 +670,7 @@ export function RestaurantCreateOfferPage() {
               </button>
               <button
                 type="button"
-                onClick={() => setPreferredDeliveryMethod('RESTAURANT_DELIVER')}
+                onClick={() => { markManualEdit?.('restaurant_food_offer', 'preferredDeliveryMethod'); setPreferredDeliveryMethod('RESTAURANT_DELIVER'); }}
                 className={`flex items-center justify-center gap-2 rounded-2xl border py-3 text-xs font-bold transition-colors ${
                   preferredDeliveryMethod === 'RESTAURANT_DELIVER'
                     ? 'border-[#3A2016] bg-[#3A2016] text-[#FCF4EE]'
@@ -696,7 +697,7 @@ export function RestaurantCreateOfferPage() {
               disabled={isSubmitting}
               placeholder="Mention allergen notes, container packaging, storage notes, and portion estimate..."
               value={description}
-              onChange={(e) => setDescription(e.target.value)}
+              onChange={(e) => { markManualEdit?.('restaurant_food_offer', 'description'); setDescription(e.target.value); }}
               className="mt-1.5 w-full rounded-[14px] border border-[#EBD4C6] bg-[#FCF4EE] px-4 py-3 text-sm text-[#2B1A12] focus-visible:border-[#B85F38] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B85F38]"
             />
           </div>
@@ -741,7 +742,7 @@ export function RestaurantCreateOfferPage() {
               <input
                 type="checkbox"
                 checked={sealedPackaging}
-                onChange={(e) => setSealedPackaging(e.target.checked)}
+                onChange={(e) => { markManualEdit?.('restaurant_food_offer', 'sealedPackaging'); setSealedPackaging(e.target.checked); }}
                 className="mt-0.5 h-4 w-4 accent-[#B85F38]"
               />
               <span>

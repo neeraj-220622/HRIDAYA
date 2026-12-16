@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   BadgeCheck,
@@ -14,7 +14,7 @@ import {
   Settings,
   Store,
 } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { HelpSupportPanel } from '../../../components/common/HelpSupportPanel';
 import { useAuth } from '../../../context/AuthContext';
 import { RestaurantShell } from '../components/r-shell';
@@ -24,6 +24,7 @@ type ProfileSectionKey = 'DETAILS' | 'DOCS' | 'ACCOUNT' | 'HELP' | 'SECURITY';
 
 export function RestaurantProfilePage() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const { user, logout } = useAuth();
   const {
     basePath,
@@ -34,7 +35,16 @@ export function RestaurantProfilePage() {
     refreshRestaurant,
   } = useRestaurant();
 
-  const [openSection, setOpenSection] = useState<ProfileSectionKey | null>('DETAILS');
+  const sectionParam = searchParams.get('section')?.toLowerCase();
+  const [openSection, setOpenSection] = useState<ProfileSectionKey | null>(
+    sectionParam === 'help' || sectionParam === 'support' ? 'HELP' : 'DETAILS'
+  );
+
+  useEffect(() => {
+    if (sectionParam === 'help' || sectionParam === 'support') {
+      setOpenSection('HELP');
+    }
+  }, [sectionParam]);
 
   const toggleSection = (key: ProfileSectionKey) => {
     setOpenSection((prev) => (prev === key ? null : key));

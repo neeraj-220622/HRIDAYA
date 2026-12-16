@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Bell,
   Calendar,
@@ -24,6 +24,7 @@ export interface DonorProfileSectionProps {
   contributionsCount: number;
   communitiesCount: number;
   drivesCount: number;
+  initialPanel?: string | null;
   isVerifyingSession: boolean;
   authError: string | null;
   onVerifySession: () => Promise<AuthUser | null>;
@@ -36,6 +37,7 @@ export function DonorProfileSection({
   contributionsCount,
   communitiesCount,
   drivesCount,
+  initialPanel,
   isVerifyingSession,
   authError,
   onVerifySession,
@@ -43,7 +45,27 @@ export function DonorProfileSection({
 }: DonorProfileSectionProps) {
   const [activePanel, setActivePanel] = useState<
     'none' | 'personal' | 'preferences' | 'security' | 'help' | 'verification'
-  >('none');
+  >(() =>
+    initialPanel === 'help' ||
+    initialPanel === 'preferences' ||
+    initialPanel === 'security' ||
+    initialPanel === 'personal' ||
+    initialPanel === 'verification'
+      ? initialPanel
+      : 'none'
+  );
+
+  useEffect(() => {
+    if (
+      initialPanel === 'help' ||
+      initialPanel === 'preferences' ||
+      initialPanel === 'security' ||
+      initialPanel === 'personal' ||
+      initialPanel === 'verification'
+    ) {
+      setActivePanel(initialPanel);
+    }
+  }, [initialPanel]);
   const [notifyUpdates, setNotifyUpdates] = useState(true);
   const [notifyDrives, setNotifyDrives] = useState(true);
   const [sessionVerifiedMsg, setSessionVerifiedMsg] = useState<string | null>(

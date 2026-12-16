@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { UserRole } from '../../models/user.model';
+import { chatbotLanguageSchema } from './chatbot.language';
 
 export const CHATBOT_ALLOWED_ROLES: readonly UserRole[] = [
   'DONOR',
@@ -12,12 +13,19 @@ export const CHATBOT_ACTIONS = [
   'ANSWER',
   'NONE',
   'NAVIGATE',
+  'OPEN_NOTIFICATIONS',
   'FILL_FORM',
   'UPDATE_FIELD',
   'ASK_CLARIFICATION',
+  'REVIEW_FORM',
   'FORM_READY',
+  'REQUEST_SUBMIT',
+  'CONFIRM_SUBMIT',
+  'ADD_FORM_ITEM',
+  'REMOVE_FORM_ITEM',
   'CANCEL_ACTION',
   'SHOW_HELP',
+  'DRAFT_DESCRIPTION',
 ] as const;
 export type ChatbotAction = (typeof CHATBOT_ACTIONS)[number];
 
@@ -32,18 +40,26 @@ export const ROLE_ALLOWED_ROUTES: Record<
     '/donor',
     '/donor?action=donate',
     '/donor?tab=explore',
+    '/donor?tab=explore&view=nearby',
     '/donor?tab=community',
     '/donor?tab=giving',
     '/donor?tab=profile',
+    '/donor?tab=profile&panel=preferences',
+    '/donor?tab=profile&panel=help',
+    '/verification-partner',
     '/donor/onboarding',
   ],
   COMMUNITY_REPRESENTATIVE: [
     '/donor',
     '/donor?action=donate',
     '/donor?tab=explore',
+    '/donor?tab=explore&view=nearby',
     '/donor?tab=community',
     '/donor?tab=giving',
     '/donor?tab=profile',
+    '/donor?tab=profile&panel=preferences',
+    '/donor?tab=profile&panel=help',
+    '/verification-partner',
   ],
   INSTITUTION_REPRESENTATIVE: [
     '/institution/dashboard',
@@ -53,6 +69,8 @@ export const ROLE_ALLOWED_ROUTES: Record<
     '/institution/offers',
     '/institution/history',
     '/institution/profile',
+    '/institution/profile?section=preferences',
+    '/institution/profile?section=support',
     '/institution/pending',
   ],
   RESTAURANT_REPRESENTATIVE: [
@@ -64,6 +82,7 @@ export const ROLE_ALLOWED_ROUTES: Record<
     '/restaurant/history',
     '/restaurant/updates',
     '/restaurant/profile',
+    '/restaurant/profile?section=help',
     '/restaurant/status',
   ],
 };
@@ -73,12 +92,58 @@ export const chatHistoryEntrySchema = z.object({
   content: z.string().trim().min(1).max(MAX_CHAT_MESSAGE_LENGTH),
 });
 
+const dynamicOptionEntrySchema = z.object({
+  value: z.string().trim().min(1).max(120),
+  label: z.string().trim().min(1).max(200),
+  disabled: z.boolean().optional(),
+});
+
+export const formMetaSchema = z
+  .object({
+    dynamicOptions: z
+      .record(
+        z.string().trim().min(1).max(60),
+        z.array(dynamicOptionEntrySchema).max(60)
+      )
+      .optional(),
+    flags: z
+      .record(
+        z.string().trim().min(1).max(60),
+        z.union([z.boolean(), z.number().finite(), z.string().max(120)])
+      )
+      .optional(),
+  })
+  .optional();
+
 export const chatbotContextSchema = z
   .object({
     currentRoute: z.string().trim().max(200).optional(),
     activeFormId: z.string().trim().max(80).nullable().optional(),
-    formValues: z.record(z.string(), z.unknown()).optional(),
-    manuallyEditedFields: z.array(z.string().trim().max(80)).max(30).optional(),
+    activeFormMounted: z.boolean().optional(),
+    conversationFormActive: z.boolean().optional(),
+    pendingSubmissionReview: z.boolean().optional(),
+    formValues: z
+      .record(
+        z.string().trim().min(1).max(80),
+        z.union([
+          z.string().max(1000),
+          z.number().finite(),
+          z.boolean(),
+          z.null(),
+        ])
+      )
+      .refine((values) => Object.keys(values).length <= 30, 'Too many form values.')
+      .optional(),
+    formMeta: formMetaSchema,
+    manuallyEditedFields: z.array(z.string().trim().max(80)).max(40).optional(),
+    descriptionDraft: z
+      .object({
+        formId: z.string().trim().min(1).max(80),
+        field: z.string().trim().min(1).max(80),
+        original: z.string().max(1500),
+        text: z.string().max(1500),
+      })
+      .optional(),
   })
   .optional();
 
@@ -98,6 +163,7 @@ export const postChatbotMessageSchema = z.object({
       `Conversation history cannot exceed ${MAX_CHAT_HISTORY_ITEMS} messages.`
     )
     .default([]),
+  language: chatbotLanguageSchema.optional(),
   context: chatbotContextSchema,
 });
 
@@ -115,6 +181,13 @@ export const rawModelResponseSchema = z.object({
   formId: z.string().trim().nullable().optional(),
   fieldUpdates: z.array(fieldUpdateSchema).max(20).optional().default([]),
   missingFields: z.array(z.string().trim().min(1)).max(20).optional().default([]),
+  descriptionDraft: z
+    .object({
+      field: z.string().trim().min(1).max(80),
+      text: z.string().trim().min(1).max(700),
+    })
+    .nullable()
+    .optional(),
 });
 
 export function getAllowedRoutesForRole(role: UserRole): readonly string[] {

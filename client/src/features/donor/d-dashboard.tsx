@@ -809,6 +809,7 @@ export function DonorDashboard() {
             {activeTab === 'explore' && (
               <NeedsBrowser
                 needs={needs}
+                initialView={searchParams.get('view') === 'nearby' ? 'nearby' : 'needs'}
                 donorName={donorDisplayName}
                 donorLocation={donorLocation}
                 activeCommunities={activeCommunities}
@@ -929,6 +930,7 @@ export function DonorDashboard() {
                 contributionsCount={donations.length}
                 communitiesCount={activeCommunities.length}
                 drivesCount={drives.length}
+                initialPanel={searchParams.get('panel')}
                 isVerifyingSession={isAuthLoading}
                 authError={authError}
                 onVerifySession={refreshCurrentUser}

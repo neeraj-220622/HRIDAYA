@@ -32,6 +32,7 @@ type InstitutionScopeFilter =
   | 'OLD_AGE_HOME';
 
 export interface NeedsBrowserProps {
+  initialView?: ExploreViewMode;
   needs: DonorNeedPreview[];
   donorName: string;
   donorLocation?: { latitude: number; longitude: number } | null;
@@ -54,6 +55,7 @@ const URGENCY_ORDER: Record<NeedUrgency, number> = {
 };
 
 export function NeedsBrowser({
+  initialView = 'needs',
   needs,
   donorName,
   donorLocation,
@@ -67,7 +69,9 @@ export function NeedsBrowser({
   locationError,
   onSubmitDonation,
 }: NeedsBrowserProps) {
-  const [exploreView, setExploreView] = useState<ExploreViewMode>('needs');
+  const [exploreView, setExploreView] = useState<ExploreViewMode>(initialView);
+
+  useEffect(() => setExploreView(initialView), [initialView]);
   const [searchTerm, setSearchTerm] = useState('');
   const [institutionScope, setInstitutionScope] =
     useState<InstitutionScopeFilter>('ALL');

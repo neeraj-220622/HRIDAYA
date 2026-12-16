@@ -6,6 +6,8 @@ import type {
   ChatMessage,
   MascotExpression,
   SpeechLanguage,
+  VoiceInputCapability,
+  VoiceOutputCapability,
 } from './chatbot.types';
 
 export interface ChatWindowProps {
@@ -18,8 +20,11 @@ export interface ChatWindowProps {
   onSendMessage: (overrideText?: string) => void;
   isThinking: boolean;
   isListening: boolean;
+  isTranscribing?: boolean;
   isSpeechRecognitionSupported: boolean;
   speechError: string | null;
+  voiceInputCapability?: VoiceInputCapability;
+  voiceOutputCapability?: VoiceOutputCapability;
   onToggleListening: () => void;
   isSpeaking: boolean;
   isSpeechSynthSupported: boolean;
@@ -29,6 +34,18 @@ export interface ChatWindowProps {
   onToggleMute: () => void;
   onSpeakMessage: (text: string) => void;
   onStopSpeaking: () => void;
+  onAcceptDescriptionDraft: (
+    messageId: string,
+    formId: string,
+    field: string,
+    value: string
+  ) => void;
+  onRejectDescriptionDraft: (messageId: string) => void;
+  onConfirmSubmission: (messageId: string, formId: string) => void;
+  onCancelSubmissionConfirm: (messageId: string) => void;
+  onRetryError: (messageId: string) => void;
+  onRefreshError: (messageId: string) => void;
+  onSignIn: () => void;
   onClearConversation: () => void;
   onNavigateRoute: (route: string) => void;
   onClose: () => void;
@@ -45,8 +62,11 @@ export function ChatWindow({
   onSendMessage,
   isThinking,
   isListening,
+  isTranscribing = false,
   isSpeechRecognitionSupported,
   speechError,
+  voiceInputCapability,
+  voiceOutputCapability,
   onToggleListening,
   isSpeaking,
   isSpeechSynthSupported,
@@ -56,6 +76,13 @@ export function ChatWindow({
   onToggleMute,
   onSpeakMessage,
   onStopSpeaking,
+  onAcceptDescriptionDraft,
+  onRejectDescriptionDraft,
+  onConfirmSubmission,
+  onCancelSubmissionConfirm,
+  onRetryError,
+  onRefreshError,
+  onSignIn,
   onClearConversation,
   onNavigateRoute,
   onClose,
@@ -65,7 +92,8 @@ export function ChatWindow({
     <section
       role="dialog"
       aria-label="HRIDAYA Assistant Chat"
-      className="flex h-[min(32rem,calc(100dvh-10.5rem))] w-[min(23.5rem,calc(100vw-1.5rem))] flex-col overflow-hidden rounded-[24px] border border-[#EBD4C6] bg-[#FCF4EE] shadow-[0_20px_50px_rgba(43,26,18,0.25)] lg:h-[min(34rem,calc(100dvh-7.5rem))]"
+      aria-modal="false"
+      className="flex h-[min(34rem,calc(100dvh-11rem))] max-h-[calc(100dvh-7rem-env(safe-area-inset-top,0px))] w-[min(23.5rem,calc(100vw-1.5rem))] flex-col overflow-hidden rounded-[24px] border border-[#EBD4C6] bg-[#FCF4EE] shadow-[0_20px_50px_rgba(43,26,18,0.25)]"
     >
       <ChatHeader
         expression={expression}
@@ -88,6 +116,13 @@ export function ChatWindow({
         onNavigateRoute={onNavigateRoute}
         onSpeakMessage={onSpeakMessage}
         onStopSpeaking={onStopSpeaking}
+        onAcceptDescriptionDraft={onAcceptDescriptionDraft}
+        onRejectDescriptionDraft={onRejectDescriptionDraft}
+        onConfirmSubmission={onConfirmSubmission}
+        onCancelSubmissionConfirm={onCancelSubmissionConfirm}
+        onRetryError={onRetryError}
+        onRefreshError={onRefreshError}
+        onSignIn={onSignIn}
       />
 
       <ChatInput
@@ -96,8 +131,11 @@ export function ChatWindow({
         onSubmit={() => onSendMessage()}
         isThinking={isThinking}
         isListening={isListening}
+        isTranscribing={isTranscribing}
         isSpeechSupported={isSpeechRecognitionSupported}
         speechError={speechError}
+        voiceInputCapability={voiceInputCapability}
+        voiceOutputCapability={voiceOutputCapability}
         onToggleListening={onToggleListening}
         autoSpeak={autoSpeak}
         onToggleAutoSpeak={onToggleAutoSpeak}
