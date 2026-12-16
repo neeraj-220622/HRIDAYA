@@ -390,6 +390,8 @@ function serializeDonation(doc: DonationDocument) {
     institutionName: doc.institutionName,
     institutionAddress: doc.institutionAddress,
     quantity: doc.quantity,
+    receivedQuantity: doc.receivedQuantity ?? undefined,
+    receiptConfirmedAt: doc.receiptConfirmedAt?.toISOString?.() ?? undefined,
     unit: doc.unit,
     contributionType: effectiveType,
     donationType: effectiveType,

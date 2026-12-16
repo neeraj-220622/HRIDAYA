@@ -10,6 +10,7 @@ import { ReportsPage } from './pages/ReportsPage';
 import { RestaurantsPage } from './pages/RestaurantsPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { UsersPage } from './pages/UsersPage';
+import { ImpactTrackPage } from './pages/ImpactTrackPage';
 
 export default function App() {
   return (
@@ -25,6 +26,7 @@ export default function App() {
           <Route path="/needs" element={<DonationsPage defaultTab="needs" />} />
           <Route path="/donations" element={<DonationsPage defaultTab="donations" />} />
           <Route path="/reports" element={<ReportsPage />} />
+          <Route path="/impacttrack" element={<ImpactTrackPage />} />
           <Route path="/profile" element={<SettingsPage />} />
           <Route path="/settings" element={<SettingsPage />} />
         </Route>

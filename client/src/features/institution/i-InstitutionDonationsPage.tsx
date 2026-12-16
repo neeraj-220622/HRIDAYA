@@ -20,6 +20,7 @@ import {
   ContributionStatusBadge,
 } from './i-ContributionStatusBadge';
 import { InstitutionDashboardLayout } from './i-InstitutionDashboardLayout';
+import { ShareImpactModal } from './i-ShareImpactModal';
 import {
   fetchInstitutionContributions,
 } from './i-contribution.service';
@@ -61,6 +62,7 @@ function ContributionsListContent() {
   });
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [sharingContribution, setSharingContribution] = useState<InstitutionContribution | null>(null);
 
   const loadContributions = useCallback(
     async (
@@ -347,17 +349,31 @@ function ContributionsListContent() {
                   Submitted {formatContributionDate(item.createdAt)}
                 </span>
 
-                <Link
-                  to={`/institution/donations/${item.id}`}
-                  className="inline-flex shrink-0 items-center gap-1 font-semibold text-[#B85F38] hover:text-[#3A2016]"
-                >
-                  View Details
-                  <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-                </Link>
+                <div className="flex flex-wrap items-center gap-3">
+                  {item.receiptConfirmedAt && ['RECEIPT_CONFIRMED', 'RECEIVED'].includes(String(item.status)) && (item.receivedQuantity ?? 0) > 0 && (
+                    <button type="button" onClick={() => setSharingContribution(item)} className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-[#B85F38]/35 bg-[#F2D9C9] px-3 py-2 font-semibold text-[#3A2016] hover:bg-[#E9B68F] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B85F38]">
+                      <HeartHandshake className="h-3.5 w-3.5" aria-hidden="true" />Share Impact
+                    </button>
+                  )}
+                  <Link
+                    to={`/institution/donations/${item.id}`}
+                    className="inline-flex shrink-0 items-center gap-1 font-semibold text-[#B85F38] hover:text-[#3A2016]"
+                  >
+                    View Details
+                    <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                  </Link>
+                </div>
               </div>
             </Card>
           ))}
         </div>
+      )}
+      {sharingContribution && (
+        <ShareImpactModal
+          contribution={sharingContribution}
+          onClose={() => setSharingContribution(null)}
+          onSent={() => loadContributions(activeFilter, kindFilter, true)}
+        />
       )}
     </div>
   );

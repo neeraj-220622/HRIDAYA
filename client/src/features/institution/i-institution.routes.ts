@@ -12,6 +12,8 @@ export const INSTITUTION_ROUTES = {
   DONATION_DETAIL: '/institution/donations/:donationId',
   OFFERS: '/institution/offers',
   HISTORY: '/institution/history',
+  IMPACTTRACK: '/institution/impacttrack',
+  IMPACTTRACK_REPORT: '/institution/impacttrack/reports/:reportId',
   PROFILE: '/institution/profile',
   REJECTED: '/institution/rejected',
 } as const;

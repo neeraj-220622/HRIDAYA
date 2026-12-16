@@ -801,6 +801,9 @@ export const contributionStore = {
         $set: {
           status: 'RECEIPT_CONFIRMED',
           receivedQuantity: params.receivedQuantity,
+          utilisationReservedQuantity: 0,
+          utilisationConsumedQuantity: 0,
+          utilisationReservations: [],
           receiptNotes: params.receiptNotes ?? null,
           receiptConfirmedAt: now,
           receiptConfirmedByUserId: params.confirmerUserId,

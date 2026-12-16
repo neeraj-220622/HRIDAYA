@@ -15,6 +15,7 @@ import {
 import { Button } from '../../components/common/Button';
 import { CardRefreshButton } from '../../components/common/CardRefreshButton';
 import { PickupCoordinationCard } from '../../components/pickup/PickupCoordinationCard';
+import { DonorDonationImpactUpdates } from './d-donation-impact-updates';
 import api from '../../services/api';
 import { deriveDonationWorkflowStage } from '../../utils/donationWorkflow';
 import { fetchDonationByIdApi } from './d-donor.service';
@@ -244,6 +245,8 @@ export function GivingSection({
               </dd>
             </div>
           </dl>
+
+          <DonorDonationImpactUpdates donationId={activeDonation.id} />
 
           <div className="mt-6 flex flex-col gap-3 sm:flex-row">
             <Button
@@ -478,6 +481,9 @@ export function GivingSection({
             <div className="rounded-2xl border border-[#A8382A]/30 bg-[#A8382A]/10 px-4 py-3 text-xs text-[#A8382A]">
               <strong>Institution note:</strong> {activeDonation.rejectionReason}
             </div>
+          )}
+          {isCompletedStatus(activeDonation.status) && (
+            <DonorDonationImpactUpdates donationId={activeDonation.id} />
           )}
         </div>
       </section>

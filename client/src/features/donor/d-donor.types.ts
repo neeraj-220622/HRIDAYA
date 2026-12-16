@@ -222,6 +222,8 @@ export interface DonorDonationPreview {
   institutionName: string;
   institutionAddress: string;
   quantity: number;
+  receivedQuantity?: number;
+  receiptConfirmedAt?: string;
   unit: string;
   contributionType: DonationContributionType;
   donationType?: DonationContributionType;

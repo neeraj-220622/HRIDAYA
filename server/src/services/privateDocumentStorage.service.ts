@@ -12,7 +12,8 @@ export type PrivateStorageDriver = 'GRIDFS' | 'LOCAL_PRIVATE';
 export type PrivateBinaryEntityType =
   | 'INSTITUTION'
   | 'RESTAURANT'
-  | 'INSPECTION_EVIDENCE';
+  | 'INSPECTION_EVIDENCE'
+  | 'IMPACTTRACK_EVIDENCE';
 
 export interface SavePrivateBinaryParams {
   buffer: Buffer;
