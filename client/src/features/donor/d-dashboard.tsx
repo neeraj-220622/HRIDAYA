@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertCircle, RefreshCw, X } from 'lucide-react';
 import { Navigate, useLocation, useSearchParams } from 'react-router-dom';
-import { AICompanion } from '../../components/chatbot/AICompanion';
+import { useAICompanionContext } from '../../components/chatbot/chatbot.context';
 import { useAuth } from '../../context/AuthContext';
 import { useAutoSync } from '../../hooks/useAutoSync';
 import { DonorBackgroundBubbles } from './d-background-bubbles';
@@ -55,6 +55,7 @@ import { DonorProfileSection } from './d-profile-section';
 export function DonorDashboard() {
   const { user, isLoading: isAuthLoading, authError, refreshCurrentUser, logout } =
     useAuth();
+  const aiContext = useAICompanionContext();
   const [searchParams, setSearchParams] = useSearchParams();
   const location = useLocation();
 
@@ -130,6 +131,10 @@ export function DonorDashboard() {
 
   const notificationNonce = (location.state as { notificationNonce?: number } | null)
     ?.notificationNonce;
+  const chatbotNavNonce = (location.state as { chatbotNavNonce?: number } | null)
+    ?.chatbotNavNonce;
+
+  const didInitialParamSyncRef = useRef(false);
 
   useEffect(() => {
     const tabParam = searchParams.get('tab');
@@ -144,8 +149,20 @@ export function DonorDashboard() {
       !actionParam &&
       notificationNonce === undefined
     ) {
+      if (didInitialParamSyncRef.current || chatbotNavNonce !== undefined) {
+        setOccasionMode('none');
+        setIsNewDonationModalOpen(false);
+        setSelectedCommunityId(null);
+        setSelectedDriveId(null);
+        setSelectedNeedId(null);
+        setSelectedDonationId(null);
+        setActiveTab('home');
+      }
+      didInitialParamSyncRef.current = true;
       return;
     }
+
+    didInitialParamSyncRef.current = true;
 
     setOccasionMode('none');
     setIsNewDonationModalOpen(false);
@@ -201,8 +218,8 @@ export function DonorDashboard() {
       return;
     }
 
-    if (actionParam === 'donate') {
-      setIsNewDonationModalOpen(true);
+    if (actionParam === 'occasion' && !isCommunityRep) {
+      setOccasionMode('wizard');
       return;
     }
 
@@ -213,6 +230,8 @@ export function DonorDashboard() {
       tabParam === 'giving' ||
       tabParam === 'profile'
     ) {
+      setIsNewDonationModalOpen(false);
+      setOccasionMode('none');
       setActiveTab(tabParam);
       setSelectedDonationId(null);
       setSelectedNeedId(null);
@@ -220,7 +239,21 @@ export function DonorDashboard() {
         void loadWorkspace(true);
       }
     }
-  }, [searchParams, notificationNonce]);
+  }, [searchParams, notificationNonce, chatbotNavNonce]);
+
+  useEffect(() => {
+    if (aiContext?.pendingPatch?.formId === 'donor_direct_offer') {
+      setIsNewDonationModalOpen(true);
+    }
+  }, [aiContext?.pendingPatch]);
+
+  useEffect(() => {
+    const req = aiContext?.openFormRequest;
+    if (req?.formId === 'donor_direct_offer') {
+      setIsNewDonationModalOpen(true);
+      aiContext?.clearOpenFormRequest(req.nonce);
+    }
+  }, [aiContext?.openFormRequest, aiContext]);
 
   const donorDisplayName =
     onboardingState.profile?.name ?? user?.name ?? 'Donor';
@@ -469,6 +502,7 @@ export function DonorDashboard() {
   const handleTabChange = (tab: DonorWorkspaceTab) => {
     setActiveTab(tab);
     setOccasionMode('none');
+    setIsNewDonationModalOpen(false);
     setSelectedNeedId(null);
     setSelectedCommunityId(null);
     setSelectedDriveId(null);
@@ -945,7 +979,12 @@ export function DonorDashboard() {
         institutions={institutions}
         donorName={donorDisplayName}
         activeCommunities={activeCommunities}
-        onClose={() => setIsNewDonationModalOpen(false)}
+        onClose={() => {
+          setIsNewDonationModalOpen(false);
+          if (searchParams.get('action')) {
+            setSearchParams({}, { replace: true });
+          }
+        }}
         onSubmitDonation={handleSubmitDonation}
       />
 
@@ -957,8 +996,6 @@ export function DonorDashboard() {
           </p>
         </div>
       </footer>
-
-      <AICompanion />
     </div>
   );
 }

@@ -7,6 +7,7 @@ interface SpeechRecognitionErrorEventLike extends Event {
 
 interface SpeechRecognitionResultAlternativeLike {
   transcript?: string;
+  confidence?: number;
 }
 
 interface SpeechRecognitionResultLike {
@@ -44,7 +45,7 @@ function getSpeechRecognitionCtor(): SpeechRecognitionConstructor | null {
 
 export function useSpeechRecognition(params: {
   language: SpeechLanguage;
-  onTranscript: (text: string) => void;
+  onTranscript: (text: string, confidence?: number | null) => void;
 }) {
   const { language, onTranscript } = params;
   const recognitionRef = useRef<SpeechRecognitionInstanceLike | null>(null);
@@ -95,9 +96,24 @@ export function useSpeechRecognition(params: {
     };
 
     recognition.onresult = (event) => {
-      const transcript = event.results?.[0]?.[0]?.transcript?.trim() ?? '';
+      const alt = event.results?.[0]?.[0];
+      const transcript = alt?.transcript?.trim() ?? '';
+      const confidence =
+        typeof alt?.confidence === 'number'
+          ? Number(alt.confidence.toFixed(3))
+          : null;
+      if (import.meta.env.DEV) {
+        console.info('[Chatbot Diag][Speech]', {
+          event: 'onresult',
+          language,
+          hasTranscript: Boolean(transcript),
+          transcriptLength: transcript.length,
+          wordCount: transcript ? transcript.split(/\s+/).filter(Boolean).length : 0,
+          confidence,
+        });
+      }
       if (transcript) {
-        onTranscriptRef.current(transcript);
+        onTranscriptRef.current(transcript, confidence);
       } else {
         setSpeechError(
           'Could not hear speech clearly. Please try again or type your message.'
@@ -107,6 +123,13 @@ export function useSpeechRecognition(params: {
 
     recognition.onerror = (event) => {
       const code = event.error ?? 'unknown';
+      if (import.meta.env.DEV) {
+        console.warn('[Chatbot Diag][Speech]', {
+          event: 'onerror',
+          language,
+          errorCode: code,
+        });
+      }
       if (code === 'not-allowed' || code === 'service-not-allowed') {
         setSpeechError(
           'Microphone permission was denied. Allow microphone access or type your message.'

@@ -1,4 +1,4 @@
-import { RotateCcw, Volume2, VolumeX, X } from 'lucide-react';
+import { RotateCcw, Square, Volume2, VolumeX, X } from 'lucide-react';
 import { Mascot } from './Mascot';
 import {
   SPEECH_LANGUAGE_OPTIONS,
@@ -11,6 +11,8 @@ export interface ChatHeaderProps {
   language: SpeechLanguage;
   onChangeLanguage: (lang: SpeechLanguage) => void;
   isMuted: boolean;
+  isAudioActive?: boolean;
+  onStopAudio?: () => void;
   onToggleMute: () => void;
   onClearConversation: () => void;
   onClose: () => void;
@@ -21,6 +23,8 @@ export function ChatHeader({
   language,
   onChangeLanguage,
   isMuted,
+  isAudioActive = false,
+  onStopAudio,
   onToggleMute,
   onClearConversation,
   onClose,
@@ -56,6 +60,19 @@ export function ChatHeader({
             </option>
           ))}
         </select>
+
+        {isAudioActive && onStopAudio && (
+          <button
+            type="button"
+            onClick={onStopAudio}
+            title="Stop audio playback"
+            aria-label="Stop audio playback"
+            className="inline-flex h-7 items-center gap-1 cursor-pointer rounded-full bg-[#B85F38] px-2 text-[10px] font-semibold text-[#FCF4EE] transition-colors hover:bg-[#9D4E2B]"
+          >
+            <Square className="h-2.5 w-2.5 fill-current" aria-hidden="true" />
+            <span>Stop</span>
+          </button>
+        )}
 
         <button
           type="button"

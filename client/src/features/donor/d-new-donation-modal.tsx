@@ -142,6 +142,16 @@ export function NewDonationModal({
     pendingPatch,
   } = aiContext ?? {};
 
+  const handledPatchNonceRef = useRef<number | null>(null);
+  const wasOpenRef = useRef(false);
+  const directFormRef = useRef<HTMLFormElement | null>(null);
+  const [patchVerifyTick, setPatchVerifyTick] = useState(0);
+  const pendingVerificationRef = useRef<{
+    nonce: number;
+    expected: Record<string, string>;
+    rejectedFields: string[];
+  } | null>(null);
+
   useEffect(() => {
     if (!isOpen) {
       unregisterForm?.('donor_direct_offer');
@@ -184,47 +194,231 @@ export function NewDonationModal({
     syncFormValues,
   ]);
 
+  // Phase 1: Receive & validate patch, switch to direct step, apply ONLY mentioned fields
   useEffect(() => {
-    if (!isOpen || !pendingPatch || pendingPatch.formId !== 'donor_direct_offer') {
+    if (
+      !pendingPatch ||
+      pendingPatch.formId !== 'donor_direct_offer' ||
+      handledPatchNonceRef.current === pendingPatch.nonce
+    ) {
       return;
     }
-    setStep('direct');
+
+    if (!isOpen) {
+      if (import.meta.env.DEV) {
+        console.info('[Chatbot Diag][DonationModal]', {
+          event: 'PATCH_WAITING_FOR_MODAL_OPEN',
+          nonce: pendingPatch.nonce,
+          isOpen,
+          fields: pendingPatch.updates.map((u) => u.field),
+        });
+      }
+      return;
+    }
+
+    if (import.meta.env.DEV) {
+      console.info('[Chatbot Diag][DonationModal]', {
+        event: 'PATCH_RECEIVED',
+        nonce: pendingPatch.nonce,
+        isOpen,
+        stepBefore: step,
+        verifiedInstitutionsCount: verifiedInstitutions.length,
+        updates: pendingPatch.updates,
+      });
+    }
+
+    const expected: Record<string, string> = {};
+    const rejectedFields: string[] = [];
+
     for (const upd of pendingPatch.updates) {
       switch (upd.field) {
-        case 'directCategory':
-          if (typeof upd.value === 'string') {
-            setDirectCategory(upd.value as DirectOfferCategory);
+        case 'directCategory': {
+          const val = String(upd.value ?? '');
+          if (DIRECT_CATEGORY_OPTIONS.some((opt) => opt.value === val)) {
+            setDirectCategory(val as DirectOfferCategory);
+            expected.directCategory = val;
+          } else {
+            rejectedFields.push('directCategory');
           }
           break;
-        case 'directItemName':
-          setDirectItemName(String(upd.value ?? ''));
-          break;
-        case 'directQuantity':
-          setDirectQuantityInput(String(upd.value ?? ''));
-          setDirectQuantityError(undefined);
-          break;
-        case 'directUnit':
-          if (typeof upd.value === 'string') {
-            setDirectUnit(upd.value as DirectOfferUnit);
+        }
+        case 'directItemName': {
+          const val = String(upd.value ?? '').trim();
+          if (val.length >= 2 && val.length <= 120) {
+            setDirectItemName(val);
+            expected.directItemName = val;
+          } else {
+            rejectedFields.push('directItemName');
           }
           break;
-        case 'directMethod':
-          if (typeof upd.value === 'string') {
-            setDirectMethod(upd.value as DeliveryMethod);
+        }
+        case 'directQuantity': {
+          const parsed = Number(upd.value);
+          if (
+            Number.isInteger(parsed) &&
+            parsed >= 1 &&
+            parsed <= 100000
+          ) {
+            const valStr = String(parsed);
+            setDirectQuantityInput(valStr);
+            setDirectQuantityError(undefined);
+            expected.directQuantity = valStr;
+          } else {
+            rejectedFields.push('directQuantity');
           }
           break;
-        case 'directDescription':
-          setDirectDescription(String(upd.value ?? ''));
+        }
+        case 'directUnit': {
+          const val = String(upd.value ?? '');
+          if (DIRECT_UNIT_OPTIONS.includes(val as DirectOfferUnit)) {
+            setDirectUnit(val as DirectOfferUnit);
+            expected.directUnit = val;
+          } else {
+            rejectedFields.push('directUnit');
+          }
           break;
-        case 'note':
-          setNote(String(upd.value ?? ''));
+        }
+        case 'directMethod': {
+          const val = String(upd.value ?? '');
+          if (
+            val === 'DELIVER_BY_DONOR' ||
+            val === 'PICKUP_BY_INSTITUTION'
+          ) {
+            setDirectMethod(val as DeliveryMethod);
+            expected.directMethod = val;
+          } else {
+            rejectedFields.push('directMethod');
+          }
           break;
+        }
+        case 'directDescription': {
+          const val = String(upd.value ?? '').trim();
+          if (val.length >= 10 && val.length <= 1000) {
+            setDirectDescription(val);
+            expected.directDescription = val;
+          } else {
+            rejectedFields.push('directDescription');
+          }
+          break;
+        }
+        case 'note': {
+          const val = String(upd.value ?? '').trim();
+          if (val.length <= 300) {
+            setNote(val);
+            expected.note = val;
+          } else {
+            rejectedFields.push('note');
+          }
+          break;
+        }
         default:
+          rejectedFields.push(upd.field);
           break;
       }
     }
-    consumeFormPatch?.('donor_direct_offer', pendingPatch.nonce);
+
+    handledPatchNonceRef.current = pendingPatch.nonce;
+
+    if (Object.keys(expected).length === 0) {
+      consumeFormPatch?.('donor_direct_offer', pendingPatch.nonce, {
+        appliedFields: [],
+        rejectedFields,
+        error: 'None of the proposed field updates passed donation form validation.',
+      });
+      return;
+    }
+
+    setStep('direct');
+    pendingVerificationRef.current = {
+      nonce: pendingPatch.nonce,
+      expected,
+      rejectedFields,
+    };
+    setPatchVerifyTick((t) => t + 1);
   }, [isOpen, pendingPatch, consumeFormPatch]);
+
+  // Phase 2: Verify real controlled React state actually updated before acknowledging
+  useEffect(() => {
+    const pending = pendingVerificationRef.current;
+    if (!isOpen || !pending || step !== 'direct') {
+      return;
+    }
+
+    const liveStateMap: Record<string, string> = {
+      directCategory,
+      directItemName,
+      directQuantity: directQuantityInput,
+      directUnit,
+      directMethod,
+      directDescription,
+      note,
+    };
+
+    const expectedEntries = Object.entries(pending.expected);
+    const allMatched = expectedEntries.every(
+      ([field, expectedVal]) => liveStateMap[field] === expectedVal
+    );
+    if (!allMatched) {
+      return;
+    }
+
+    const appliedFields = expectedEntries.map(([field]) => field);
+    const verifiedValues: Record<string, unknown> = {};
+    for (const field of appliedFields) {
+      verifiedValues[field] = liveStateMap[field];
+    }
+
+    const domSnapshot = directFormRef.current
+      ? {
+          mounted: true,
+          itemInputValue:
+            (
+              directFormRef.current.querySelector(
+                'input[type="text"]'
+              ) as HTMLInputElement | null
+            )?.value ?? null,
+          quantityInputValue:
+            (
+              directFormRef.current.querySelector(
+                'input[type="number"]'
+              ) as HTMLInputElement | null
+            )?.value ?? null,
+          descriptionValue:
+            directFormRef.current.querySelector('textarea')?.value ?? null,
+        }
+      : { mounted: false };
+
+    if (import.meta.env.DEV) {
+      console.info('[Chatbot Diag][DonationModal]', {
+        event: 'STATE_AND_DOM_VERIFIED',
+        nonce: pending.nonce,
+        formMounted: Boolean(directFormRef.current),
+        appliedFields,
+        rejectedFields: pending.rejectedFields,
+        verifiedStateValues: verifiedValues,
+        domSnapshot,
+      });
+    }
+
+    pendingVerificationRef.current = null;
+    consumeFormPatch?.('donor_direct_offer', pending.nonce, {
+      appliedFields,
+      rejectedFields: pending.rejectedFields,
+      verifiedValues,
+    });
+  }, [
+    patchVerifyTick,
+    isOpen,
+    step,
+    directCategory,
+    directItemName,
+    directQuantityInput,
+    directUnit,
+    directMethod,
+    directDescription,
+    note,
+    consumeFormPatch,
+  ]);
 
   const selectedNeed =
     openNeeds.find((n) => n.id === selectedNeedId) ?? openNeeds[0] ?? null;
@@ -248,13 +442,24 @@ export function NewDonationModal({
     null;
 
   useEffect(() => {
-    if (!isOpen) return;
-    setStep('choice');
+    if (!isOpen) {
+      wasOpenRef.current = false;
+      return;
+    }
+    const justOpened = !wasOpenRef.current;
+    wasOpenRef.current = true;
+    if (
+      justOpened &&
+      pendingPatch?.formId !== 'donor_direct_offer' &&
+      !pendingVerificationRef.current
+    ) {
+      setStep('choice');
+    }
     submitKeyRef.current = createKey();
     setNeedQuantityError(undefined);
     setDirectQuantityError(undefined);
     setFormError(null);
-  }, [isOpen]);
+  }, [isOpen, pendingPatch]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -866,6 +1071,7 @@ export function NewDonationModal({
             </div>
           ) : (
             <form
+              ref={directFormRef}
               onSubmit={(e) => void handleDirectSubmit(e)}
               noValidate
               className="mt-5 space-y-4"

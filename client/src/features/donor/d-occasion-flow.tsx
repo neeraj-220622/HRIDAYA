@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { useAICompanionContext } from '../../components/chatbot/chatbot.context';
 import {
   ArrowLeft,
   ArrowRight,
@@ -112,6 +113,66 @@ export function SpecialOccasionFlow({
     'ALL' | OccasionRequestStatus
   >('ALL');
 
+  const aiContext = useAICompanionContext();
+  const {
+    registerForm,
+    syncFormValues,
+    unregisterForm,
+    consumeFormPatch,
+    notifySubmissionConfirmed,
+    pendingPatch,
+  } = aiContext ?? {};
+
+  useEffect(() => {
+    registerForm?.('donor_celebrate_occasion', {
+      occasionCategory: category,
+      title,
+      occasionDate,
+      description,
+    });
+    return () => {
+      unregisterForm?.('donor_celebrate_occasion');
+    };
+  }, [registerForm, unregisterForm]);
+
+  useEffect(() => {
+    syncFormValues?.('donor_celebrate_occasion', {
+      occasionCategory: category,
+      title,
+      occasionDate,
+      description,
+    });
+  }, [category, title, occasionDate, description, syncFormValues]);
+
+  useEffect(() => {
+    if (!pendingPatch || pendingPatch.formId !== 'donor_celebrate_occasion') {
+      return;
+    }
+    for (const upd of pendingPatch.updates) {
+      switch (upd.field) {
+        case 'occasionCategory':
+          if (typeof upd.value === 'string') {
+            setCategory(upd.value as OccasionCategory);
+          }
+          break;
+        case 'title':
+          setTitle(String(upd.value ?? ''));
+          break;
+        case 'occasionDate':
+          setOccasionDate(String(upd.value ?? ''));
+          break;
+        case 'description':
+          setDescription(String(upd.value ?? ''));
+          break;
+        default:
+          break;
+      }
+    }
+    setScreen('wizard');
+    setStep(2);
+    consumeFormPatch?.('donor_celebrate_occasion', pendingPatch.nonce);
+  }, [pendingPatch, consumeFormPatch]);
+
   const filteredInstitutions = useMemo(() => {
     const q = instSearch.trim().toLowerCase();
     return institutions.filter((inst) => {
@@ -179,6 +240,10 @@ export function SpecialOccasionFlow({
       });
       setSubmittedRequest(created);
       setScreen('submitted');
+      notifySubmissionConfirmed?.(
+        'donor_celebrate_occasion',
+        `Your Celebrate with Purpose request "${created.title}" has been submitted!`
+      );
     } catch (error: unknown) {
       setWizardError(
         error instanceof Error

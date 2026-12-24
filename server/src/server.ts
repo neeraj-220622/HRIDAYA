@@ -4,6 +4,7 @@ import { connectDatabase, disconnectDatabase } from './config/database';
 import { ensureInstitutionIndexes } from './features/institution/i-contribution.service';
 import { ensureFoodOfferIndexes } from './features/restaurant/r-food-offer.service';
 import { startNeedExpiryScheduler } from './services/needExpiry.service';
+import { warmUpOllamaModel } from './features/chatbot/aiProvider.service';
 import { createApp } from './app';
 
 let server: http.Server | null = null;
@@ -22,6 +23,7 @@ async function startServer(): Promise<void> {
         `[Server] HRIDAYA backend listening on http://localhost:${env.PORT} (${env.NODE_ENV})`
       );
       console.log(`[Server] CORS enabled for origin: ${env.FRONTEND_URL}`);
+      void warmUpOllamaModel();
     });
   } catch {
     console.error('[Server] Startup aborted due to database connection failure.');
