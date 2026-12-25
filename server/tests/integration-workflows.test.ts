@@ -1173,6 +1173,652 @@ describe('End-to-End Multi-Item, Distance, Notifications, Expiry, History, Cance
     assert.equal(wfReceipt.body.data!.linkedNeed.reservedQuantity, 0);
     assert.equal(wfReceipt.body.data!.linkedNeed.fulfilledQuantity, 10);
     assert.equal(wfReceipt.body.data!.linkedNeed.remainingQuantity, 20);
+
+    // -----------------------------------------------------------------------
+    // 8. Handover Cancellation Guards, Schedule Persistence & Multi-Donor Isolation
+    // -----------------------------------------------------------------------
+    const multiNeedRes = await requestJson<{
+      need: { id: string; items: Array<{ id: string }> };
+    }>(
+      baseUrl,
+      '/api/institutions/needs',
+      {
+        method: 'POST',
+        token: instToken,
+        body: JSON.stringify({
+          title: `${RUN_TAG} Multi-Donor Handover Need`,
+          urgency: 'HIGH',
+          requiredByDate: futureDate,
+          requiredByTime: '20:30',
+          description: 'Need for cancellation & schedule persistence tests',
+          items: [{ itemName: 'Rice', category: 'FOOD', quantityRequired: 20, unit: 'kg' }],
+        }),
+      }
+    );
+    assert.equal(multiNeedRes.status, 201);
+    const multiNeedId = multiNeedRes.body.data!.need.id;
+    const multiNeedItemId = multiNeedRes.body.data!.need.items[0].id;
+    createdNeedIds.push(new Types.ObjectId(multiNeedId));
+
+    // 8a. Cancellation BEFORE handover succeeds & PENDING proposal stays "Not scheduled yet"
+    const preCancelContribRes = await requestJson<{ donation: { id: string } }>(
+      baseUrl,
+      '/api/donor/donations',
+      {
+        method: 'POST',
+        token: donorAToken,
+        body: JSON.stringify({
+          needId: multiNeedId,
+          needItemId: multiNeedItemId,
+          quantity: 5,
+          contributionType: 'INDIVIDUAL',
+        }),
+      }
+    );
+    assert.equal(preCancelContribRes.status, 201);
+    const preCancelId = preCancelContribRes.body.data!.donation.id;
+    assert.equal(
+      (
+        await requestJson(
+          baseUrl,
+          `/api/institutions/contributions/${preCancelId}/accept`,
+          { method: 'PATCH', token: instToken }
+        )
+      ).status,
+      200
+    );
+    assert.equal(
+      (
+        await requestJson(baseUrl, `/api/pickup/donation/${preCancelId}/propose`, {
+          method: 'POST',
+          token: donorAToken,
+          body: JSON.stringify({
+            method: 'DELIVER_BY_DONOR',
+            scheduledDate: futureDate,
+            scheduledTimeSlot: '09:00 AM – 11:00 AM IST',
+            pickupLocation: 'Gate 1',
+          }),
+        })
+      ).status,
+      200
+    );
+    const pendingScheduleDonor = await requestJson<{
+      donation: {
+        scheduledDateLabel: string;
+        scheduledTimeSlot?: string;
+        pickupCoordination: { status: string; confirmedDetails: unknown };
+      };
+    }>(baseUrl, `/api/donor/donations/${preCancelId}`, { token: donorAToken });
+    assert.equal(pendingScheduleDonor.body.data!.donation.pickupCoordination.status, 'PROPOSED');
+    assert.equal(pendingScheduleDonor.body.data!.donation.pickupCoordination.confirmedDetails, null);
+    assert.equal(pendingScheduleDonor.body.data!.donation.scheduledDateLabel, 'Not scheduled yet');
+    assert.equal(pendingScheduleDonor.body.data!.donation.scheduledTimeSlot, undefined);
+
+    const cancelBeforeHandover = await requestJson<{ contribution: { status: string } }>(
+      baseUrl,
+      `/api/institutions/contributions/${preCancelId}/cancel`,
+      { method: 'PATCH', token: instToken }
+    );
+    assert.equal(cancelBeforeHandover.status, 200);
+    assert.equal(cancelBeforeHandover.body.data!.contribution.status, 'CANCELLED');
+
+    // 8b. Multi-donor independent schedules & cancellation blocks after handover starts
+    const [donorASelfRes, donorBPickupRes] = await Promise.all([
+      requestJson<{ donation: { id: string } }>(baseUrl, '/api/donor/donations', {
+        method: 'POST',
+        token: donorAToken,
+        headers: { 'Idempotency-Key': `${RUN_TAG}-self-a` },
+        body: JSON.stringify({
+          needId: multiNeedId,
+          needItemId: multiNeedItemId,
+          quantity: 5,
+          contributionType: 'INDIVIDUAL',
+        }),
+      }),
+      requestJson<{ donation: { id: string } }>(baseUrl, '/api/donor/donations', {
+        method: 'POST',
+        token: donorBToken,
+        headers: { 'Idempotency-Key': `${RUN_TAG}-pickup-b` },
+        body: JSON.stringify({
+          needId: multiNeedId,
+          needItemId: multiNeedItemId,
+          quantity: 5,
+          contributionType: 'INDIVIDUAL',
+        }),
+      }),
+    ]);
+    assert.equal(donorASelfRes.status, 201);
+    assert.equal(donorBPickupRes.status, 201);
+    const donorASelfId = donorASelfRes.body.data!.donation.id;
+    const donorBPickupId = donorBPickupRes.body.data!.donation.id;
+
+    const [acceptARes, acceptBRes] = await Promise.all([
+      requestJson(baseUrl, `/api/institutions/contributions/${donorASelfId}/accept`, {
+        method: 'PATCH',
+        token: instToken,
+      }),
+      requestJson(baseUrl, `/api/institutions/contributions/${donorBPickupId}/accept`, {
+        method: 'PATCH',
+        token: instToken,
+      }),
+    ]);
+    assert.equal(acceptARes.status, 200);
+    assert.equal(acceptBRes.status, 200);
+
+    const dateA = futureDate;
+    const dateB = new Date(Date.now() + 72 * 60 * 60 * 1000).toISOString().slice(0, 10);
+
+    // Propose & confirm independent schedules
+    await requestJson(baseUrl, `/api/pickup/donation/${donorASelfId}/propose`, {
+      method: 'POST',
+      token: donorAToken,
+      body: JSON.stringify({
+        method: 'DELIVER_BY_DONOR',
+        scheduledDate: dateA,
+        scheduledTimeSlot: '09:00 AM – 11:00 AM IST',
+        pickupLocation: 'Main Gate',
+      }),
+    });
+    await requestJson(baseUrl, `/api/pickup/donation/${donorASelfId}/respond`, {
+      method: 'POST',
+      token: instToken,
+      body: JSON.stringify({ action: 'ACCEPT', proposalVersion: 1 }),
+    });
+
+    await requestJson(baseUrl, `/api/pickup/donation/${donorBPickupId}/propose`, {
+      method: 'POST',
+      token: instToken,
+      body: JSON.stringify({
+        method: 'INSTITUTION_PICKUP',
+        scheduledDate: dateB,
+        scheduledTimeSlot: '02:00 PM – 04:00 PM IST',
+        pickupLocation: 'Donor B Residence',
+      }),
+    });
+    await requestJson(baseUrl, `/api/pickup/donation/${donorBPickupId}/respond`, {
+      method: 'POST',
+      token: donorBToken,
+      body: JSON.stringify({ action: 'ACCEPT', proposalVersion: 1 }),
+    });
+
+    // Self-Delivery: Donor A clicks "On the Way" -> Institution cancellation MUST be blocked (409)
+    const onTheWayRes = await requestJson<{ coordination: { status: string } }>(
+      baseUrl,
+      `/api/pickup/donation/${donorASelfId}/stage`,
+      {
+        method: 'POST',
+        token: donorAToken,
+        body: JSON.stringify({ stage: 'OUT_FOR_DELIVERY', travelConfirmed: true }),
+      }
+    );
+    assert.equal(onTheWayRes.status, 200);
+    assert.equal(onTheWayRes.body.data!.coordination.status, 'OUT_FOR_DELIVERY');
+
+    const cancelAfterOnTheWay = await requestJson(
+      baseUrl,
+      `/api/institutions/contributions/${donorASelfId}/cancel`,
+      { method: 'PATCH', token: instToken }
+    );
+    assert.equal(cancelAfterOnTheWay.status, 409);
+
+    // Donor B is still CONFIRMED and unaffected by Donor A's handover; Institution initiates pickup -> cancellation MUST be blocked (409)
+    const initPickupRes = await requestJson<{ coordination: { status: string } }>(
+      baseUrl,
+      `/api/pickup/donation/${donorBPickupId}/stage`,
+      {
+        method: 'POST',
+        token: instToken,
+        body: JSON.stringify({ stage: 'PICKUP_INITIATED', travelConfirmed: true }),
+      }
+    );
+    assert.equal(initPickupRes.status, 200);
+    assert.equal(initPickupRes.body.data!.coordination.status, 'PICKUP_INITIATED');
+
+    const cancelAfterInitPickup = await requestJson(
+      baseUrl,
+      `/api/institutions/contributions/${donorBPickupId}/cancel`,
+      { method: 'PATCH', token: instToken }
+    );
+    assert.equal(cancelAfterInitPickup.status, 409);
+
+    // Complete Donor B's pickup & receipt -> schedule MUST be retained throughout
+    assert.equal(
+      (
+        await requestJson(baseUrl, `/api/pickup/donation/${donorBPickupId}/stage`, {
+          method: 'POST',
+          token: donorBToken,
+          body: JSON.stringify({ stage: 'PICKED_UP' }),
+        })
+      ).status,
+      200
+    );
+    assert.equal(
+      (
+        await requestJson(baseUrl, `/api/pickup/donation/${donorBPickupId}/stage`, {
+          method: 'POST',
+          token: instToken,
+          body: JSON.stringify({ stage: 'COMPLETED' }),
+        })
+      ).status,
+      200
+    );
+
+    const [donorARead, donorBRead, instReadB] = await Promise.all([
+      requestJson<{
+        donation: {
+          scheduledDateLabel: string;
+          scheduledTimeSlot?: string;
+          pickupCoordination: {
+            status: string;
+            confirmedDetails: { scheduledDate: string; scheduledTimeSlot: string } | null;
+          };
+        };
+      }>(baseUrl, `/api/donor/donations/${donorASelfId}`, { token: donorAToken }),
+      requestJson<{
+        donation: {
+          status: string;
+          scheduledDateLabel: string;
+          scheduledTimeSlot?: string;
+          pickupCoordination: {
+            status: string;
+            confirmedDetails: { scheduledDate: string; scheduledTimeSlot: string } | null;
+          };
+        };
+      }>(baseUrl, `/api/donor/donations/${donorBPickupId}`, { token: donorBToken }),
+      requestJson<{
+        contribution: {
+          status: string;
+          pickupCoordination: {
+            status: string;
+            confirmedDetails: { scheduledDate: string; scheduledTimeSlot: string } | null;
+          };
+        };
+      }>(baseUrl, `/api/institutions/contributions/${donorBPickupId}`, { token: instToken }),
+    ]);
+
+    assert.equal(donorARead.body.data!.donation.pickupCoordination.status, 'OUT_FOR_DELIVERY');
+    assert.equal(donorARead.body.data!.donation.scheduledDateLabel, dateA);
+    assert.equal(donorARead.body.data!.donation.scheduledTimeSlot, '09:00 AM – 11:00 AM IST');
+
+    assert.equal(donorBRead.body.data!.donation.status, 'RECEIPT_CONFIRMED');
+    assert.equal(donorBRead.body.data!.donation.pickupCoordination.status, 'COMPLETED');
+    assert.equal(donorBRead.body.data!.donation.scheduledDateLabel, dateB);
+    assert.equal(donorBRead.body.data!.donation.scheduledTimeSlot, '02:00 PM – 04:00 PM IST');
+    assert.equal(instReadB.body.data!.contribution.pickupCoordination.confirmedDetails?.scheduledDate, dateB);
+    assert.equal(
+      instReadB.body.data!.contribution.pickupCoordination.confirmedDetails?.scheduledTimeSlot,
+      '02:00 PM – 04:00 PM IST'
+    );
+
+    // -----------------------------------------------------------------------
+    // 9. Mutual Delivery Verification (OTP + Acknowledgements) & Digital PDF Receipt
+    // -----------------------------------------------------------------------
+    const capturedOtps: Array<{ to: string; subject: string; otp: string }> = [];
+    const otpEmailMock = mock.method(emailDeliveryStore, 'sendEmail', async (payload) => {
+      const match = payload.text.match(/is:\s*(\d{6})/);
+      if (match?.[1]) {
+        capturedOtps.push({ to: payload.to, subject: payload.subject, otp: match[1] });
+      }
+      return { delivered: true, provider: 'dev-log' as const };
+    });
+
+    try {
+      const otpNeedRes = await requestJson<{
+        need: { id: string; items: Array<{ id: string }> };
+      }>(baseUrl, '/api/institutions/needs', {
+        method: 'POST',
+        token: instToken,
+        body: JSON.stringify({
+          title: `${RUN_TAG} OTP Verification & Receipt Need`,
+          urgency: 'HIGH',
+          requiredByDate: futureDate,
+          requiredByTime: '20:30',
+          description: 'Testing Workflow A & Workflow B OTP verification and PDF receipts',
+          items: [{ itemName: 'Dal', category: 'FOOD', quantityRequired: 20, unit: 'kg' }],
+        }),
+      });
+      assert.equal(otpNeedRes.status, 201);
+      const otpNeedId = otpNeedRes.body.data!.need.id;
+      const otpNeedItemId = otpNeedRes.body.data!.need.items[0].id;
+      createdNeedIds.push(new Types.ObjectId(otpNeedId));
+
+      const [wfADonRes, wfBDonRes] = await Promise.all([
+        requestJson<{ donation: { id: string; preferredDeliveryMethod?: string; method?: string } }>(baseUrl, '/api/donor/donations', {
+          method: 'POST',
+          token: donorAToken,
+          body: JSON.stringify({
+            needId: otpNeedId,
+            needItemId: otpNeedItemId,
+            quantity: 6,
+            preferredDeliveryMethod: 'DELIVER_BY_DONOR',
+            contributionType: 'INDIVIDUAL',
+          }),
+        }),
+        requestJson<{ donation: { id: string; preferredDeliveryMethod?: string; method?: string } }>(baseUrl, '/api/donor/donations', {
+          method: 'POST',
+          token: donorBToken,
+          body: JSON.stringify({
+            needId: otpNeedId,
+            needItemId: otpNeedItemId,
+            quantity: 4,
+            preferredDeliveryMethod: 'PICKUP_BY_INSTITUTION',
+            contributionType: 'INDIVIDUAL',
+          }),
+        }),
+      ]);
+      assert.equal(wfADonRes.body.data!.donation.preferredDeliveryMethod, 'DELIVER_BY_DONOR');
+      assert.equal(wfADonRes.body.data!.donation.method, 'DELIVER_BY_DONOR');
+      assert.equal(wfBDonRes.body.data!.donation.preferredDeliveryMethod, 'PICKUP_BY_INSTITUTION');
+      assert.equal(wfBDonRes.body.data!.donation.method, 'PICKUP_BY_INSTITUTION');
+      const wfAId = wfADonRes.body.data!.donation.id;
+      const wfBId = wfBDonRes.body.data!.donation.id;
+
+      await Promise.all([
+        requestJson(baseUrl, `/api/institutions/contributions/${wfAId}/accept`, {
+          method: 'PATCH',
+          token: instToken,
+        }),
+        requestJson(baseUrl, `/api/institutions/contributions/${wfBId}/accept`, {
+          method: 'PATCH',
+          token: instToken,
+        }),
+      ]);
+
+      // Confirm schedules for Workflow A (Self Delivery) and Workflow B (Institution Pickup)
+      await requestJson(baseUrl, `/api/pickup/donation/${wfAId}/propose`, {
+        method: 'POST',
+        token: donorAToken,
+        body: JSON.stringify({
+          method: 'DELIVER_BY_DONOR',
+          scheduledDate: futureDate,
+          scheduledTimeSlot: '09:00 AM – 11:00 AM IST',
+          pickupLocation: 'Institution Gate',
+        }),
+      });
+      await requestJson(baseUrl, `/api/pickup/donation/${wfAId}/respond`, {
+        method: 'POST',
+        token: instToken,
+        body: JSON.stringify({ action: 'ACCEPT', proposalVersion: 1 }),
+      });
+
+      await requestJson(baseUrl, `/api/pickup/donation/${wfBId}/propose`, {
+        method: 'POST',
+        token: instToken,
+        body: JSON.stringify({
+          method: 'INSTITUTION_PICKUP',
+          scheduledDate: futureDate,
+          scheduledTimeSlot: '02:00 PM – 04:00 PM IST',
+          pickupLocation: 'Donor B Home',
+        }),
+      });
+      await requestJson(baseUrl, `/api/pickup/donation/${wfBId}/respond`, {
+        method: 'POST',
+        token: donorBToken,
+        body: JSON.stringify({ action: 'ACCEPT', proposalVersion: 1 }),
+      });
+
+      // Workflow A Step 1: Donor delivery checkbox is mandatory
+      const wfAMissingCheckbox = await requestJson(
+        baseUrl,
+        `/api/pickup/donation/${wfAId}/stage`,
+        {
+          method: 'POST',
+          token: donorAToken,
+          body: JSON.stringify({ stage: 'OUT_FOR_DELIVERY', travelConfirmed: false }),
+        }
+      );
+      assert.equal(wfAMissingCheckbox.status, 400);
+
+      const wfAOnWay = await requestJson(
+        baseUrl,
+        `/api/pickup/donation/${wfAId}/stage`,
+        {
+          method: 'POST',
+          token: donorAToken,
+          body: JSON.stringify({ stage: 'OUT_FOR_DELIVERY', travelConfirmed: true }),
+        }
+      );
+      assert.equal(wfAOnWay.status, 200);
+
+      // Unauthorized user cannot request OTP (403)
+      const wfAUnauthOtpReq = await requestJson(
+        baseUrl,
+        `/api/pickup/donation/${wfAId}/otp/request`,
+        { method: 'POST', token: outsiderToken }
+      );
+      assert.equal(wfAUnauthOtpReq.status, 403);
+
+      // Workflow A Step 2: Institution requests Delivery OTP -> emailed to Donor A, not exposed in response
+      const wfAReqOtp = await requestJson(
+        baseUrl,
+        `/api/pickup/donation/${wfAId}/otp/request`,
+        { method: 'POST', token: instToken }
+      );
+      assert.equal(wfAReqOtp.status, 200);
+      assert.equal(capturedOtps.length, 1);
+      const otpA = capturedOtps[0].otp;
+      assert.ok(!JSON.stringify(wfAReqOtp.body).includes(otpA));
+
+      // Resend cooldown enforced (429)
+      const wfAResendTooSoon = await requestJson(
+        baseUrl,
+        `/api/pickup/donation/${wfAId}/otp/request`,
+        { method: 'POST', token: instToken }
+      );
+      assert.equal(wfAResendTooSoon.status, 429);
+
+      // Missing acknowledgement checkbox rejected (400)
+      const wfANoAck = await requestJson(
+        baseUrl,
+        `/api/pickup/donation/${wfAId}/otp/verify`,
+        {
+          method: 'POST',
+          token: instToken,
+          body: JSON.stringify({ otp: otpA, acknowledgementConfirmed: false }),
+        }
+      );
+      assert.equal(wfANoAck.status, 400);
+
+      // Wrong OTP rejected (400)
+      const wfAWrongOtp = await requestJson(
+        baseUrl,
+        `/api/pickup/donation/${wfAId}/otp/verify`,
+        {
+          method: 'POST',
+          token: instToken,
+          body: JSON.stringify({
+            otp: otpA === '000000' ? '999999' : '000000',
+            acknowledgementConfirmed: true,
+          }),
+        }
+      );
+      assert.equal(wfAWrongOtp.status, 400);
+
+      // Valid OTP + acknowledgement completes Workflow A & generates PDF receipt
+      const wfAVerify = await requestJson<{
+        coordination: {
+          status: string;
+          recordStatus: string;
+          digitalReceipt: { receiptNumber: string; available: boolean } | null;
+        };
+      }>(baseUrl, `/api/pickup/donation/${wfAId}/otp/verify`, {
+        method: 'POST',
+        token: instToken,
+        body: JSON.stringify({ otp: otpA, acknowledgementConfirmed: true }),
+      });
+      assert.equal(wfAVerify.status, 200);
+      assert.equal(wfAVerify.body.data!.coordination.status, 'COMPLETED');
+      assert.equal(wfAVerify.body.data!.coordination.recordStatus, 'RECEIPT_CONFIRMED');
+      assert.equal(wfAVerify.body.data!.coordination.digitalReceipt?.available, true);
+      const receiptNumA = wfAVerify.body.data!.coordination.digitalReceipt!.receiptNumber;
+
+      // Single-use: OTP cannot be reused
+      const wfAReuse = await requestJson(
+        baseUrl,
+        `/api/pickup/donation/${wfAId}/otp/verify`,
+        {
+          method: 'POST',
+          token: instToken,
+          body: JSON.stringify({ otp: otpA, acknowledgementConfirmed: true }),
+        }
+      );
+      assert.equal(wfAReuse.status, 409);
+
+      // Both Donor A and Institution can download the PDF receipt; outsider gets 403
+      const [donorAReceiptRes, instAReceiptRes, outsiderReceiptRes] = await Promise.all([
+        fetch(`${baseUrl}/api/pickup/donation/${wfAId}/receipt`, {
+          headers: { Authorization: `Bearer ${donorAToken}` },
+        }),
+        fetch(`${baseUrl}/api/pickup/donation/${wfAId}/receipt`, {
+          headers: { Authorization: `Bearer ${instToken}` },
+        }),
+        fetch(`${baseUrl}/api/pickup/donation/${wfAId}/receipt`, {
+          headers: { Authorization: `Bearer ${outsiderToken}` },
+        }),
+      ]);
+      assert.equal(donorAReceiptRes.status, 200);
+      assert.equal(instAReceiptRes.status, 200);
+      assert.equal(outsiderReceiptRes.status, 403);
+      assert.equal(donorAReceiptRes.headers.get('content-type'), 'application/pdf');
+      const pdfBytesA = Buffer.from(await donorAReceiptRes.arrayBuffer());
+      assert.equal(pdfBytesA.subarray(0, 5).toString('ascii'), '%PDF-');
+      assert.ok(!pdfBytesA.toString('latin1').includes(otpA));
+
+      // Repeated receipt requests do not change receiptNumber or create duplicates
+      const repeatCheck = await requestJson<{
+        donation: { pickupCoordination: { digitalReceipt: { receiptNumber: string } } };
+      }>(baseUrl, `/api/donor/donations/${wfAId}`, { token: donorAToken });
+      assert.equal(
+        repeatCheck.body.data!.donation.pickupCoordination.digitalReceipt.receiptNumber,
+        receiptNumA
+      );
+
+      // Workflow B Step 1: Institution pickup checkbox is mandatory
+      const wfBMissingCheckbox = await requestJson(
+        baseUrl,
+        `/api/pickup/donation/${wfBId}/stage`,
+        {
+          method: 'POST',
+          token: instToken,
+          body: JSON.stringify({ stage: 'PICKUP_INITIATED', travelConfirmed: false }),
+        }
+      );
+      assert.equal(wfBMissingCheckbox.status, 400);
+
+      const wfBOnWay = await requestJson(
+        baseUrl,
+        `/api/pickup/donation/${wfBId}/stage`,
+        {
+          method: 'POST',
+          token: instToken,
+          body: JSON.stringify({ stage: 'PICKUP_INITIATED', travelConfirmed: true }),
+        }
+      );
+      assert.equal(wfBOnWay.status, 200);
+
+      // Workflow B Step 2: Donor B requests Pickup OTP -> emailed to Institution
+      const wfBReqOtp = await requestJson(
+        baseUrl,
+        `/api/pickup/donation/${wfBId}/otp/request`,
+        { method: 'POST', token: donorBToken }
+      );
+      assert.equal(wfBReqOtp.status, 200);
+      assert.equal(capturedOtps.length, 2);
+      const otpB = capturedOtps[1].otp;
+      assert.ok(!JSON.stringify(wfBReqOtp.body).includes(otpB));
+
+      // Brute-force protection: 5 wrong attempts lock out OTP (429)
+      for (let attempt = 1; attempt <= 5; attempt++) {
+        const badRes = await requestJson(
+          baseUrl,
+          `/api/pickup/donation/${wfBId}/otp/verify`,
+          {
+            method: 'POST',
+            token: donorBToken,
+            body: JSON.stringify({
+              otp: otpB === '111111' ? '222222' : '111111',
+              acknowledgementConfirmed: true,
+            }),
+          }
+        );
+        assert.equal(badRes.status, attempt === 5 ? 429 : 400);
+      }
+
+      // Expired OTP rejected after TTL
+      await Donation.updateOne(
+        { _id: wfBId },
+        {
+          $set: {
+            'pickupCoordination.deliveryVerification.otpResendAvailableAt': new Date(
+              Date.now() - 1000
+            ),
+          },
+        }
+      );
+      const wfBRegenOtp = await requestJson(
+        baseUrl,
+        `/api/pickup/donation/${wfBId}/otp/request`,
+        { method: 'POST', token: donorBToken }
+      );
+      assert.equal(wfBRegenOtp.status, 200);
+      const otpB2 = capturedOtps[2].otp;
+      await Donation.updateOne(
+        { _id: wfBId },
+        {
+          $set: {
+            'pickupCoordination.deliveryVerification.otpExpiresAt': new Date(
+              Date.now() - 1000
+            ),
+            'pickupCoordination.deliveryVerification.otpResendAvailableAt': new Date(
+              Date.now() - 1000
+            ),
+          },
+        }
+      );
+      const wfBExpiredRes = await requestJson(
+        baseUrl,
+        `/api/pickup/donation/${wfBId}/otp/verify`,
+        {
+          method: 'POST',
+          token: donorBToken,
+          body: JSON.stringify({ otp: otpB2, acknowledgementConfirmed: true }),
+        }
+      );
+      assert.equal(wfBExpiredRes.status, 400);
+
+      // Fresh OTP + Donor B acknowledgement completes Workflow B & settles Need quantities
+      const wfBFinalOtpReq = await requestJson(
+        baseUrl,
+        `/api/pickup/donation/${wfBId}/otp/request`,
+        { method: 'POST', token: donorBToken }
+      );
+      assert.equal(wfBFinalOtpReq.status, 200);
+      const otpB3 = capturedOtps[3].otp;
+
+      const wfBVerify = await requestJson<{
+        coordination: {
+          status: string;
+          recordStatus: string;
+          digitalReceipt: { receiptNumber: string; available: boolean } | null;
+        };
+      }>(baseUrl, `/api/pickup/donation/${wfBId}/otp/verify`, {
+        method: 'POST',
+        token: donorBToken,
+        body: JSON.stringify({ otp: otpB3, acknowledgementConfirmed: true }),
+      });
+      assert.equal(wfBVerify.status, 200);
+      assert.equal(wfBVerify.body.data!.coordination.status, 'COMPLETED');
+      assert.equal(wfBVerify.body.data!.coordination.recordStatus, 'RECEIPT_CONFIRMED');
+      assert.equal(wfBVerify.body.data!.coordination.digitalReceipt?.available, true);
+
+      const needAfterBoth = await requestJson<{
+        need: { fulfilledQuantity: number; reservedQuantity: number };
+      }>(baseUrl, `/api/institutions/needs/${otpNeedId}`, { token: instToken });
+      assert.equal(needAfterBoth.body.data!.need.fulfilledQuantity, 10);
+      assert.equal(needAfterBoth.body.data!.need.reservedQuantity, 0);
+    } finally {
+      otpEmailMock.mock.restore();
+    }
   });
 
   test('Real DB Email Verification (phone-free signup, OTP verify, reuse block, login gate) & Support Ticket workflow', async (t) => {

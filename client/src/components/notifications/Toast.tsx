@@ -1,44 +1,12 @@
-import {
-  AlertTriangle,
-  CheckCircle2,
-  Info,
-  X,
-  XCircle,
-} from 'lucide-react';
+import { X } from 'lucide-react';
 import type { NotificationToastType, ToastItem } from '../../types/notification';
+import { FEEDBACK_TOKENS, type FeedbackVariant } from '../feedback/feedback.tokens';
 
-interface ToastStyle {
-  border: string;
-  accentBg: string;
-  iconColor: string;
-  Icon: typeof Info;
-}
-
-const TOAST_STYLES: Record<NotificationToastType, ToastStyle> = {
-  SUCCESS: {
-    border: 'border-emerald-300 bg-[#FCF4EE] text-[#1F3A2C]',
-    accentBg: 'bg-emerald-100 text-emerald-700',
-    iconColor: 'text-emerald-700',
-    Icon: CheckCircle2,
-  },
-  INFO: {
-    border: 'border-[#E9B68F] bg-[#FCF4EE] text-[#3A2016]',
-    accentBg: 'bg-[#E9B68F]/45 text-[#9A4824]',
-    iconColor: 'text-[#B85F38]',
-    Icon: Info,
-  },
-  WARNING: {
-    border: 'border-amber-300 bg-[#FFF8EB] text-[#4A2E0B]',
-    accentBg: 'bg-amber-100 text-amber-800',
-    iconColor: 'text-amber-700',
-    Icon: AlertTriangle,
-  },
-  ERROR: {
-    border: 'border-rose-300 bg-[#FFF3F3] text-[#5C1A1B]',
-    accentBg: 'bg-rose-100 text-rose-700',
-    iconColor: 'text-rose-700',
-    Icon: XCircle,
-  },
+const TOAST_VARIANT_MAP: Record<NotificationToastType, FeedbackVariant> = {
+  SUCCESS: 'success',
+  INFO: 'info',
+  WARNING: 'warning',
+  ERROR: 'error',
 };
 
 export interface ToastProps {
@@ -48,8 +16,9 @@ export interface ToastProps {
 }
 
 export function Toast({ toast, onDismiss, onClickToast }: ToastProps) {
-  const style = TOAST_STYLES[toast.toastType] ?? TOAST_STYLES.INFO;
-  const { Icon } = style;
+  const variant = TOAST_VARIANT_MAP[toast.toastType] ?? 'info';
+  const token = FEEDBACK_TOKENS[variant];
+  const { Icon } = token;
   const isClickable = Boolean(toast.destinationPath && onClickToast);
 
   return (
@@ -62,14 +31,14 @@ export function Toast({ toast, onDismiss, onClickToast }: ToastProps) {
             }
           : undefined
       }
-      className={`pointer-events-auto flex w-full items-start gap-3 rounded-2xl border p-3.5 shadow-[0_12px_32px_rgba(58,32,22,0.16)] transition-all duration-200 ${
-        style.border
+      className={`pointer-events-auto flex w-full items-start gap-3 rounded-2xl border p-3.5 shadow-[0_12px_32px_rgba(58,32,22,0.14)] transition-all duration-200 ${
+        token.container
       } ${isClickable ? 'cursor-pointer hover:brightness-[0.98]' : ''}`}
     >
       <span
-        className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl ${style.accentBg}`}
+        className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl ${token.chip}`}
       >
-        <Icon className={`h-4 w-4 ${style.iconColor}`} aria-hidden="true" />
+        <Icon className={`h-4 w-4 ${token.icon}`} aria-hidden="true" />
       </span>
 
       <div className="min-w-0 flex-1">

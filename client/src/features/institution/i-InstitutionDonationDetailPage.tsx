@@ -17,6 +17,7 @@ import { Button } from '../../components/common/Button';
 import { Card } from '../../components/common/Card';
 import { CardRefreshButton } from '../../components/common/CardRefreshButton';
 import { PickupCoordinationCard } from '../../components/pickup/PickupCoordinationCard';
+import { downloadDeliveryReceiptApi } from '../../services/pickup.service';
 import { useAuth } from '../../context/AuthContext';
 import api from '../../services/api';
 import { deriveDonationWorkflowStage } from '../../utils/donationWorkflow';
@@ -359,7 +360,26 @@ function ContributionDetailContent({
     workflowStage === 'CONTRIBUTION_SUBMITTED' && !contribution.acceptedAt;
   const canRecordDelivery = workflowStage === 'PICKED_UP';
   const canConfirmReceipt = workflowStage === 'DELIVERED';
-  const canCancel = !['RECEIPT_CONFIRMED', 'RECEIVED', 'CANCELLED', 'REJECTED'].includes(contribution.status);
+  const handoverStartedCoordStatuses = new Set([
+    'PICKUP_INITIATED',
+    'PICKUP_IN_PROGRESS',
+    'PICKED_UP',
+    'OUT_FOR_DELIVERY',
+    'DELIVERED',
+    'COMPLETED',
+  ]);
+  const hasHandoverStarted =
+    handoverStartedCoordStatuses.has(
+      (contribution.pickupCoordination?.status ?? '').toUpperCase()
+    ) ||
+    ['IN_TRANSIT', 'DELIVERED', 'RECEIPT_CONFIRMED', 'RECEIVED'].includes(
+      contribution.status
+    );
+  const canCancel =
+    !hasHandoverStarted &&
+    !['CANCELLED', 'REJECTED'].includes(contribution.status) &&
+    !contribution.receiptConfirmedAt;
+  const confirmedSchedule = contribution.pickupCoordination?.confirmedDetails ?? null;
   const showPickupCoordination = [
     'CONTRIBUTION_ACCEPTED',
     'PICKUP_PROPOSED',
@@ -893,11 +913,24 @@ function ContributionDetailContent({
           </div>
 
           {/* Right: Attribution, Schedule & Lifecycle Audit */}
-          <div className="space-y-4 lg:col-span-5">
-            <div className="space-y-3 rounded-2xl border border-[#EBD4C6] bg-[#F6E8DF]/65 p-5 text-xs">
+          <div className="flex w-full flex-col items-center justify-center lg:col-span-5">
+            <div className="w-full max-w-md space-y-3 rounded-2xl border border-[#EBD4C6] bg-[#F6E8DF]/65 p-5 text-xs">
               <h2 className="font-display text-lg text-[#2B1A12]">
                 Contribution Summary
               </h2>
+
+              <div className="flex items-center justify-between gap-2 border-b border-[#EBD4C6] pb-2.5">
+                <span className="inline-flex items-center gap-1.5 text-[#8A6A5C]">
+                  <Truck className="h-3.5 w-3.5 text-[#B85F38]" aria-hidden="true" />
+                  Delivery Method
+                </span>
+                <span className="font-semibold text-[#2B1A12]">
+                  {contribution.preferredDeliveryMethod === 'PICKUP_BY_INSTITUTION' ||
+                  contribution.pickupCoordination?.fulfillmentMethod === 'INSTITUTION_PICKUP'
+                    ? 'Institution Will Pick Up'
+                    : 'I Will Deliver Myself'}
+                </span>
+              </div>
 
               <div className="flex items-center justify-between gap-2 border-b border-[#EBD4C6] pb-2.5">
                 <span className="inline-flex items-center gap-1.5 text-[#8A6A5C]">
@@ -940,6 +973,18 @@ function ContributionDetailContent({
                 </div>
               )}
 
+              <div className="flex items-start justify-between gap-2 border-b border-[#EBD4C6] pb-2.5">
+                <span className="inline-flex items-center gap-1.5 text-[#8A6A5C]">
+                  <Calendar className="h-3.5 w-3.5 text-[#B85F38]" aria-hidden="true" />
+                  Scheduled On
+                </span>
+                <span className="text-right font-semibold text-[#2B1A12]">
+                  {confirmedSchedule
+                    ? `${confirmedSchedule.scheduledDate} · ${confirmedSchedule.scheduledTimeSlot}`
+                    : 'Not scheduled yet'}
+                </span>
+              </div>
+
               {contribution.pickupDetails && (
                 <div className="flex items-start justify-between gap-2 border-b border-[#EBD4C6] pb-2.5">
                   <span className="inline-flex items-center gap-1.5 text-[#8A6A5C]">
@@ -966,6 +1011,24 @@ function ContributionDetailContent({
                     : 'Pending physical receipt'}
                 </span>
               </div>
+
+              {contribution.pickupCoordination?.digitalReceipt?.available && (
+                <div className="border-t border-[#EBD4C6] pt-3">
+                  <Button
+                    type="button"
+                    onClick={() =>
+                      void downloadDeliveryReceiptApi(
+                        'donation',
+                        contribution.id,
+                        contribution.pickupCoordination?.digitalReceipt?.receiptNumber
+                      )
+                    }
+                    className="w-full py-2 text-xs"
+                  >
+                    Download Receipt ({contribution.pickupCoordination.digitalReceipt.receiptNumber})
+                  </Button>
+                </div>
+              )}
             </div>
           </div>
         </div>

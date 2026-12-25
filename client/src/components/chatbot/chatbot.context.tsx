@@ -14,18 +14,56 @@ export interface PendingFormPatch {
   nonce: number;
 }
 
+export interface ConsumeFormPatchAck {
+  appliedFields?: string[];
+  rejectedFields?: string[];
+  verifiedValues?: Record<string, unknown>;
+  error?: string;
+}
+
+export interface AppliedFormPatch {
+  formId: string;
+  nonce: number;
+  appliedFields: string[];
+  rejectedFields: string[];
+  verifiedValues: Record<string, unknown>;
+  appliedAt: number;
+}
+
+export interface FormPatchError {
+  formId: string;
+  nonce: number;
+  error: string;
+  at: number;
+}
+
+export interface OpenFormRequest {
+  formId: string;
+  nonce: number;
+}
+
 interface AICompanionContextValue {
   activeFormId: string | null;
   formValues: Record<string, unknown>;
   manuallyEditedFields: string[];
   pendingPatch: PendingFormPatch | null;
+  lastAppliedPatch: AppliedFormPatch | null;
+  patchError: FormPatchError | null;
+  openFormRequest: OpenFormRequest | null;
   submissionConfirmation: { formId: string; message: string; nonce: number } | null;
   registerForm: (formId: string, initialValues: Record<string, unknown>) => void;
   syncFormValues: (formId: string, values: Record<string, unknown>) => void;
   unregisterForm: (formId: string) => void;
   markManualEdit: (formId: string, field: string) => void;
-  queueFormPatch: (formId: string, updates: ChatbotFieldUpdate[]) => void;
-  consumeFormPatch: (formId: string, nonce: number) => void;
+  queueFormPatch: (formId: string, updates: ChatbotFieldUpdate[]) => number | null;
+  consumeFormPatch: (
+    formId: string,
+    nonce: number,
+    ack?: ConsumeFormPatchAck
+  ) => void;
+  clearPatchError: () => void;
+  requestOpenForm: (formId: string) => void;
+  clearOpenFormRequest: (nonce: number) => void;
   cancelAutofillSession: () => void;
   notifySubmissionConfirmed: (formId: string, message: string) => void;
   clearSubmissionConfirmation: () => void;
@@ -38,6 +76,12 @@ export function AICompanionProvider({ children }: { children: ReactNode }) {
   const [formValues, setFormValues] = useState<Record<string, unknown>>({});
   const [manuallyEditedFields, setManuallyEditedFields] = useState<string[]>([]);
   const [pendingPatch, setPendingPatch] = useState<PendingFormPatch | null>(null);
+  const [lastAppliedPatch, setLastAppliedPatch] =
+    useState<AppliedFormPatch | null>(null);
+  const [patchError, setPatchError] = useState<FormPatchError | null>(null);
+  const [openFormRequest, setOpenFormRequest] = useState<OpenFormRequest | null>(
+    null
+  );
   const [submissionConfirmation, setSubmissionConfirmation] = useState<{
     formId: string;
     message: string;
@@ -45,7 +89,9 @@ export function AICompanionProvider({ children }: { children: ReactNode }) {
   } | null>(null);
 
   const patchNonceRef = useRef(0);
+  const openNonceRef = useRef(0);
   const submitNonceRef = useRef(0);
+  const pendingPatchRef = useRef<PendingFormPatch | null>(null);
 
   const registerForm = useCallback(
     (formId: string, initialValues: Record<string, unknown>) => {
@@ -81,27 +127,119 @@ export function AICompanionProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const queueFormPatch = useCallback(
-    (formId: string, updates: ChatbotFieldUpdate[]) => {
-      if (updates.length === 0) return;
+    (formId: string, updates: ChatbotFieldUpdate[]): number | null => {
+      if (updates.length === 0) return null;
       patchNonceRef.current += 1;
-      setPendingPatch({
+      const nonce = patchNonceRef.current;
+      const nextPatch: PendingFormPatch = {
         formId,
         updates,
-        nonce: patchNonceRef.current,
+        nonce,
+      };
+      pendingPatchRef.current = nextPatch;
+      if (import.meta.env.DEV) {
+        console.info('[Chatbot Diag][PatchQueue]', {
+          event: 'QUEUED',
+          formId,
+          nonce,
+          activeFormId,
+          fields: updates.map((u) => u.field),
+          updates,
+        });
+      }
+      setPatchError(null);
+      setPendingPatch(nextPatch);
+      return nonce;
+    },
+    [activeFormId]
+  );
+
+  const consumeFormPatch = useCallback(
+    (formId: string, nonce: number, ack?: ConsumeFormPatchAck) => {
+      const current = pendingPatchRef.current;
+      if (!current || current.formId !== formId || current.nonce !== nonce) {
+        if (import.meta.env.DEV) {
+          console.warn('[Chatbot Diag][PatchAck]', {
+            event: 'IGNORED_MISMATCH',
+            formId,
+            nonce,
+            pendingNonce: current?.nonce ?? null,
+          });
+        }
+        return;
+      }
+
+      const appliedFields =
+        ack?.appliedFields ?? current.updates.map((u) => u.field);
+      const rejectedFields = ack?.rejectedFields ?? [];
+
+      pendingPatchRef.current = null;
+      setPendingPatch(null);
+
+      if (ack?.error || appliedFields.length === 0) {
+        const errMsg =
+          ack?.error ??
+          'No valid form fields were applied. Please check the entered values.';
+        if (import.meta.env.DEV) {
+          console.warn('[Chatbot Diag][PatchAck]', {
+            event: 'FAILED',
+            formId,
+            nonce,
+            rejectedFields,
+            error: errMsg,
+          });
+        }
+        setPatchError({
+          formId,
+          nonce,
+          error: errMsg,
+          at: Date.now(),
+        });
+        return;
+      }
+
+      if (import.meta.env.DEV) {
+        console.info('[Chatbot Diag][PatchAck]', {
+          event: 'ACKNOWLEDGED',
+          formId,
+          nonce,
+          appliedFields,
+          rejectedFields,
+          verifiedValues: ack?.verifiedValues ?? {},
+          patchCleared: true,
+        });
+      }
+
+      setPatchError(null);
+      setLastAppliedPatch({
+        formId,
+        nonce,
+        appliedFields,
+        rejectedFields,
+        verifiedValues: ack?.verifiedValues ?? {},
+        appliedAt: Date.now(),
       });
     },
     []
   );
 
-  const consumeFormPatch = useCallback((formId: string, nonce: number) => {
-    setPendingPatch((prev) => {
-      if (!prev || prev.formId !== formId || prev.nonce !== nonce) return prev;
-      return null;
-    });
+  const clearPatchError = useCallback(() => {
+    setPatchError(null);
+  }, []);
+
+  const requestOpenForm = useCallback((formId: string) => {
+    openNonceRef.current += 1;
+    setOpenFormRequest({ formId, nonce: openNonceRef.current });
+  }, []);
+
+  const clearOpenFormRequest = useCallback((nonce: number) => {
+    setOpenFormRequest((prev) => (prev && prev.nonce === nonce ? null : prev));
   }, []);
 
   const cancelAutofillSession = useCallback(() => {
+    pendingPatchRef.current = null;
     setPendingPatch(null);
+    setPatchError(null);
   }, []);
 
   const notifySubmissionConfirmed = useCallback(
@@ -113,7 +251,9 @@ export function AICompanionProvider({ children }: { children: ReactNode }) {
         nonce: submitNonceRef.current,
       });
       setManuallyEditedFields([]);
+      pendingPatchRef.current = null;
       setPendingPatch(null);
+      setPatchError(null);
     },
     []
   );
@@ -129,6 +269,9 @@ export function AICompanionProvider({ children }: { children: ReactNode }) {
         formValues,
         manuallyEditedFields,
         pendingPatch,
+        lastAppliedPatch,
+        patchError,
+        openFormRequest,
         submissionConfirmation,
         registerForm,
         syncFormValues,
@@ -136,6 +279,9 @@ export function AICompanionProvider({ children }: { children: ReactNode }) {
         markManualEdit,
         queueFormPatch,
         consumeFormPatch,
+        clearPatchError,
+        requestOpenForm,
+        clearOpenFormRequest,
         cancelAutofillSession,
         notifySubmissionConfirmed,
         clearSubmissionConfirmation,

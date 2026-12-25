@@ -141,9 +141,9 @@ export function OfficerVerifyEmailPage() {
         </h1>
 
         {verifiedMessage ? (
-          <div className="mt-4 space-y-4 rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-xs text-emerald-950">
+          <div className="mt-4 space-y-4 rounded-2xl border border-[var(--hridaya-success-border)] bg-[var(--hridaya-success-bg)] p-4 text-xs text-[var(--hridaya-success-text)]">
             <div className="flex items-start gap-2.5">
-              <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-700" aria-hidden="true" />
+              <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-[var(--hridaya-success-icon)]" aria-hidden="true" />
               <p className="font-medium leading-relaxed">{verifiedMessage}</p>
             </div>
             <button

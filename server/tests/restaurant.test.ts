@@ -272,18 +272,22 @@ describe('Google Restaurant signup & POST /api/restaurants/onboarding', () => {
       success: boolean;
       data?: {
         user: { id: string; role: string; restaurantApplicationStatus: string | null };
-        token: string;
+        token?: string;
+        verificationToken?: string;
+        requiresEmailVerification: boolean;
       };
     };
 
     assert.equal(googleRes.status, 201);
     assert.equal(googleBody.data?.user.role, 'RESTAURANT_REPRESENTATIVE');
     assert.equal(googleBody.data?.user.restaurantApplicationStatus, null);
-    assert.ok(googleBody.data?.token);
+    assert.equal(googleBody.data?.requiresEmailVerification, true);
+    assert.ok(googleBody.data?.verificationToken);
+    assert.equal(googleBody.data?.token, undefined);
 
     mock.restoreAll();
 
-    // Now submit onboarding with the issued HRIDAYA JWT
+    // Simulate the completed OTP step before testing the protected onboarding route.
     mock.method(User, 'findById', (id: string) => ({
       _id: id,
       role: 'RESTAURANT_REPRESENTATIVE' as UserRole,
@@ -292,6 +296,7 @@ describe('Google Restaurant signup & POST /api/restaurants/onboarding', () => {
         _id: userId,
         role: 'RESTAURANT_REPRESENTATIVE' as UserRole,
         isActive: true,
+        emailVerified: true,
       }),
     }));
     mock.method(Restaurant, 'findOne', async () => null);
@@ -310,7 +315,13 @@ describe('Google Restaurant signup & POST /api/restaurants/onboarding', () => {
 
     const onboardRes = await fetch(`${baseUrl}/api/restaurants/onboarding`, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${googleBody.data.token}` },
+      headers: {
+        Authorization: `Bearer ${jwt.sign(
+          { role: 'RESTAURANT_REPRESENTATIVE' },
+          jwtSecret,
+          { subject: userId.toString(), expiresIn: '1d' }
+        )}`,
+      },
       body: onboardingForm,
     });
     const onboardBody = (await onboardRes.json()) as {
@@ -338,6 +349,7 @@ describe('Google Restaurant signup & POST /api/restaurants/onboarding', () => {
         _id: userId,
         role: 'RESTAURANT_REPRESENTATIVE' as UserRole,
         isActive: true,
+        emailVerified: true,
       }),
     }));
     mock.method(Restaurant, 'findOne', async () => ({
@@ -535,6 +547,8 @@ describe('Approval protection & Admin-only document access', () => {
       authProvider: 'GOOGLE',
       googleId: 'google-rest-existing',
       isActive: true,
+      emailVerified: true,
+      emailOtpVerified: true,
     }));
     const createUserMock = mock.method(User, 'create', async () => {
       throw new Error('Should not create duplicate user');

@@ -8,7 +8,8 @@ const TONE_MAP: Record<string, string> = {
   RECEIVED: 'border-[#3A2016]/25 bg-[#E9B68F]/55 text-[#3A2016]',
   RESOLVED: 'border-[#3A2016]/25 bg-[#E9B68F]/55 text-[#3A2016]',
   SATISFACTORY: 'border-[#3A2016]/25 bg-[#E9B68F]/55 text-[#3A2016]',
-  COMPLIANT: 'border-emerald-700/25 bg-emerald-50 text-emerald-900',
+  COMPLIANT:
+    'border-[var(--hridaya-success-border)] bg-[var(--hridaya-success-bg)] text-[var(--hridaya-success-text)]',
   FULFILLED: 'border-[#3A2016]/25 bg-[#E9B68F]/55 text-[#3A2016]',
   RECOMMEND_APPROVAL: 'border-[#3A2016]/25 bg-[#E9B68F]/55 text-[#3A2016]',
 
@@ -100,7 +101,7 @@ export function DecisionWatermark({
             : 'px-6 py-2 text-3xl sm:text-5xl'
         } ${
           isApproved
-            ? 'border-emerald-700 text-emerald-800'
+            ? 'border-[#8B5A3C] text-[#3A2016]'
             : 'border-[#A8382A] text-[#A8382A]'
         }`}
       >

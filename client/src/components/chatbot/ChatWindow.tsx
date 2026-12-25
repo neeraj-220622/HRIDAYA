@@ -3,10 +3,13 @@ import { ChatHeader } from './ChatHeader';
 import { ChatInput } from './ChatInput';
 import { ChatMessages } from './ChatMessages';
 import type {
+  ChatbotLanguage,
   ChatMessage,
+  ClientChatAction,
   MascotExpression,
   SpeechLanguage,
 } from './chatbot.types';
+import type { AudioPlaybackError } from './useSpeechSynthesis';
 
 export interface ChatWindowProps {
   expression: MascotExpression;
@@ -16,19 +19,28 @@ export interface ChatWindowProps {
   inputValue: string;
   onChangeInput: (val: string) => void;
   onSendMessage: (overrideText?: string) => void;
+  onClientAction: (action: ClientChatAction, label: string, messageId: string) => void;
   isThinking: boolean;
   isListening: boolean;
   isSpeechRecognitionSupported: boolean;
   speechError: string | null;
   onToggleListening: () => void;
   isSpeaking: boolean;
+  isLoadingAudio: boolean;
+  activeAudioMessageId: string | null;
+  audioError: AudioPlaybackError | null;
   isSpeechSynthSupported: boolean;
   isMuted: boolean;
   autoSpeak: boolean;
   onToggleAutoSpeak: () => void;
   onToggleMute: () => void;
-  onSpeakMessage: (text: string) => void;
+  onSpeakMessage: (
+    text: string,
+    language?: ChatbotLanguage,
+    messageId?: string
+  ) => void;
   onStopSpeaking: () => void;
+  onRetryAudio: () => void;
   onClearConversation: () => void;
   onNavigateRoute: (route: string) => void;
   onClose: () => void;
@@ -43,12 +55,16 @@ export function ChatWindow({
   inputValue,
   onChangeInput,
   onSendMessage,
+  onClientAction,
   isThinking,
   isListening,
   isSpeechRecognitionSupported,
   speechError,
   onToggleListening,
   isSpeaking,
+  isLoadingAudio,
+  activeAudioMessageId,
+  audioError,
   isSpeechSynthSupported,
   isMuted,
   autoSpeak,
@@ -56,6 +72,7 @@ export function ChatWindow({
   onToggleMute,
   onSpeakMessage,
   onStopSpeaking,
+  onRetryAudio,
   onClearConversation,
   onNavigateRoute,
   onClose,
@@ -72,6 +89,8 @@ export function ChatWindow({
         language={language}
         onChangeLanguage={onChangeLanguage}
         isMuted={isMuted}
+        isAudioActive={isSpeaking || isLoadingAudio}
+        onStopAudio={onStopSpeaking}
         onToggleMute={onToggleMute}
         onClearConversation={onClearConversation}
         onClose={onClose}
@@ -81,13 +100,19 @@ export function ChatWindow({
         messages={messages}
         isThinking={isThinking}
         isSpeaking={isSpeaking}
+        isLoadingAudio={isLoadingAudio}
+        activeAudioMessageId={activeAudioMessageId}
+        audioError={audioError}
         isSpeechSupported={isSpeechSynthSupported}
         isMuted={isMuted}
         role={role}
         onSelectSuggestion={(q) => onSendMessage(q)}
+        onClientAction={onClientAction}
+        onRetryMessage={(q) => onSendMessage(q)}
         onNavigateRoute={onNavigateRoute}
         onSpeakMessage={onSpeakMessage}
         onStopSpeaking={onStopSpeaking}
+        onRetryAudio={onRetryAudio}
       />
 
       <ChatInput

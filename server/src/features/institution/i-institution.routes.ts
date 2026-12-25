@@ -41,6 +41,20 @@ import {
   listNeedsHandler,
   updateNeedHandler,
 } from './i-need.controller';
+import {
+  getUtilisationStockHandler,
+  listUtilisationReportsHandler,
+  submitUtilisationReportHandler,
+} from './i-utilisation.controller';
+import {
+  createDonationImpactUpdateHandler,
+  getInstitutionUtilisationReportHandler,
+  listInstitutionDonationImpactUpdatesHandler,
+  respondUtilisationClarificationHandler,
+  streamImpactEvidenceBufferHandler,
+  uploadInstitutionUtilisationEvidenceHandler,
+} from './i-impacttrack.controller';
+import { parseImpactEvidenceUpload } from './i-impacttrack-upload';
 
 const router = Router();
 
@@ -106,6 +120,54 @@ router.get(
   '/history',
   authorizeRoles('INSTITUTION_REPRESENTATIVE'),
   getInstitutionHistoryHandler
+);
+
+router.get(
+  '/utilisation/stock',
+  authorizeRoles('INSTITUTION_REPRESENTATIVE'),
+  getUtilisationStockHandler
+);
+router.get(
+  '/contributions/:contributionId/impact-updates',
+  authorizeRoles('INSTITUTION_REPRESENTATIVE'),
+  listInstitutionDonationImpactUpdatesHandler
+);
+router.post(
+  '/contributions/:contributionId/impact-updates',
+  authorizeRoles('INSTITUTION_REPRESENTATIVE'),
+  parseImpactEvidenceUpload,
+  createDonationImpactUpdateHandler
+);
+router.get(
+  '/impact-update-evidence/:evidenceId',
+  authorizeRoles('INSTITUTION_REPRESENTATIVE'),
+  streamImpactEvidenceBufferHandler
+);
+router.post(
+  '/utilisation/reports',
+  authorizeRoles('INSTITUTION_REPRESENTATIVE'),
+  submitUtilisationReportHandler
+);
+router.get(
+  '/utilisation/reports',
+  authorizeRoles('INSTITUTION_REPRESENTATIVE'),
+  listUtilisationReportsHandler
+);
+router.get(
+  '/utilisation/reports/:reportId',
+  authorizeRoles('INSTITUTION_REPRESENTATIVE'),
+  getInstitutionUtilisationReportHandler
+);
+router.post(
+  '/utilisation/reports/:reportId/clarification-response',
+  authorizeRoles('INSTITUTION_REPRESENTATIVE'),
+  respondUtilisationClarificationHandler
+);
+router.post(
+  '/utilisation/reports/:reportId/evidence',
+  authorizeRoles('INSTITUTION_REPRESENTATIVE'),
+  parseImpactEvidenceUpload,
+  uploadInstitutionUtilisationEvidenceHandler
 );
 
 router.post(

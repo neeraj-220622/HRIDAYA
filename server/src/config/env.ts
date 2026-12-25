@@ -123,6 +123,22 @@ const envSchema = z.object({
     .min(1)
     .max(3600)
     .default(60),
+  OLLAMA_BASE_URL: z
+    .string()
+    .trim()
+    .url('OLLAMA_BASE_URL must be a valid URL')
+    .default('http://127.0.0.1:11434'),
+  OLLAMA_MODEL: z
+    .string()
+    .trim()
+    .optional()
+    .transform((val) => (val && val.length > 0 ? val : 'qwen3:4b')),
+  OLLAMA_TIMEOUT_MS: z.coerce
+    .number()
+    .int()
+    .min(1000)
+    .max(120000)
+    .default(25000),
   GROQ_API_KEY: z
     .string()
     .trim()
@@ -133,6 +149,23 @@ const envSchema = z.object({
     .trim()
     .optional()
     .transform((val) => (val && val.length > 0 ? val : 'qwen/qwen3-32b')),
+  GROQ_TIMEOUT_MS: z.coerce
+    .number()
+    .int()
+    .min(1000)
+    .max(120000)
+    .default(15000),
+  MITHI_TTS_URL: z
+    .string()
+    .trim()
+    .url('MITHI_TTS_URL must be a valid URL')
+    .default('http://127.0.0.1:8001'),
+  MITHI_TTS_TIMEOUT_MS: z.coerce
+    .number()
+    .int()
+    .min(1000)
+    .max(120000)
+    .default(25000),
   DEV_TEST_MODE: z
     .string()
     .trim()

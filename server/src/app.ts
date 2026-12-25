@@ -18,6 +18,7 @@ import pickupCoordinationRoutes from './routes/pickupCoordination.routes';
 import restaurantRoutes from './routes/restaurant.routes';
 import supportRoutes from './features/support/support.routes';
 import chatbotRoutes from './features/chatbot/chatbot.routes';
+import verificationPartnerRoutes from './features/institution/i-verification-partner.routes';
 
 export function createApp(): Application {
   const app = express();
@@ -47,6 +48,7 @@ export function createApp(): Application {
   app.use('/api/health', healthRoutes);
   app.use('/api/auth', authRoutes);
   app.use('/api/institutions', institutionRoutes);
+  app.use('/api/verification-partners', verificationPartnerRoutes);
   app.use('/api/verification', verificationRoutes);
   app.use('/api/restaurants', restaurantRoutes);
   app.use('/api/food-offers', foodOfferRoutes);

@@ -4,17 +4,22 @@ import {
   CalendarClock,
   CheckCircle2,
   Clock,
+  Download,
+  KeyRound,
   MapPin,
-  PackageCheck,
   ShieldCheck,
   Truck,
   XCircle,
 } from 'lucide-react';
+import { InlineMessage } from '../feedback';
 import {
   advancePickupHandoverStageApi,
+  downloadDeliveryReceiptApi,
   fetchPickupCoordinationApi,
   proposePickupScheduleApi,
+  requestDeliveryOtpApi,
   respondToPickupProposalApi,
+  verifyDeliveryOtpApi,
 } from '../../services/pickup.service';
 import type {
   CanonicalFulfillmentMethod,
@@ -25,14 +30,49 @@ import type {
 } from '../../types/pickup';
 import { CardRefreshButton } from '../common/CardRefreshButton';
 
-const METHOD_OPTIONS: Array<{ value: string; label: string }> = [
+type HandoverMethodValue = 'DELIVER_BY_DONOR' | 'INSTITUTION_PICKUP';
+
+const METHOD_OPTIONS: Array<{ value: HandoverMethodValue; label: string }> = [
   { value: 'DELIVER_BY_DONOR', label: 'Donor Drops Off at Institution' },
   { value: 'INSTITUTION_PICKUP', label: 'Institution / Volunteer Pickup' },
-  { value: 'VOLUNTEER_PICKUP', label: 'Verified Volunteer Pickup' },
-  { value: 'RESTAURANT_DELIVER', label: 'Restaurant Partner Delivery' },
-  { value: 'SELF_DELIVERY', label: 'Self / Direct Handover' },
-  { value: 'COMMUNITY_VAN', label: 'Community Collection Van' },
 ];
+
+function normalizeHandoverMethod(
+  rawMethod: string | null | undefined,
+  targetType: PickupTargetType
+): HandoverMethodValue {
+  const upper = (rawMethod ?? '').trim().toUpperCase();
+  if (
+    upper === 'INSTITUTION_PICKUP' ||
+    upper === 'PICKUP_BY_INSTITUTION' ||
+    upper === 'PICKUP' ||
+    upper === 'VOLUNTEER_PICKUP' ||
+    upper === 'COMMUNITY_VAN'
+  ) {
+    return 'INSTITUTION_PICKUP';
+  }
+  if (
+    upper === 'DELIVER_BY_DONOR' ||
+    upper === 'SELF_DELIVERY' ||
+    upper === 'DELIVERY' ||
+    upper === 'RESTAURANT_DELIVER' ||
+    upper === 'RESTAURANT_DELIVERY'
+  ) {
+    return 'DELIVER_BY_DONOR';
+  }
+  return targetType === 'food-offer' ? 'INSTITUTION_PICKUP' : 'DELIVER_BY_DONOR';
+}
+
+function formatHandoverMethodLabel(rawMethod: string): string {
+  const upper = rawMethod.trim().toUpperCase();
+  if (upper === 'DELIVER_BY_DONOR') {
+    return 'Donor Drops Off at Institution';
+  }
+  if (upper === 'INSTITUTION_PICKUP' || upper === 'PICKUP_BY_INSTITUTION') {
+    return 'Institution / Volunteer Pickup';
+  }
+  return rawMethod.replace(/_/g, ' ');
+}
 
 const DEFAULT_TIME_SLOTS = [
   '09:00 AM – 11:00 AM IST',
@@ -140,10 +180,11 @@ export function PickupCoordinationCard({
     }
   }, [initialCoordination, targetId]);
 
-  const [method, setMethod] = useState(
-    defaultMethod ||
-      initialCoordination?.activeProposal?.method ||
-      (targetType === 'food-offer' ? 'INSTITUTION_PICKUP' : 'DELIVER_BY_DONOR')
+  const [method, setMethod] = useState<HandoverMethodValue>(() =>
+    normalizeHandoverMethod(
+      initialCoordination?.activeProposal?.method ?? defaultMethod,
+      targetType
+    )
   );
   const [scheduledDate, setScheduledDate] = useState(
     initialCoordination?.activeProposal?.scheduledDate ||
@@ -164,6 +205,24 @@ export function PickupCoordinationCard({
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const [travelConfirmed, setTravelConfirmed] = useState(false);
+  const [otpInput, setOtpInput] = useState('');
+  const [acknowledgementConfirmed, setAcknowledgementConfirmed] = useState(false);
+  const [nowTick, setNowTick] = useState(() => Date.now());
+
+  useEffect(() => {
+    const verif = coord?.deliveryVerification;
+    if (!verif?.otpResendAvailableAt && !verif?.otpExpiresAt) return;
+    const timer = window.setInterval(() => setNowTick(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [coord?.deliveryVerification?.otpResendAvailableAt, coord?.deliveryVerification?.otpExpiresAt]);
+
+  useEffect(() => {
+    setTravelConfirmed(false);
+    setOtpInput('');
+    setAcknowledgementConfirmed(false);
+    setErrorMsg(null);
+  }, [targetId, coord?.status]);
 
   const applyCoordUpdate = (next: SafePickupCoordinationDto, msg?: string) => {
     setCoord(next);
@@ -230,26 +289,104 @@ export function PickupCoordinationCard({
     }
   };
 
-  const handleStageAdvance = async (stage: PickupHandoverStage) => {
+  const handleStageAdvance = async (
+    stage: PickupHandoverStage,
+    requiresTravelConfirmation = false
+  ) => {
     if (busy) return;
+    if (requiresTravelConfirmation && !travelConfirmed) {
+      setErrorMsg('Please select the confirmation checkbox before proceeding.');
+      return;
+    }
     setBusy(true);
     setErrorMsg(null);
     setSuccessMsg(null);
     try {
       const updated = await advancePickupHandoverStageApi(targetType, targetId, {
         stage,
+        ...(requiresTravelConfirmation ? { travelConfirmed: true } : {}),
       });
       const feedback =
         stage === 'PICKUP_INITIATED'
-          ? 'Pickup initiated. Waiting for contributor pickup confirmation.'
+          ? 'Marked On the Way. Contributor can now request the Pickup OTP upon collection.'
           : stage === 'PICKED_UP'
             ? 'Contribution picked up. Waiting for Institution to confirm delivery.'
             : stage === 'OUT_FOR_DELIVERY'
-              ? 'Marked on the way. Waiting for Institution to confirm receipt.'
+              ? 'Marked On the Way. Institution can now request Delivery OTP upon handover.'
               : stage === 'COMPLETED' || stage === 'DELIVERED'
                 ? 'Delivery confirmed and contribution completed.'
                 : `Delivery status updated to ${stage.replace(/_/g, ' ')}.`;
       applyCoordUpdate(updated, feedback);
+    } catch (err) {
+      setErrorMsg(extractPickupError(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRequestOtp = async () => {
+    if (busy) return;
+    setBusy(true);
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    try {
+      const updated = await requestDeliveryOtpApi(targetType, targetId);
+      applyCoordUpdate(
+        updated,
+        isInstitutionPickup
+          ? 'Pickup verification OTP sent to the institution’s registered email.'
+          : 'Delivery verification OTP sent to the donor’s registered email.'
+      );
+    } catch (err) {
+      setErrorMsg(extractPickupError(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleVerifyOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (busy) return;
+    const trimmedOtp = otpInput.trim();
+    if (!/^\d{6}$/.test(trimmedOtp)) {
+      setErrorMsg('Please enter the 6-digit verification OTP.');
+      return;
+    }
+    if (!acknowledgementConfirmed) {
+      setErrorMsg('Please select the mandatory acknowledgement checkbox.');
+      return;
+    }
+    setBusy(true);
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    try {
+      const updated = await verifyDeliveryOtpApi(targetType, targetId, {
+        otp: trimmedOtp,
+        acknowledgementConfirmed: true,
+      });
+      setOtpInput('');
+      setAcknowledgementConfirmed(false);
+      applyCoordUpdate(
+        updated,
+        'Handover verified via OTP and digital donation receipt generated.'
+      );
+    } catch (err) {
+      setErrorMsg(extractPickupError(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDownloadReceipt = async () => {
+    if (busy) return;
+    setBusy(true);
+    setErrorMsg(null);
+    try {
+      await downloadDeliveryReceiptApi(
+        targetType,
+        targetId,
+        coord?.digitalReceipt?.receiptNumber
+      );
     } catch (err) {
       setErrorMsg(extractPickupError(err));
     } finally {
@@ -330,28 +467,20 @@ export function PickupCoordinationCard({
       </div>
 
       {errorMsg && (
-        <div
-          role="alert"
-          className="mt-3 flex items-start gap-2 rounded-2xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-800"
-        >
-          <XCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-          <span>{errorMsg}</span>
-        </div>
+        <InlineMessage variant="error" className="mt-3">
+          {errorMsg}
+        </InlineMessage>
       )}
 
       {successMsg && (
-        <div
-          role="status"
-          className="mt-3 flex items-start gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-medium text-emerald-800"
-        >
-          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-          <span>{successMsg}</span>
-        </div>
+        <InlineMessage variant="success" className="mt-3">
+          {successMsg}
+        </InlineMessage>
       )}
 
       {confirmed && (
-        <div className="mt-4 rounded-2xl border border-emerald-200 bg-emerald-50/75 p-4">
-          <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-emerald-800">
+        <div className="mt-4 rounded-2xl border border-[var(--hridaya-success-border)] bg-[var(--hridaya-success-bg)] p-4">
+          <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[var(--hridaya-success-icon)]">
             <ShieldCheck className="h-4 w-4" aria-hidden="true" />
             <span>
               Mutually Confirmed Schedule (v{confirmed.proposalVersion})
@@ -364,7 +493,7 @@ export function PickupCoordinationCard({
             </div>
             <div>
               <span className="font-semibold text-[#6F5044]">Method: </span>
-              {confirmed.method.replace(/_/g, ' ')}
+              {formatHandoverMethodLabel(confirmed.method)}
             </div>
             <div className="sm:col-span-2 flex items-start gap-1.5">
               <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#B85F38]" />
@@ -402,7 +531,7 @@ export function PickupCoordinationCard({
             </p>
             <p>
               <span className="font-semibold">Method:</span>{' '}
-              {activeProposal.method.replace(/_/g, ' ')}
+              {formatHandoverMethodLabel(activeProposal.method)}
             </p>
             <p>
               <span className="font-semibold">Location:</span>{' '}
@@ -432,7 +561,7 @@ export function PickupCoordinationCard({
                   type="button"
                   disabled={busy}
                   onClick={() => setShowRejectBox((v) => !v)}
-                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-rose-300 bg-rose-50 px-3.5 py-1.5 text-xs font-semibold text-rose-800 transition-colors hover:bg-rose-100"
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[var(--hridaya-error-border)] bg-[var(--hridaya-error-bg)] px-3.5 py-1.5 text-xs font-semibold text-[var(--hridaya-error-text)] transition-colors hover:bg-[var(--hridaya-error-chip)]"
                 >
                   <XCircle className="h-3.5 w-3.5" aria-hidden="true" />
                   {targetType === 'donation' ? 'Request Changes' : 'Decline & Request Change'}
@@ -440,7 +569,7 @@ export function PickupCoordinationCard({
               </div>
 
               {showRejectBox && (
-                <div className="space-y-2 rounded-xl border border-rose-200 bg-white/80 p-3">
+                <div className="space-y-2 rounded-xl border border-[var(--hridaya-error-border)] bg-white/80 p-3">
                   <label className="block text-xs font-semibold text-[#3A2016]">
                     {targetType === 'donation'
                       ? 'Requested changes / reason (minimum 5 characters)'
@@ -457,7 +586,7 @@ export function PickupCoordinationCard({
                     type="button"
                     disabled={busy}
                     onClick={() => handleRespond('REJECT')}
-                    className="rounded-full bg-rose-700 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-rose-800 disabled:opacity-60"
+                    className="cursor-pointer rounded-full bg-[#8E3A2C] px-3.5 py-1.5 text-xs font-semibold text-[#FCF4EE] hover:bg-[#6E2A1F] disabled:opacity-60"
                   >
                     {targetType === 'donation'
                       ? 'Send Change Request'
@@ -477,7 +606,7 @@ export function PickupCoordinationCard({
       )}
 
       {activeProposal && activeProposal.responseStatus === 'REJECTED' && (
-        <div className="mt-4 rounded-2xl border border-amber-300 bg-amber-50 p-3.5 text-xs text-amber-950">
+        <div className="mt-4 rounded-2xl border border-[var(--hridaya-warning-border)] bg-[var(--hridaya-warning-bg)] p-3.5 text-xs text-[var(--hridaya-warning-text)]">
           <p className="font-bold">
             Proposal v{activeProposal.proposalVersion} Declined by{' '}
             {getRoleLabel(activeProposal.respondedByRole)}
@@ -499,106 +628,247 @@ export function PickupCoordinationCard({
               <span className="rounded-full border border-[#EBD4C6] bg-[#FCF4EE] px-2.5 py-0.5 text-[11px] font-semibold text-[#5E453B]">
                 {isContributionCompleted
                   ? 'Completed'
-                  : coordStatus.replace(/_/g, ' ')}
+                  : coord?.deliveryVerification?.otpStatus === 'SENT'
+                    ? 'OTP Requested'
+                    : coordStatus.replace(/_/g, ' ')}
               </span>
             </div>
 
             <p className="text-[11px] text-[#6F5044]">
               {isContributionCompleted
-                ? 'Delivery confirmed and contribution completed.'
+                ? 'Handover verified via OTP and contribution completed.'
                 : isInstitutionPickup
-                  ? coordStatus === 'PICKED_UP'
+                  ? coordStatus === 'PICKUP_INITIATED' ||
+                    coordStatus === 'PICKUP_IN_PROGRESS'
                     ? currentRole === 'INSTITUTION'
-                      ? 'Contribution has been picked up. Confirm once it reaches your institution.'
-                      : 'Contribution picked up. Waiting for Institution to confirm delivery.'
-                    : coordStatus === 'PICKUP_INITIATED' ||
-                        coordStatus === 'PICKUP_IN_PROGRESS'
-                      ? currentRole === 'INSTITUTION'
-                        ? 'Pickup initiated. Waiting for contributor to confirm physical pickup.'
-                        : 'Institution is coming to collect your contribution.'
-                      : currentRole === 'INSTITUTION'
-                        ? 'Ready to initiate pickup from the contributor.'
-                        : 'Waiting for Institution to initiate pickup.'
+                      ? coord?.deliveryVerification?.otpStatus === 'SENT'
+                        ? 'Pickup OTP sent to your institution email. Share it with the donor during collection.'
+                        : 'On the way for collection. Donor will request Pickup OTP upon collection.'
+                      : 'Institution is on the way. Request Pickup OTP once items are collected.'
+                    : currentRole === 'INSTITUTION'
+                      ? 'Confirm below and click Initiate Pickup when your representative leaves to collect.'
+                      : 'Waiting for Institution to initiate pickup.'
                   : coordStatus === 'OUT_FOR_DELIVERY'
                     ? currentRole === 'INSTITUTION'
-                      ? 'Contribution is on the way.'
-                      : 'You are on the way. Waiting for Institution to confirm receipt.'
+                      ? 'Contributor is on the way. Request Delivery OTP when items arrive.'
+                      : coord?.deliveryVerification?.otpStatus === 'SENT'
+                        ? 'Delivery OTP sent to your registered email. Share it with the institution upon handover.'
+                        : 'You are on the way. Institution will request Delivery OTP when you arrive.'
                     : currentRole === 'INSTITUTION'
-                      ? 'Waiting for contributor to start delivery.'
-                      : 'Accepted. Click On the Way when you start travelling to the institution.'}
+                      ? 'Waiting for contributor to start delivery (On the Way).'
+                      : 'Accepted. Confirm below and click On the Way when starting delivery.'}
             </p>
           </div>
 
+          {isContributionCompleted && coord?.digitalReceipt?.available && (
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void handleDownloadReceipt()}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-[#3A2016] px-4 py-1.5 text-xs font-semibold text-[#FCF4EE] transition-colors hover:bg-[#B85F38] disabled:opacity-60"
+              >
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                Download Receipt
+              </button>
+            </div>
+          )}
+
           {!isContributionCompleted && (
-            <div className="flex flex-wrap gap-2">
-              {isInstitutionPickup ? (
-                <>
-                  {currentRole === 'INSTITUTION' && isPreHandover && (
+            <div className="w-full space-y-3 border-t border-[#EBD4C6]/80 pt-3">
+              {/* Workflow B Step 1: Institution Initiate Pickup */}
+              {isInstitutionPickup && currentRole === 'INSTITUTION' && isPreHandover && (
+                <div className="space-y-2.5">
+                  <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-[#EBD4C6] bg-white/80 p-3 text-xs text-[#2B1A12]">
+                    <input
+                      type="checkbox"
+                      checked={travelConfirmed}
+                      onChange={(e) => {
+                        setTravelConfirmed(e.target.checked);
+                        if (e.target.checked) setErrorMsg(null);
+                      }}
+                      className="mt-0.5 h-4 w-4 shrink-0 accent-[#B85F38]"
+                    />
+                    <span>
+                      I confirm that our institution representative will personally collect this contribution from the donor.
+                    </span>
+                  </label>
+                  <div className="flex flex-wrap items-center gap-3">
                     <button
                       type="button"
-                      disabled={busy}
-                      onClick={() => handleStageAdvance('PICKUP_INITIATED')}
-                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-[#3A2016] px-4 py-1.5 text-xs font-semibold text-[#FCF4EE] transition-colors hover:bg-[#B85F38] disabled:opacity-60"
+                      disabled={busy || !travelConfirmed}
+                      onClick={() => handleStageAdvance('PICKUP_INITIATED', true)}
+                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-[#3A2016] px-4 py-1.5 text-xs font-semibold text-[#FCF4EE] transition-colors hover:bg-[#B85F38] disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       <Truck className="h-3.5 w-3.5" aria-hidden="true" />
                       {busy ? 'Updating...' : 'Initiate Pickup'}
                     </button>
-                  )}
-
-                  {currentRole !== 'INSTITUTION' &&
-                    (coordStatus === 'PICKUP_INITIATED' ||
-                      coordStatus === 'PICKUP_IN_PROGRESS') && (
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => handleStageAdvance('PICKED_UP')}
-                        className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-[#B85F38] px-4 py-1.5 text-xs font-semibold text-[#FCF4EE] transition-colors hover:bg-[#3A2016] disabled:opacity-60"
-                      >
-                        <PackageCheck className="h-3.5 w-3.5" aria-hidden="true" />
-                        {busy ? 'Updating...' : 'Picked Up'}
-                      </button>
+                    {!travelConfirmed && (
+                      <span className="text-[11px] text-[#8A6A5C]">
+                        Select the confirmation checkbox above to enable Initiate Pickup.
+                      </span>
                     )}
+                  </div>
+                </div>
+              )}
 
-                  {currentRole === 'INSTITUTION' && coordStatus === 'PICKED_UP' && (
+              {/* Workflow A Step 1: Donor On the Way */}
+              {!isInstitutionPickup && currentRole !== 'INSTITUTION' && isPreHandover && (
+                <div className="space-y-2.5">
+                  <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-[#EBD4C6] bg-white/80 p-3 text-xs text-[#2B1A12]">
+                    <input
+                      type="checkbox"
+                      checked={travelConfirmed}
+                      onChange={(e) => {
+                        setTravelConfirmed(e.target.checked);
+                        if (e.target.checked) setErrorMsg(null);
+                      }}
+                      className="mt-0.5 h-4 w-4 shrink-0 accent-[#B85F38]"
+                    />
+                    <span>
+                      I confirm that I will personally deliver this contribution to the institution.
+                    </span>
+                  </label>
+                  <div className="flex flex-wrap items-center gap-3">
                     <button
                       type="button"
-                      disabled={busy}
-                      onClick={() => handleStageAdvance('COMPLETED')}
-                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-[#3A2016] px-4 py-1.5 text-xs font-semibold text-[#FCF4EE] transition-colors hover:bg-[#B85F38] disabled:opacity-60"
-                    >
-                      <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-                      {busy ? 'Confirming...' : 'Mark Delivered'}
-                    </button>
-                  )}
-                </>
-              ) : (
-                <>
-                  {currentRole !== 'INSTITUTION' && isPreHandover && (
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => handleStageAdvance('OUT_FOR_DELIVERY')}
-                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-[#B85F38] px-4 py-1.5 text-xs font-semibold text-[#FCF4EE] transition-colors hover:bg-[#3A2016] disabled:opacity-60"
+                      disabled={busy || !travelConfirmed}
+                      onClick={() => handleStageAdvance('OUT_FOR_DELIVERY', true)}
+                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-[#B85F38] px-4 py-1.5 text-xs font-semibold text-[#FCF4EE] transition-colors hover:bg-[#3A2016] disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       <Truck className="h-3.5 w-3.5" aria-hidden="true" />
                       {busy ? 'Updating...' : 'On the Way'}
                     </button>
-                  )}
+                    {!travelConfirmed && (
+                      <span className="text-[11px] text-[#8A6A5C]">
+                        Select the confirmation checkbox above to enable On the Way.
+                      </span>
+                    )}
+                  </div>
+                </div>
+              )}
 
-                  {currentRole === 'INSTITUTION' &&
-                    coordStatus === 'OUT_FOR_DELIVERY' && (
+              {/* Workflow A Step 2 & 3 (Institution verifies Donor OTP) OR Workflow B Step 2 & 3 (Donor verifies Institution OTP) */}
+              {((!isInstitutionPickup &&
+                currentRole === 'INSTITUTION' &&
+                coordStatus === 'OUT_FOR_DELIVERY') ||
+                (isInstitutionPickup &&
+                  currentRole !== 'INSTITUTION' &&
+                  (coordStatus === 'PICKUP_INITIATED' ||
+                    coordStatus === 'PICKUP_IN_PROGRESS'))) && (() => {
+                const verif = coord?.deliveryVerification;
+                const otpSent = verif?.otpStatus === 'SENT';
+                const resendWaitSec = verif?.otpResendAvailableAt
+                  ? Math.max(
+                      0,
+                      Math.ceil(
+                        (new Date(verif.otpResendAvailableAt).getTime() - nowTick) /
+                          1000
+                      )
+                    )
+                  : 0;
+                const expiresSec = verif?.otpExpiresAt
+                  ? Math.max(
+                      0,
+                      Math.ceil(
+                        (new Date(verif.otpExpiresAt).getTime() - nowTick) / 1000
+                      )
+                    )
+                  : 0;
+                const isOtpValidFormat = /^\d{6}$/.test(otpInput.trim());
+                const canSubmitVerify =
+                  otpSent && isOtpValidFormat && acknowledgementConfirmed && !busy;
+
+                return (
+                  <form onSubmit={handleVerifyOtp} className="space-y-3 rounded-xl border border-[#EBD4C6] bg-white/85 p-3.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <button
                         type="button"
-                        disabled={busy}
-                        onClick={() => handleStageAdvance('COMPLETED')}
-                        className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-[#3A2016] px-4 py-1.5 text-xs font-semibold text-[#FCF4EE] transition-colors hover:bg-[#B85F38] disabled:opacity-60"
+                        disabled={busy || resendWaitSec > 0}
+                        onClick={() => void handleRequestOtp()}
+                        className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[#B85F38] bg-[#FCF4EE] px-4 py-1.5 text-xs font-semibold text-[#3A2016] transition-colors hover:bg-[#B85F38] hover:text-[#FCF4EE] disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
+                        {otpSent
+                          ? resendWaitSec > 0
+                            ? `Resend OTP (${resendWaitSec}s)`
+                            : isInstitutionPickup
+                              ? 'Resend Pickup OTP'
+                              : 'Resend Delivery OTP'
+                          : isInstitutionPickup
+                            ? 'Request Pickup OTP'
+                            : 'Request Delivery OTP'}
+                      </button>
+                      {otpSent && expiresSec > 0 && (
+                        <span className="text-[11px] font-medium text-[#6F5044]">
+                          OTP expires in {Math.floor(expiresSec / 60)}m{' '}
+                          {String(expiresSec % 60).padStart(2, '0')}s
+                        </span>
+                      )}
+                    </div>
+
+                    <div>
+                      <label className="mb-1 block text-[11px] font-semibold text-[#5E453B]">
+                        {isInstitutionPickup
+                          ? 'Enter 6-digit Pickup OTP (provided by Institution)'
+                          : 'Enter 6-digit Delivery OTP (provided by Donor)'}
+                      </label>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={6}
+                        value={otpInput}
+                        onChange={(e) =>
+                          setOtpInput(e.target.value.replace(/\D/g, '').slice(0, 6))
+                        }
+                        placeholder="6-digit OTP"
+                        className="w-full max-w-xs rounded-xl border border-[#EBD4C6] bg-[#FCF4EE] px-3 py-2 text-sm font-semibold tracking-widest text-[#2B1A12]"
+                      />
+                    </div>
+
+                    <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-[#EBD4C6] bg-[#FCF4EE]/80 p-3 text-xs text-[#2B1A12]">
+                      <input
+                        type="checkbox"
+                        checked={acknowledgementConfirmed}
+                        onChange={(e) => {
+                          setAcknowledgementConfirmed(e.target.checked);
+                          if (e.target.checked) setErrorMsg(null);
+                        }}
+                        className="mt-0.5 h-4 w-4 shrink-0 accent-[#B85F38]"
+                      />
+                      <span>
+                        {isInstitutionPickup
+                          ? 'I acknowledge that the institution has collected this contribution and agree that the donated resources are intended solely for the welfare and benefit of the people under its care.'
+                          : "We acknowledge receipt of this contribution and confirm that these resources will be used solely for the welfare and benefit of the people under our organization's care, and not for personal or selfish purposes."}
+                      </span>
+                    </label>
+
+                    <div className="flex flex-wrap items-center gap-3">
+                      <button
+                        type="submit"
+                        disabled={!canSubmitVerify}
+                        className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-[#3A2016] px-4 py-1.5 text-xs font-semibold text-[#FCF4EE] transition-colors hover:bg-[#B85F38] disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-                        {busy ? 'Confirming...' : 'Confirm Delivery'}
+                        {busy
+                          ? 'Verifying...'
+                          : isInstitutionPickup
+                            ? 'Confirm Handover'
+                            : 'Confirm Delivery'}
                       </button>
-                    )}
-                </>
-              )}
+                      {!canSubmitVerify && (
+                        <span className="text-[11px] text-[#8A6A5C]">
+                          {!otpSent
+                            ? 'Request an OTP first, enter the 6-digit code, and select the acknowledgement checkbox.'
+                            : !isOtpValidFormat
+                              ? 'Enter the 6-digit OTP and select the acknowledgement checkbox.'
+                              : 'Select the acknowledgement checkbox to confirm.'}
+                        </span>
+                      )}
+                    </div>
+                  </form>
+                );
+              })()}
             </div>
           )}
         </div>
@@ -629,7 +899,7 @@ export function PickupCoordinationCard({
                 </label>
                 <select
                   value={method}
-                  onChange={(e) => setMethod(e.target.value)}
+                  onChange={(e) => setMethod(e.target.value as HandoverMethodValue)}
                   className="w-full rounded-xl border border-[#EBD4C6] bg-[#FCF4EE] px-3 py-2 text-xs text-[#2B1A12]"
                 >
                   {METHOD_OPTIONS.map((opt) => (

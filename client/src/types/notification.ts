@@ -36,7 +36,8 @@ export type NotificationEventType =
   | 'REINSPECTION_REQUESTED'
   | 'INSPECTION_REPORT_REVIEWED'
   | 'VISIT_STARTED'
-  | 'INSPECTION_REPORT_SUBMITTED';
+  | 'INSPECTION_REPORT_SUBMITTED'
+  | 'DONATION_IMPACT_SHARED';
 
 export interface SafeNotificationDto {
   id: string;

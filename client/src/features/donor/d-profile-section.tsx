@@ -42,7 +42,7 @@ export function DonorProfileSection({
   onLogout,
 }: DonorProfileSectionProps) {
   const [activePanel, setActivePanel] = useState<
-    'none' | 'personal' | 'preferences' | 'security' | 'help'
+    'none' | 'personal' | 'preferences' | 'security' | 'help' | 'verification'
   >('none');
   const [notifyUpdates, setNotifyUpdates] = useState(true);
   const [notifyDrives, setNotifyDrives] = useState(true);
@@ -59,7 +59,7 @@ export function DonorProfileSection({
   };
 
   const togglePanel = (
-    panel: 'personal' | 'preferences' | 'security' | 'help'
+    panel: 'personal' | 'preferences' | 'security' | 'help' | 'verification'
   ) => {
     setActivePanel((prev) => (prev === panel ? 'none' : panel));
   };
@@ -299,6 +299,24 @@ export function DonorProfileSection({
             </div>
           )}
         </div>
+
+        <button
+          type="button"
+          onClick={() => togglePanel('verification')}
+          className="flex w-full cursor-pointer items-center justify-between rounded-2xl border border-[#EBD4C6] bg-[#FCF4EE] px-4 py-3.5 text-left text-sm font-semibold text-[#2B1A12] hover:bg-[#F6E8DF]/65"
+        >
+          <span className="inline-flex items-center gap-3">
+            <ShieldCheck className="h-4 w-4 text-[#B85F38]" aria-hidden="true" />
+            Verify
+          </span>
+          <ChevronRight className="h-4 w-4 text-[#8A6A5C]" aria-hidden="true" />
+        </button>
+        {activePanel === 'verification' && (
+          <div className="space-y-2 rounded-2xl border border-[#EBD4C6] bg-[#F6E8DF]/65 px-5 py-4 text-xs text-[#3A2016]">
+            <p>Open your verification workspace to view your existing application status and continue the verification process.</p>
+            <Link to="/verification-partner" className="inline-flex rounded-full bg-[#3A2016] px-4 py-2 font-semibold text-white hover:bg-[#B85F38]">Open Verify</Link>
+          </div>
+        )}
 
         <Button
           variant="primary"

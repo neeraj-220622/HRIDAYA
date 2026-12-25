@@ -16,27 +16,34 @@ interface ToastStyle {
 
 const TOAST_STYLES: Record<NotificationToastType, ToastStyle> = {
   SUCCESS: {
-    border: 'border-emerald-300 bg-[#FCF4EE] text-[#1F3A2C]',
-    accentBg: 'bg-emerald-100 text-emerald-700',
-    iconColor: 'text-emerald-700',
+    border:
+      'border-[var(--hridaya-success-border)] bg-[var(--hridaya-success-bg)] text-[var(--hridaya-success-text)]',
+    accentBg:
+      'bg-[var(--hridaya-success-chip)] text-[var(--hridaya-success-icon)]',
+    iconColor: 'text-[var(--hridaya-success-icon)]',
     Icon: CheckCircle2,
   },
   INFO: {
-    border: 'border-[#E9B68F] bg-[#FCF4EE] text-[#3A2016]',
-    accentBg: 'bg-[#E9B68F]/45 text-[#9A4824]',
-    iconColor: 'text-[#B85F38]',
+    border:
+      'border-[var(--hridaya-info-border)] bg-[var(--hridaya-info-bg)] text-[var(--hridaya-info-text)]',
+    accentBg: 'bg-[var(--hridaya-info-chip)] text-[var(--hridaya-info-icon)]',
+    iconColor: 'text-[var(--hridaya-info-icon)]',
     Icon: Info,
   },
   WARNING: {
-    border: 'border-amber-300 bg-[#FFF8EB] text-[#4A2E0B]',
-    accentBg: 'bg-amber-100 text-amber-800',
-    iconColor: 'text-amber-700',
+    border:
+      'border-[var(--hridaya-warning-border)] bg-[var(--hridaya-warning-bg)] text-[var(--hridaya-warning-text)]',
+    accentBg:
+      'bg-[var(--hridaya-warning-chip)] text-[var(--hridaya-warning-icon)]',
+    iconColor: 'text-[var(--hridaya-warning-icon)]',
     Icon: AlertTriangle,
   },
   ERROR: {
-    border: 'border-rose-300 bg-[#FFF3F3] text-[#5C1A1B]',
-    accentBg: 'bg-rose-100 text-rose-700',
-    iconColor: 'text-rose-700',
+    border:
+      'border-[var(--hridaya-error-border)] bg-[var(--hridaya-error-bg)] text-[var(--hridaya-error-text)]',
+    accentBg:
+      'bg-[var(--hridaya-error-chip)] text-[var(--hridaya-error-icon)]',
+    iconColor: 'text-[var(--hridaya-error-icon)]',
     Icon: XCircle,
   },
 };

@@ -6,7 +6,6 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { Link, Navigate, useLocation } from 'react-router-dom';
-import { AICompanion } from '../../components/chatbot/AICompanion';
 import { Button } from '../../components/common/Button';
 import { Card } from '../../components/common/Card';
 import { InteractiveBubbleField } from '../../components/common/InteractiveBubbleField';
@@ -147,8 +146,6 @@ export function InstitutionDashboardChrome({
         activeSection={activeSection}
         onSelectSection={onSelectSection}
       />
-
-      <AICompanion />
     </div>
   );
 }

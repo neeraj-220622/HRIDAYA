@@ -12,7 +12,9 @@ export type PrivateStorageDriver = 'GRIDFS' | 'LOCAL_PRIVATE';
 export type PrivateBinaryEntityType =
   | 'INSTITUTION'
   | 'RESTAURANT'
-  | 'INSPECTION_EVIDENCE';
+  | 'INSPECTION_EVIDENCE'
+  | 'IMPACTTRACK_EVIDENCE'
+  | 'DONATION_RECEIPT';
 
 export interface SavePrivateBinaryParams {
   buffer: Buffer;
@@ -109,6 +111,7 @@ export function getDefaultLocalPrivateRoots(extraRoots: string[] = []): string[]
     env.PRIVATE_STORAGE_DIR,
     env.UPLOAD_DIR,
     path.join(env.UPLOAD_DIR, 'inspection-evidence'),
+    path.join(env.UPLOAD_DIR, 'impacttrack-private'),
     path.resolve(process.cwd(), 'storage', 'private', 'institutions'),
     path.resolve(process.cwd(), 'server', 'storage', 'private', 'institutions'),
     path.resolve(process.cwd(), 'storage', 'private'),

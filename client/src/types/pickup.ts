@@ -40,6 +40,29 @@ export interface SafePickupProposalDto {
   rejectionReason: string | null;
 }
 
+export interface SafeDeliveryVerificationDto {
+  travelConfirmedAt: string | null;
+  travelConfirmedByRole: PickupParticipantRole | null;
+  travelAcknowledgementText: string | null;
+  otpStatus: 'NONE' | 'SENT' | 'VERIFIED' | 'EXPIRED';
+  otpRecipientRole: PickupParticipantRole | null;
+  otpRequestedAt: string | null;
+  otpExpiresAt: string | null;
+  otpResendAvailableAt: string | null;
+  otpAttemptCount: number;
+  otpVerifiedAt: string | null;
+  finalAcknowledgementAt: string | null;
+  finalAcknowledgementByRole: PickupParticipantRole | null;
+  finalAcknowledgementText: string | null;
+}
+
+export interface SafeDigitalReceiptDto {
+  receiptNumber: string;
+  generatedAt: string;
+  sizeBytes: number;
+  available: boolean;
+}
+
 export interface SafePickupCoordinationDto {
   targetType: PickupTargetType;
   targetId: string;
@@ -62,4 +85,6 @@ export interface SafePickupCoordinationDto {
   pickedUpAt: string | null;
   deliveredAt: string | null;
   completedAt: string | null;
+  deliveryVerification?: SafeDeliveryVerificationDto | null;
+  digitalReceipt?: SafeDigitalReceiptDto | null;
 }

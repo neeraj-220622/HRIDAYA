@@ -72,6 +72,14 @@ export interface IDonationPhotoDocument {
   sizeBytes: number;
 }
 
+export interface IUtilisationReservation {
+  reportId: Types.ObjectId;
+  reservationId: string;
+  quantity: number;
+  status: 'RESERVED' | 'CONSUMED' | 'RELEASED';
+  createdAt: Date;
+}
+
 export interface IDonation {
   donationKind: DonationKind;
   donorId: Types.ObjectId;
@@ -109,6 +117,10 @@ export interface IDonation {
   reviewedByUserId?: Types.ObjectId | null;
   deliveredAt?: Date | null;
   receivedQuantity?: number | null;
+  /** Derived accounting counters; receivedQuantity remains the capacity source. */
+  utilisationReservedQuantity?: number;
+  utilisationConsumedQuantity?: number;
+  utilisationReservations?: IUtilisationReservation[];
   receiptConfirmedAt?: Date | null;
   receiptConfirmedByUserId?: Types.ObjectId | null;
   receivedAtLabel?: string | null;
@@ -137,6 +149,17 @@ const donationPhotoSchema = new Schema<IDonationPhotoDocument>(
     originalName: { type: String, required: true, trim: true },
     mimeType: { type: String, required: true, trim: true },
     sizeBytes: { type: Number, required: true, min: 1 },
+  },
+  { _id: false }
+);
+
+const utilisationReservationSchema = new Schema<IUtilisationReservation>(
+  {
+    reportId: { type: Schema.Types.ObjectId, ref: 'UtilisationReport', required: true },
+    reservationId: { type: String, required: true, trim: true },
+    quantity: { type: Number, required: true, min: 0.01 },
+    status: { type: String, enum: ['RESERVED', 'CONSUMED', 'RELEASED'], required: true },
+    createdAt: { type: Date, required: true, default: Date.now },
   },
   { _id: false }
 );
@@ -301,6 +324,9 @@ const donationSchema = new Schema<IDonation>(
     reviewedByUserId: { type: Schema.Types.ObjectId, ref: 'User', default: null },
     deliveredAt: { type: Date, default: null },
     receivedQuantity: { type: Number, default: null },
+    utilisationReservedQuantity: { type: Number, min: 0, default: 0 },
+    utilisationConsumedQuantity: { type: Number, min: 0, default: 0 },
+    utilisationReservations: { type: [utilisationReservationSchema], default: [] },
     receiptConfirmedAt: { type: Date, default: null },
     receiptConfirmedByUserId: {
       type: Schema.Types.ObjectId,

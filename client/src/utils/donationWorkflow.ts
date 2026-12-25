@@ -76,17 +76,20 @@ export function getDonationWorkflowMeta(
     case 'PICKUP_PROPOSED':
       return {
         label: 'Pickup Proposed',
-        badgeClass: 'border-amber-400/60 bg-amber-50 text-amber-900',
+        badgeClass:
+          'border-[var(--hridaya-warning-border)] bg-[var(--hridaya-warning-bg)] text-[var(--hridaya-warning-text)]',
       };
     case 'PICKUP_CHANGES_REQUESTED':
       return {
         label: 'Pickup Changes Requested',
-        badgeClass: 'border-amber-400/60 bg-amber-50 text-amber-900',
+        badgeClass:
+          'border-[var(--hridaya-warning-border)] bg-[var(--hridaya-warning-bg)] text-[var(--hridaya-warning-text)]',
       };
     case 'PICKUP_CONFIRMED':
       return {
         label: 'Pickup Confirmed',
-        badgeClass: 'border-emerald-300 bg-emerald-50 text-emerald-900',
+        badgeClass:
+          'border-[var(--hridaya-success-border)] bg-[var(--hridaya-success-bg)] text-[var(--hridaya-success-text)]',
       };
     case 'PICKED_UP':
       return {

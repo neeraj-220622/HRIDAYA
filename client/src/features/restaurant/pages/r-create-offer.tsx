@@ -118,10 +118,20 @@ export function RestaurantCreateOfferPage() {
     registerForm,
     syncFormValues,
     unregisterForm,
+    markManualEdit,
     consumeFormPatch,
     notifySubmissionConfirmed,
     pendingPatch,
   } = aiContext ?? {};
+
+  const handledPatchNonceRef = useRef<number | null>(null);
+  const offerFormRef = useRef<HTMLFormElement | null>(null);
+  const [patchVerifyTick, setPatchVerifyTick] = useState(0);
+  const pendingVerificationRef = useRef<{
+    nonce: number;
+    expected: Record<string, string | boolean>;
+    rejectedFields: string[];
+  } | null>(null);
 
   useEffect(() => {
     registerForm?.('restaurant_food_offer', {
@@ -130,6 +140,8 @@ export function RestaurantCreateOfferPage() {
       quantity: Number(quantity) || '',
       unit,
       description,
+      preparedAt,
+      availableUntil,
       storageType,
       storageTemperature: Number(storageTemperature) || '',
       pickupAddress,
@@ -149,6 +161,8 @@ export function RestaurantCreateOfferPage() {
       quantity: Number(quantity) || '',
       unit,
       description,
+      preparedAt,
+      availableUntil,
       storageType,
       storageTemperature: Number(storageTemperature) || '',
       pickupAddress,
@@ -162,6 +176,8 @@ export function RestaurantCreateOfferPage() {
     quantity,
     unit,
     description,
+    preparedAt,
+    availableUntil,
     storageType,
     storageTemperature,
     pickupAddress,
@@ -172,60 +188,252 @@ export function RestaurantCreateOfferPage() {
   ]);
 
   useEffect(() => {
-    if (!pendingPatch || pendingPatch.formId !== 'restaurant_food_offer') {
+    if (
+      !pendingPatch ||
+      pendingPatch.formId !== 'restaurant_food_offer' ||
+      handledPatchNonceRef.current === pendingPatch.nonce
+    ) {
       return;
     }
+
+    const expected: Record<string, string | boolean> = {};
+    const rejectedFields: string[] = [];
+
     for (const upd of pendingPatch.updates) {
       switch (upd.field) {
-        case 'foodCategory':
-          if (typeof upd.value === 'string') {
-            setFoodCategory(upd.value as FoodCategory);
+        case 'foodCategory': {
+          const val = String(upd.value ?? '');
+          if (CATEGORY_OPTIONS.some((opt) => opt.value === val)) {
+            setFoodCategory(val as FoodCategory);
+            expected.foodCategory = val;
+          } else {
+            rejectedFields.push('foodCategory');
           }
           break;
-        case 'itemName':
-          setItemName(String(upd.value ?? ''));
-          break;
-        case 'quantity':
-          setQuantity(String(upd.value ?? ''));
-          break;
-        case 'unit':
-          if (typeof upd.value === 'string') {
-            setUnit(upd.value as QuantityUnit);
+        }
+        case 'itemName': {
+          const val = String(upd.value ?? '').trim();
+          if (val.length >= 2 && val.length <= 140) {
+            setItemName(val);
+            expected.itemName = val;
+          } else {
+            rejectedFields.push('itemName');
           }
           break;
-        case 'description':
-          setDescription(String(upd.value ?? ''));
-          break;
-        case 'storageType':
-          if (typeof upd.value === 'string') {
-            setStorageType(upd.value as FoodStorageType);
+        }
+        case 'quantity': {
+          const parsed = Number(upd.value);
+          if (Number.isFinite(parsed) && parsed >= 1 && parsed <= 100000) {
+            const valStr = String(parsed);
+            setQuantity(valStr);
+            expected.quantity = valStr;
+          } else {
+            rejectedFields.push('quantity');
           }
           break;
-        case 'storageTemperature':
-          setStorageTemperature(String(upd.value ?? ''));
-          break;
-        case 'pickupAddress':
-          setPickupAddress(String(upd.value ?? ''));
-          break;
-        case 'pickupWindowLabel':
-          setPickupWindowLabel(String(upd.value ?? ''));
-          break;
-        case 'preferredDeliveryMethod':
-          if (typeof upd.value === 'string') {
-            setPreferredDeliveryMethod(upd.value as FoodOfferDeliveryMethod);
+        }
+        case 'unit': {
+          const val = String(upd.value ?? '');
+          if (UNIT_OPTIONS.includes(val as QuantityUnit)) {
+            setUnit(val as QuantityUnit);
+            expected.unit = val;
+          } else {
+            rejectedFields.push('unit');
           }
           break;
+        }
+        case 'description': {
+          const val = String(upd.value ?? '').trim();
+          if (val.length >= 10 && val.length <= 600) {
+            setDescription(val);
+            expected.description = val;
+          } else {
+            rejectedFields.push('description');
+          }
+          break;
+        }
+        case 'preparedAt': {
+          const val = String(upd.value ?? '').trim();
+          if (val.length >= 8) {
+            setPreparedAt(val);
+            expected.preparedAt = val;
+          } else {
+            rejectedFields.push('preparedAt');
+          }
+          break;
+        }
+        case 'availableUntil': {
+          const val = String(upd.value ?? '').trim();
+          if (val.length >= 8) {
+            setAvailableUntil(val);
+            expected.availableUntil = val;
+          } else {
+            rejectedFields.push('availableUntil');
+          }
+          break;
+        }
+        case 'storageType': {
+          const val = String(upd.value ?? '');
+          if (STORAGE_OPTIONS.some((opt) => opt.value === val)) {
+            setStorageType(val as FoodStorageType);
+            expected.storageType = val;
+          } else {
+            rejectedFields.push('storageType');
+          }
+          break;
+        }
+        case 'storageTemperature': {
+          const val = String(upd.value ?? '').trim();
+          setStorageTemperature(val);
+          expected.storageTemperature = val;
+          break;
+        }
+        case 'pickupAddress': {
+          const val = String(upd.value ?? '').trim();
+          if (val.length >= 5 && val.length <= 300) {
+            setPickupAddress(val);
+            expected.pickupAddress = val;
+          } else {
+            rejectedFields.push('pickupAddress');
+          }
+          break;
+        }
+        case 'pickupWindowLabel': {
+          const val = String(upd.value ?? '').trim();
+          if (val.length <= 160) {
+            setPickupWindowLabel(val);
+            expected.pickupWindowLabel = val;
+          } else {
+            rejectedFields.push('pickupWindowLabel');
+          }
+          break;
+        }
+        case 'preferredDeliveryMethod': {
+          const val = String(upd.value ?? '');
+          if (val === 'INSTITUTION_PICKUP' || val === 'RESTAURANT_DELIVER') {
+            setPreferredDeliveryMethod(val as FoodOfferDeliveryMethod);
+            expected.preferredDeliveryMethod = val;
+          } else {
+            rejectedFields.push('preferredDeliveryMethod');
+          }
+          break;
+        }
         case 'sealedPackaging':
           if (typeof upd.value === 'boolean') {
             setSealedPackaging(upd.value);
+            expected.sealedPackaging = upd.value;
+          } else {
+            rejectedFields.push('sealedPackaging');
           }
           break;
         default:
+          rejectedFields.push(upd.field);
           break;
       }
     }
-    consumeFormPatch?.('restaurant_food_offer', pendingPatch.nonce);
+
+    handledPatchNonceRef.current = pendingPatch.nonce;
+
+    if (Object.keys(expected).length === 0) {
+      consumeFormPatch?.('restaurant_food_offer', pendingPatch.nonce, {
+        appliedFields: [],
+        rejectedFields,
+        error: 'None of the proposed field updates passed food offer validation.',
+      });
+      return;
+    }
+
+    pendingVerificationRef.current = {
+      nonce: pendingPatch.nonce,
+      expected,
+      rejectedFields,
+    };
+    setPatchVerifyTick((t) => t + 1);
   }, [pendingPatch, consumeFormPatch]);
+
+  useEffect(() => {
+    const pending = pendingVerificationRef.current;
+    if (!pending) return;
+
+    const liveStateMap: Record<string, string | boolean> = {
+      foodCategory,
+      itemName,
+      quantity,
+      unit,
+      description,
+      preparedAt,
+      availableUntil,
+      storageType,
+      storageTemperature,
+      pickupAddress,
+      pickupWindowLabel,
+      preferredDeliveryMethod,
+      sealedPackaging,
+    };
+
+    const expectedEntries = Object.entries(pending.expected);
+    const allMatched = expectedEntries.every(
+      ([field, expectedVal]) => liveStateMap[field] === expectedVal
+    );
+    if (!allMatched) return;
+
+    const appliedFields = expectedEntries.map(([field]) => field);
+    const verifiedValues: Record<string, unknown> = {};
+    for (const field of appliedFields) {
+      verifiedValues[field] = liveStateMap[field];
+    }
+
+    if (import.meta.env.DEV) {
+      const formEl = offerFormRef.current;
+      console.info('[Chatbot Diag][RestaurantOfferForm]', {
+        event: 'STATE_AND_DOM_VERIFIED',
+        nonce: pending.nonce,
+        formMounted: Boolean(formEl),
+        appliedFields,
+        rejectedFields: pending.rejectedFields,
+        verifiedStateValues: verifiedValues,
+        domSnapshot: formEl
+          ? {
+              itemName:
+                (formEl.querySelector('[name="itemName"]') as HTMLInputElement | null)
+                  ?.value ?? null,
+              foodCategory:
+                (
+                  formEl.querySelector(
+                    '[name="foodCategory"]'
+                  ) as HTMLSelectElement | null
+                )?.value ?? null,
+              quantity:
+                (formEl.querySelector('[name="quantity"]') as HTMLInputElement | null)
+                  ?.value ?? null,
+            }
+          : null,
+      });
+    }
+
+    pendingVerificationRef.current = null;
+    consumeFormPatch?.('restaurant_food_offer', pending.nonce, {
+      appliedFields,
+      rejectedFields: pending.rejectedFields,
+      verifiedValues,
+    });
+  }, [
+    patchVerifyTick,
+    foodCategory,
+    itemName,
+    quantity,
+    unit,
+    description,
+    preparedAt,
+    availableUntil,
+    storageType,
+    storageTemperature,
+    pickupAddress,
+    pickupWindowLabel,
+    preferredDeliveryMethod,
+    sealedPackaging,
+    consumeFormPatch,
+  ]);
 
   useEffect(() => {
     if (!pickupAddress && defaultAddress) {
@@ -465,6 +673,7 @@ export function RestaurantCreateOfferPage() {
         )}
 
         <form
+          ref={offerFormRef}
           onSubmit={(e) => void handleSubmit(e, false)}
           noValidate
           className="space-y-4"
@@ -476,7 +685,10 @@ export function RestaurantCreateOfferPage() {
             placeholder="e.g., Fresh Vegetable Biryani & Raita"
             value={itemName}
             disabled={isSubmitting}
-            onChange={(e) => setItemName(e.target.value)}
+            onChange={(e) => {
+              setItemName(e.target.value);
+              markManualEdit?.('restaurant_food_offer', 'itemName');
+            }}
           />
 
           <div className="grid gap-4 sm:grid-cols-3">
@@ -492,7 +704,10 @@ export function RestaurantCreateOfferPage() {
                 name="foodCategory"
                 value={foodCategory}
                 disabled={isSubmitting}
-                onChange={(e) => setFoodCategory(e.target.value as FoodCategory)}
+                onChange={(e) => {
+                  setFoodCategory(e.target.value as FoodCategory);
+                  markManualEdit?.('restaurant_food_offer', 'foodCategory');
+                }}
                 className="mt-1.5 h-12 w-full rounded-[14px] border border-[#EBD4C6] bg-[#FCF4EE] px-3.5 text-sm text-[#2B1A12] focus-visible:border-[#B85F38] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B85F38]"
               >
                 {CATEGORY_OPTIONS.map((opt) => (

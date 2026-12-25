@@ -6,7 +6,10 @@ import {
   advancePickupHandoverStage,
   getPickupCoordinationState,
   proposePickupSchedule,
+  requestDeliveryVerificationOtp,
   respondToPickupProposal,
+  streamDeliveryReceiptPdf,
+  verifyDeliveryOtpAndComplete,
   type PickupTargetType,
 } from '../services/pickupCoordination.service';
 import { asyncHandler } from '../utils/asyncHandler';
@@ -14,7 +17,7 @@ import { asyncHandler } from '../utils/asyncHandler';
 const targetTypeSchema = z.enum(['donation', 'food-offer']);
 
 const proposePickupSchema = z.object({
-  method: z.string().trim().min(2).max(60),
+  method: z.enum(['DELIVER_BY_DONOR', 'INSTITUTION_PICKUP']),
   scheduledDate: z
     .string()
     .trim()
@@ -39,9 +42,42 @@ const stageSchema = z.object({
     'DELIVERED',
     'COMPLETED',
   ]),
+  travelConfirmed: z.boolean().optional(),
+});
+
+const verifyOtpSchema = z.object({
+  otp: z
+    .string()
+    .trim()
+    .regex(/^\d{6}$/, 'OTP must be a 6-digit numeric code'),
+  acknowledgementConfirmed: z.boolean(),
 });
 
 const router = Router();
+
+router.get(
+  '/:targetType/:targetId/receipt',
+  authenticate,
+  authorizeRoles(
+    'DONOR',
+    'COMMUNITY_REPRESENTATIVE',
+    'RESTAURANT_REPRESENTATIVE',
+    'INSTITUTION_REPRESENTATIVE',
+    'ADMIN'
+  ),
+  asyncHandler(async (req: Request, res: Response): Promise<void> => {
+    if (!req.user) throw new AppError('Authentication required', 401);
+    const targetType = targetTypeSchema.parse(req.params.targetType) as PickupTargetType;
+    const targetId = String(req.params.targetId ?? '');
+    await streamDeliveryReceiptPdf({
+      targetType,
+      targetId,
+      userId: req.user.id,
+      role: req.user.role,
+      res,
+    });
+  })
+);
 
 router.use(
   authenticate,
@@ -125,10 +161,52 @@ router.post(
       targetId,
       userId: req.user.id,
       stage: input.stage,
+      travelConfirmed: input.travelConfirmed,
     });
     res.status(200).json({
       success: true,
       message: `Handover updated to ${input.stage.replace(/_/g, ' ')}`,
+      data: { coordination },
+    });
+  })
+);
+
+router.post(
+  '/:targetType/:targetId/otp/request',
+  asyncHandler(async (req: Request, res: Response): Promise<void> => {
+    if (!req.user) throw new AppError('Authentication required', 401);
+    const targetType = targetTypeSchema.parse(req.params.targetType) as PickupTargetType;
+    const targetId = String(req.params.targetId ?? '');
+    const coordination = await requestDeliveryVerificationOtp({
+      targetType,
+      targetId,
+      userId: req.user.id,
+    });
+    res.status(200).json({
+      success: true,
+      message: 'Verification OTP sent to the registered email of the participating party',
+      data: { coordination },
+    });
+  })
+);
+
+router.post(
+  '/:targetType/:targetId/otp/verify',
+  asyncHandler(async (req: Request, res: Response): Promise<void> => {
+    if (!req.user) throw new AppError('Authentication required', 401);
+    const targetType = targetTypeSchema.parse(req.params.targetType) as PickupTargetType;
+    const targetId = String(req.params.targetId ?? '');
+    const input = verifyOtpSchema.parse(req.body);
+    const coordination = await verifyDeliveryOtpAndComplete({
+      targetType,
+      targetId,
+      userId: req.user.id,
+      otp: input.otp,
+      acknowledgementConfirmed: input.acknowledgementConfirmed,
+    });
+    res.status(200).json({
+      success: true,
+      message: 'Handover verified and digital donation receipt generated',
       data: { coordination },
     });
   })

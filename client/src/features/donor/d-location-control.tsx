@@ -33,8 +33,8 @@ export function DonorLocationControl({
     <div className="flex flex-wrap items-center gap-2">
       {status === 'ENABLED' ? (
         <>
-          <span className="inline-flex h-11 items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 px-4 text-xs font-semibold text-emerald-800" role="status">
-            <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+          <span className="inline-flex h-11 items-center gap-2 rounded-full border border-[var(--hridaya-success-border)] bg-[var(--hridaya-success-bg)] px-4 text-xs font-semibold text-[var(--hridaya-success-text)]" role="status">
+            <CheckCircle2 className="h-4 w-4 text-[var(--hridaya-success-icon)]" aria-hidden="true" />
             Location enabled
           </span>
           <button type="button" onClick={onRefresh} disabled={busy} className={buttonClass}>
@@ -44,7 +44,7 @@ export function DonorLocationControl({
         </>
       ) : status === 'DENIED' ? (
         <>
-          <p className="max-w-sm text-xs text-rose-800" role="status">
+          <p className="max-w-sm text-xs text-[var(--hridaya-error-text)]" role="status">
             Location permission denied. Allow location in your browser site settings, then retry. You can search by locality in Nearby Institutions.
           </p>
           <button type="button" onClick={onRefresh} disabled={busy} className={buttonClass}>
@@ -54,7 +54,7 @@ export function DonorLocationControl({
         </>
       ) : status === 'ERROR' ? (
         <>
-          <p className="max-w-sm text-xs text-rose-800" role="alert">
+          <p className="max-w-sm text-xs text-[var(--hridaya-error-text)]" role="alert">
             {errorMessage || 'Location could not be updated. Please try again.'}
           </p>
           <button type="button" onClick={onRefresh} disabled={busy} className={buttonClass}>
@@ -85,7 +85,7 @@ export function DonorLocationControl({
         </button>
       )}
       {status === 'UNAVAILABLE' && (
-        <p className="basis-full text-xs text-amber-800" role="status">
+        <p className="basis-full text-xs text-[var(--hridaya-warning-icon)]" role="status">
           {errorMessage || 'Location unavailable. Check device location settings or search by locality in Nearby Institutions.'}
         </p>
       )}

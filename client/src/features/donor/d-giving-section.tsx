@@ -15,9 +15,11 @@ import {
 import { Button } from '../../components/common/Button';
 import { CardRefreshButton } from '../../components/common/CardRefreshButton';
 import { PickupCoordinationCard } from '../../components/pickup/PickupCoordinationCard';
+import { DonorDonationImpactUpdates } from './d-donation-impact-updates';
 import api from '../../services/api';
 import { deriveDonationWorkflowStage } from '../../utils/donationWorkflow';
 import { fetchDonationByIdApi } from './d-donor.service';
+import { downloadDeliveryReceiptApi } from '../../services/pickup.service';
 import type {
   DeliveryScheduleDraft,
   DonationContributionType,
@@ -245,7 +247,24 @@ export function GivingSection({
             </div>
           </dl>
 
+          <DonorDonationImpactUpdates donationId={activeDonation.id} />
+
           <div className="mt-6 flex flex-col gap-3 sm:flex-row">
+            {activeDonation.pickupCoordination?.digitalReceipt?.available && (
+              <Button
+                variant="primary"
+                onClick={() =>
+                  void downloadDeliveryReceiptApi(
+                    'donation',
+                    activeDonation.id,
+                    activeDonation.pickupCoordination?.digitalReceipt?.receiptNumber
+                  )
+                }
+                className="flex-1"
+              >
+                Download Receipt
+              </Button>
+            )}
             <Button
               variant="secondary"
               onClick={() => setViewMode('details')}
@@ -362,9 +381,11 @@ export function GivingSection({
                 Method
               </dt>
               <dd className="font-semibold text-[#2B1A12]">
-                {activeDonation.method === 'DELIVER_BY_DONOR'
-                  ? 'Delivery (by you)'
-                  : 'Institution Pickup'}
+                {activeDonation.preferredDeliveryMethod === 'PICKUP_BY_INSTITUTION' ||
+                activeDonation.method === 'PICKUP_BY_INSTITUTION' ||
+                activeDonation.pickupCoordination?.fulfillmentMethod === 'INSTITUTION_PICKUP'
+                  ? 'Institution Will Pick Up'
+                  : 'I Will Deliver Myself'}
               </dd>
             </div>
             <div className="flex items-center justify-between gap-4">
@@ -373,17 +394,20 @@ export function GivingSection({
                 Scheduled On
               </dt>
               <dd className="font-semibold text-[#2B1A12]">
-                {activeDonation.scheduledDateLabel}
+                {activeDonation.pickupCoordination?.confirmedDetails?.scheduledDate ??
+                  (activeDonation.pickupCoordination ? 'Not scheduled yet' : activeDonation.scheduledDateLabel)}
               </dd>
             </div>
-            {activeDonation.scheduledTimeSlot && (
+            {(activeDonation.pickupCoordination?.confirmedDetails?.scheduledTimeSlot ??
+              (activeDonation.pickupCoordination ? undefined : activeDonation.scheduledTimeSlot)) && (
               <div className="flex items-center justify-between gap-4">
                 <dt className="inline-flex items-center gap-2 text-[#8A6A5C]">
                   <Clock className="h-4 w-4 text-[#B85F38]" aria-hidden="true" />
                   Time Slot
                 </dt>
                 <dd className="font-semibold text-[#2B1A12]">
-                  {activeDonation.scheduledTimeSlot}
+                  {activeDonation.pickupCoordination?.confirmedDetails?.scheduledTimeSlot ??
+                    activeDonation.scheduledTimeSlot}
                 </dd>
               </div>
             )}
@@ -478,6 +502,9 @@ export function GivingSection({
             <div className="rounded-2xl border border-[#A8382A]/30 bg-[#A8382A]/10 px-4 py-3 text-xs text-[#A8382A]">
               <strong>Institution note:</strong> {activeDonation.rejectionReason}
             </div>
+          )}
+          {isCompletedStatus(activeDonation.status) && (
+            <DonorDonationImpactUpdates donationId={activeDonation.id} />
           )}
         </div>
       </section>
@@ -620,7 +647,9 @@ export function GivingSection({
               </div>
               <div className="flex items-center justify-between gap-3 border-t border-[#EBD4C6]/80 pt-3 text-[11px] text-[#8A6A5C]">
                 <span className="truncate font-medium text-[#3A2016]">
-                  {donation.actualDonorName} · {donation.scheduledDateLabel}
+                  {donation.actualDonorName} ·{' '}
+                  {donation.pickupCoordination?.confirmedDetails?.scheduledDate ??
+                    (donation.pickupCoordination ? 'Not scheduled yet' : donation.scheduledDateLabel)}
                 </span>
                 <span className="inline-flex shrink-0 items-center gap-1 font-semibold text-[#B85F38]">
                   Details
