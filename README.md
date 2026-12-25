@@ -37,16 +37,18 @@ HRIDAYA aims to solve three core coordination challenges in community giving:
 
 ## 4. Core Features & Workflows
 
-1. **Physical Institution Verification:** Document submission, admin review, field officer assignment, visit coordination, physical inspection (with rescheduling/reinspection support), and approval/rejection.
-2. **Institutional Needs Management:** Approved institutions create and publish structured resource needs for public discovery.
-3. **Multi-Donor Contribution Fulfilment:** Multiple donors contribute toward a single need while backend logic tracks fulfilled and remaining quantities until fulfilled.
-4. **Restaurant Surplus-Food Offers:** Hospitality partners list surplus food along with preparation time, safety, quantity, and pickup-window metadata.
-5. **Explainable Rule-Based Smart Matching:** Pre-filters ineligible offers and ranks eligible food offers against verified institutional needs using transparent weighted scoring.
-6. **Pickup, Delivery & Receipt Tracking:** End-to-end donation lifecycle tracking from submission and acceptance to pickup, delivery, and receipt confirmation.
-7. **Community Clothing Drives:** Coordinated collection initiatives led by apartment and community groups.
-8. **Celebrate with Purpose:** Meaningful birthday and special-occasion giving through verified institutional needs and approved celebrations.
+1. **Physical Institution Verification:** Document submission, admin review, field officer assignment, visit coordination, physical inspection (with rescheduling/reinspection support), PDF inspection reports, and admin approval/rejection.
+2. **Institutional Needs Management:** Approved institutions create single-item or multi-item resource needs (with optional targeted restaurant food requests) for public discovery.
+3. **Multi-Donor Contribution Fulfilment:** Multiple donors contribute toward a single need while atomic backend logic tracks `reservedQuantity`, `fulfilledQuantity`, and remaining capacity without over-allocation.
+4. **Restaurant Surplus-Food Offers & Safety Eligibility:** Hospitality partners list surplus food with preparation time, storage temperature/type, hygienic packaging, and collection-window metadata evaluated against 7 deterministic safety rules.
+5. **Explainable Rule-Based Smart Matching:** Pre-filters ineligible offers and ranks eligible food offers against verified food needs using transparent weighted scoring (`0.30*D + 0.25*U + 0.20*Q + 0.25*T`).
+6. **Mutual Pickup Coordination, Email OTP Handover & Digital PDF Receipts:** Supports both *I Will Deliver Myself* and *Institution Will Pick Up* workflows with mutual schedule negotiation, mandatory travel confirmation checkboxes, post-handover cancellation locks, single-use 6-digit email OTP verification, welfare acknowledgements, and private GridFS-backed PDF receipts (`pdfkit`).
+7. **ImpactTrack & Share Impact:** Institutions share distribution photo updates and thank-you notes with donors, submit auditable stock utilisation reports, and coordinate independent verification partners and donor concerns.
+8. **Community Drives & Celebrate with Purpose:** Apartment/community groups manage memberships, collection drives, and community-attributed donations, while individual donors can sponsor special-occasion celebrations.
+9. **Multilingual AI Companion:** Supports English, Hindi, and Telugu navigation and guided form filling via local Ollama (`qwen3:4b`) with Groq fallback and optional Mithi Tiny (`charvi` voice) TTS.
+10. **Cohesive HRIDAYA Feedback Design System:** Unified warm cream, peach, terracotta, and chocolate-brown semantic tokens (`Alert`, `InlineMessage`, `Toast`, `StatusBadge`, `ConfirmDialog`) across all portals.
 
-For detailed workflow diagrams and rules, see [WORKFLOWS.md](shared-docs/WORKFLOWS.md).
+For detailed workflow and architecture documentation, see [HRIDAYA_COMPLETE_WORKFLOW_ANALYSIS.md](HRIDAYA_COMPLETE_WORKFLOW_ANALYSIS.md) and [WORKFLOWS.md](shared-docs/WORKFLOWS.md).
 
 ---
 
@@ -55,30 +57,26 @@ For detailed workflow diagrams and rules, see [WORKFLOWS.md](shared-docs/WORKFLO
 | Layer | Technologies |
 | :--- | :--- |
 | **Frontend** | React, TypeScript, Vite, Tailwind CSS, React Router, Axios, Lucide React, `vite-plugin-pwa` |
-| **Backend** | Node.js, Express, TypeScript, Zod |
-| **Database** | MongoDB Atlas, Mongoose |
-| **Auth & Security** | JSON Web Tokens (JWT), `bcryptjs`, Role-Based Access Control (RBAC) |
+| **Backend** | Node.js, Express, TypeScript, Zod, Nodemailer, PDFKit |
+| **Database & Storage** | MongoDB Atlas, Mongoose, MongoDB GridFS (`private_documents`) |
+| **Auth & Security** | JSON Web Tokens (JWT), `bcryptjs`, Google Identity Services (`google-auth-library`), Email OTP Verification, Role-Based Access Control (RBAC) |
+| **AI & Voice (Optional)** | Local Ollama (`qwen3:4b`), Groq API fallback, Mithi Tiny FastAPI TTS (`charvi` voice) |
 
 ---
 
 ## 6. Repository Structure
 
 ```text
-Hridaya/
-├── client/                 # Frontend application (Developer 1)
-├── server/                 # Backend API & database layer (Developer 2)
-├── shared-docs/            # Architecture, contracts, workflows, tests & guidelines (Developer 3)
-│   ├── API_CONTRACTS.md
-│   ├── DATABASE_DESIGN.md
-│   ├── WORKFLOWS.md
-│   ├── MATCHING_LOGIC.md
-│   ├── TEST_CASES.md
-│   └── DEVELOPMENT_GUIDELINES.md
-├── README.md               # Project overview & setup guide
-└── .gitignore              # Repository ignore rules
+HRIDAYA/
+├── client/                                 # Main Web App + PWA (Port 5173): Donor, Community, Restaurant, Institution, Verification Partner
+├── admin-portal/                           # Admin Portal (Port 5174): Institutions, Restaurants, Officers, Users, Operations, Analytics, ImpactTrack
+├── field-officer-portal/                   # Field Verification Officer Portal (Port 5175): Assignments, Visits, Checklists, Evidence, History
+├── server/                                 # Express + TypeScript REST API (Port 5000), Mongoose Models, GridFS Storage & Tests
+├── shared-docs/                            # Architecture, API contracts, workflows, matching specs & QA docs
+├── HRIDAYA_COMPLETE_WORKFLOW_ANALYSIS.md   # Full-stack workflow, database, API & status lifecycle report
+├── README.md                               # Project overview & setup guide
+└── .gitignore                              # Repository ignore rules
 ```
-
-> **Day 1 Status Note:** On Day 1, `shared-docs/`, `README.md`, and `.gitignore` establish the architecture and integration baseline. `client/` and `server/` are owned and initialized independently by Developer 1 and Developer 2 respectively.
 
 ---
 
@@ -128,40 +126,49 @@ Switch to the integration branch (`develop`) or your assigned feature branch onc
 git checkout develop
 ```
 
-### Step 2: Backend Setup (`server/` — Developer 2)
-
-Once `server/` is initialized in your branch:
+### Step 2: Backend Setup (`server/`)
 
 1. Navigate to `server/` and install dependencies:
    ```bash
    cd server
    npm install
    ```
-2. Copy `.env.example` to `.env` and configure required variables (such as `PORT=5000` and `MONGODB_URI`):
-   ```bash
-   cp .env.example .env
-   ```
+2. Copy `.env.example` to `.env` and configure required variables (`PORT=5000`, `MONGODB_URI`, `JWT_SECRET`, SMTP/Email, Google OAuth, and optional Ollama/Groq/Mithi TTS settings).
 3. Start the backend server on `http://localhost:5000`:
    ```bash
    npm run dev
    ```
-4. Verify the Day 1 health endpoint:
+4. Verify the health endpoint:
    `GET http://localhost:5000/api/health`
+5. Optional backend scripts:
+   ```bash
+   npm test                  # Run backend test suites
+   npx tsc --noEmit          # Type-check backend
+   npm run create-admin -- --email <email> --password <pass> --name "<Name>"
+   ```
 
-### Step 3: Frontend Setup (`client/` — Developer 1)
+### Step 3: Frontend Portals Setup
 
-Once `client/` is initialized in your branch:
-
-1. Navigate to `client/` and install dependencies:
+1. **Main Client (`client/` — `http://localhost:5173`):**
    ```bash
    cd client
    npm install
-   ```
-2. Copy `.env.example` to `.env` and configure the API base URL (`http://localhost:5000/api`) if applicable.
-3. Start the Vite development server on `http://localhost:5173`:
-   ```bash
    npm run dev
    ```
+2. **Admin Portal (`admin-portal/` — `http://localhost:5174`):**
+   ```bash
+   cd admin-portal
+   npm install
+   npm run dev
+   ```
+3. **Field Officer Portal (`field-officer-portal/` — `http://localhost:5175`):**
+   ```bash
+   cd field-officer-portal
+   npm install
+   npm run dev
+   ```
+
+To build any frontend portal for production, run `npm run build` (`tsc -b && vite build`) inside its directory.
 
 ### Shared Architecture & Contracts
 
