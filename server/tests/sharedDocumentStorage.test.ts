@@ -564,6 +564,10 @@ describe('Cross-device GridFS private document storage & dashboard status enforc
 
     const ownerId = signupBody.data!.user.id;
     const restaurantId = signupBody.data!.restaurant.id;
+    await User.updateOne(
+      { _id: ownerId },
+      { $set: { emailVerified: true, emailOtpVerified: true } }
+    );
     createdUserIds.push(new Types.ObjectId(ownerId));
     createdRestaurantIds.push(new Types.ObjectId(restaurantId));
 

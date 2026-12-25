@@ -51,6 +51,43 @@ export interface IConfirmedPickupDetails {
   confirmedAt: Date;
 }
 
+export type DeliveryOtpStatus = 'NONE' | 'SENT' | 'VERIFIED' | 'EXPIRED';
+
+export interface IDeliveryVerification {
+  travelConfirmedByUserId?: Types.ObjectId | null;
+  travelConfirmedByRole?: PickupParticipantRole | null;
+  travelConfirmedAt?: Date | null;
+  travelAcknowledgementText?: string | null;
+  otpStatus?: DeliveryOtpStatus | null;
+  otpHash?: string | null;
+  otpRequestedByUserId?: Types.ObjectId | null;
+  otpRequestedByRole?: PickupParticipantRole | null;
+  otpRecipientRole?: PickupParticipantRole | null;
+  otpRequestedAt?: Date | null;
+  otpExpiresAt?: Date | null;
+  otpResendAvailableAt?: Date | null;
+  otpSendCount?: number;
+  otpSendWindowStart?: Date | null;
+  otpAttemptCount?: number;
+  otpVerifiedAt?: Date | null;
+  otpVerifiedByUserId?: Types.ObjectId | null;
+  otpVerifiedByRole?: PickupParticipantRole | null;
+  finalAcknowledgementByUserId?: Types.ObjectId | null;
+  finalAcknowledgementByRole?: PickupParticipantRole | null;
+  finalAcknowledgementAt?: Date | null;
+  finalAcknowledgementText?: string | null;
+}
+
+export interface IDigitalReceiptMetadata {
+  receiptNumber: string;
+  storageKey: string;
+  storageDriver: 'GRIDFS' | 'LOCAL_PRIVATE';
+  gridFsFileId?: string | null;
+  mimeType: 'application/pdf';
+  sizeBytes: number;
+  generatedAt: Date;
+}
+
 export interface IPickupCoordination {
   status: PickupCoordinationStatus;
   currentVersion: number;
@@ -60,6 +97,8 @@ export interface IPickupCoordination {
   pickedUpAt?: Date | null;
   deliveredAt?: Date | null;
   completedAt?: Date | null;
+  deliveryVerification?: IDeliveryVerification | null;
+  digitalReceipt?: IDigitalReceiptMetadata | null;
 }
 
 const proposalSchema = new Schema<IPickupCoordinationProposal>(
@@ -116,6 +155,71 @@ const confirmedDetailsSchema = new Schema<IConfirmedPickupDetails>(
   { _id: false }
 );
 
+const deliveryVerificationSchema = new Schema<IDeliveryVerification>(
+  {
+    travelConfirmedByUserId: { type: Schema.Types.ObjectId, ref: 'User', default: null },
+    travelConfirmedByRole: {
+      type: String,
+      enum: [...PICKUP_PARTICIPANT_ROLES, null],
+      default: null,
+    },
+    travelConfirmedAt: { type: Date, default: null },
+    travelAcknowledgementText: { type: String, trim: true, default: null },
+    otpStatus: {
+      type: String,
+      enum: ['NONE', 'SENT', 'VERIFIED', 'EXPIRED', null],
+      default: 'NONE',
+    },
+    otpHash: { type: String, select: false, default: null },
+    otpRequestedByUserId: { type: Schema.Types.ObjectId, ref: 'User', default: null },
+    otpRequestedByRole: {
+      type: String,
+      enum: [...PICKUP_PARTICIPANT_ROLES, null],
+      default: null,
+    },
+    otpRecipientRole: {
+      type: String,
+      enum: [...PICKUP_PARTICIPANT_ROLES, null],
+      default: null,
+    },
+    otpRequestedAt: { type: Date, default: null },
+    otpExpiresAt: { type: Date, default: null },
+    otpResendAvailableAt: { type: Date, default: null },
+    otpSendCount: { type: Number, default: 0, min: 0 },
+    otpSendWindowStart: { type: Date, default: null },
+    otpAttemptCount: { type: Number, default: 0, min: 0 },
+    otpVerifiedAt: { type: Date, default: null },
+    otpVerifiedByUserId: { type: Schema.Types.ObjectId, ref: 'User', default: null },
+    otpVerifiedByRole: {
+      type: String,
+      enum: [...PICKUP_PARTICIPANT_ROLES, null],
+      default: null,
+    },
+    finalAcknowledgementByUserId: { type: Schema.Types.ObjectId, ref: 'User', default: null },
+    finalAcknowledgementByRole: {
+      type: String,
+      enum: [...PICKUP_PARTICIPANT_ROLES, null],
+      default: null,
+    },
+    finalAcknowledgementAt: { type: Date, default: null },
+    finalAcknowledgementText: { type: String, trim: true, default: null },
+  },
+  { _id: false }
+);
+
+const digitalReceiptSchema = new Schema<IDigitalReceiptMetadata>(
+  {
+    receiptNumber: { type: String, required: true, trim: true },
+    storageKey: { type: String, required: true, trim: true },
+    storageDriver: { type: String, enum: ['GRIDFS', 'LOCAL_PRIVATE'], required: true },
+    gridFsFileId: { type: String, trim: true, default: null },
+    mimeType: { type: String, enum: ['application/pdf'], required: true, default: 'application/pdf' },
+    sizeBytes: { type: Number, required: true, min: 1 },
+    generatedAt: { type: Date, required: true },
+  },
+  { _id: false }
+);
+
 export const pickupCoordinationSchema = new Schema<IPickupCoordination>(
   {
     status: {
@@ -145,6 +249,8 @@ export const pickupCoordinationSchema = new Schema<IPickupCoordination>(
     pickedUpAt: { type: Date, default: null },
     deliveredAt: { type: Date, default: null },
     completedAt: { type: Date, default: null },
+    deliveryVerification: { type: deliveryVerificationSchema, default: null },
+    digitalReceipt: { type: digitalReceiptSchema, default: null },
   },
   { _id: false }
 );

@@ -4,6 +4,7 @@ import { AICompanion } from './components/chatbot/AICompanion';
 import { AICompanionProvider } from './components/chatbot/chatbot.context';
 import { ToastProvider } from './components/notifications/ToastProvider';
 import { DonorDashboard, DonorOnboardingPage } from './features/donor/d-index';
+import { VerificationPartnerPage } from './features/donor/d-verification-partner-page';
 import { AdminVerificationPage } from './features/institution/i-AdminVerificationPage';
 import { InstitutionCreateNeedPage } from './features/institution/i-InstitutionCreateNeedPage';
 import { InstitutionDashboardPage } from './features/institution/i-InstitutionDashboardPage';
@@ -96,6 +97,8 @@ export default function App() {
           path={INSTITUTION_ROUTES.HISTORY}
           element={<InstitutionHistoryPage />}
         />
+        <Route path={INSTITUTION_ROUTES.IMPACTTRACK} element={<Navigate to={INSTITUTION_ROUTES.DONATIONS} replace />} />
+        <Route path={INSTITUTION_ROUTES.IMPACTTRACK_REPORT} element={<Navigate to={INSTITUTION_ROUTES.DONATIONS} replace />} />
         <Route
           path={INSTITUTION_ROUTES.PROFILE}
           element={<InstitutionProfilePage />}
@@ -113,6 +116,7 @@ export default function App() {
           />
         }
       >
+        <Route path="/verification-partner/*" element={<VerificationPartnerPage />} />
         <Route path="/donor" element={<DonorDashboard />} />
         <Route
           path="/donor/dashboard"

@@ -42,6 +42,99 @@ function isAbortLikeError(error: unknown): boolean {
   );
 }
 
+function sanitizeDiagnosticText(text: string): string {
+  return text
+    .replace(/Bearer\s+[A-Za-z0-9\-._~+/]+=*/gi, 'Bearer [REDACTED]')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 180);
+}
+
+function classifyFetchError(error: unknown): {
+  kind: 'timeout' | 'connection_refused' | 'network_error';
+  code?: string;
+  detail: string;
+} {
+  if (isAbortLikeError(error)) {
+    const detail =
+      error instanceof Error && error.message
+        ? sanitizeDiagnosticText(error.message)
+        : 'Request timed out';
+    return { kind: 'timeout', detail };
+  }
+
+  let code: string | undefined;
+  const messages: string[] = [];
+  const queue: unknown[] = [error];
+  const seen = new Set<unknown>();
+
+  while (queue.length > 0) {
+    const current = queue.shift();
+    if (!current || typeof current !== 'object' || seen.has(current)) continue;
+    seen.add(current);
+
+    const record = current as {
+      code?: unknown;
+      message?: unknown;
+      cause?: unknown;
+      errors?: unknown[];
+    };
+    if (!code && typeof record.code === 'string' && record.code.trim()) {
+      code = record.code.trim();
+    }
+    if (typeof record.message === 'string' && record.message.trim()) {
+      messages.push(record.message.trim());
+    }
+    if (record.cause) {
+      queue.push(record.cause);
+    }
+    if (Array.isArray(record.errors)) {
+      for (const nested of record.errors) {
+        queue.push(nested);
+      }
+    }
+  }
+
+  const detail = sanitizeDiagnosticText(
+    messages.find((msg) => msg !== 'fetch failed') ??
+      messages[0] ??
+      'Network error'
+  );
+  if (code === 'ECONNREFUSED' || /ECONNREFUSED|connection refused/i.test(detail)) {
+    return {
+      kind: 'connection_refused',
+      code: code ?? 'ECONNREFUSED',
+      detail,
+    };
+  }
+  return {
+    kind: 'network_error',
+    ...(code ? { code } : {}),
+    detail,
+  };
+}
+
+async function extractSafeHttpErrorDetail(response: Response): Promise<string> {
+  try {
+    const raw = await response.text();
+    if (!raw.trim()) return '';
+    try {
+      const parsed = JSON.parse(raw) as { error?: unknown; message?: unknown };
+      const msg =
+        typeof parsed.error === 'string'
+          ? parsed.error
+          : typeof parsed.message === 'string'
+            ? parsed.message
+            : raw;
+      return sanitizeDiagnosticText(msg);
+    } catch {
+      return sanitizeDiagnosticText(raw);
+    }
+  } catch {
+    return '';
+  }
+}
+
 /**
  * Pre-warms the local Ollama Qwen model in memory on server startup so the
  * first interactive chatbot message avoids cold-start model load latency.
@@ -51,11 +144,19 @@ export async function warmUpOllamaModel(): Promise<void> {
     process.env.OLLAMA_BASE_URL?.trim() || env.OLLAMA_BASE_URL
   ).replace(/\/+$/, '');
   const model = process.env.OLLAMA_MODEL?.trim() || env.OLLAMA_MODEL;
-  if (!baseUrl || !model) return;
+  if (!baseUrl || !model) {
+    console.warn(
+      '[Chatbot AI] Ollama warm-up skipped: missing OLLAMA_BASE_URL or OLLAMA_MODEL configuration'
+    );
+    return;
+  }
 
+  const timeoutMs = 30_000;
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 30_000);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   const startedAt = performance.now();
+
+  console.info(`[Chatbot AI] Ollama warm-up started url=${baseUrl} model=${model}`);
 
   try {
     const response = await fetch(`${baseUrl}/api/generate`, {
@@ -69,13 +170,56 @@ export async function warmUpOllamaModel(): Promise<void> {
       }),
       signal: controller.signal,
     });
-    if (response.ok) {
-      console.info(
-        `[Chatbot AI] Warmed up Ollama model=${model} in ${Math.round(performance.now() - startedAt)}ms`
+    const durationMs = Math.round(performance.now() - startedAt);
+
+    if (!response.ok) {
+      const detail = await extractSafeHttpErrorDetail(response);
+      console.warn(
+        `[Chatbot AI] Ollama warm-up failed: HTTP ${response.status} url=${baseUrl} model=${model}${detail ? ` detail=${detail}` : ''}`
+      );
+      return;
+    }
+
+    let loadError = '';
+    try {
+      const payload = (await response.json()) as {
+        error?: string;
+        done?: boolean;
+        done_reason?: string;
+      };
+      if (typeof payload.error === 'string' && payload.error.trim()) {
+        loadError = sanitizeDiagnosticText(payload.error);
+      }
+    } catch {
+      // Non-JSON body on 200 OK still indicates endpoint responded
+    }
+
+    if (loadError) {
+      console.warn(
+        `[Chatbot AI] Ollama warm-up model load error url=${baseUrl} model=${model} detail=${loadError}`
+      );
+      return;
+    }
+
+    console.info(
+      `[Chatbot AI] Ollama warm-up succeeded url=${baseUrl} model=${model} duration=${durationMs}ms`
+    );
+  } catch (error) {
+    const durationMs = Math.round(performance.now() - startedAt);
+    const info = classifyFetchError(error);
+    if (info.kind === 'timeout') {
+      console.warn(
+        `[Chatbot AI] Ollama warm-up timed out after ${durationMs}ms (limit=${timeoutMs}ms) url=${baseUrl} model=${model} detail=${info.detail}`
+      );
+    } else if (info.kind === 'connection_refused') {
+      console.warn(
+        `[Chatbot AI] Ollama warm-up connection refused url=${baseUrl} model=${model} code=${info.code} detail=${info.detail}`
+      );
+    } else {
+      console.warn(
+        `[Chatbot AI] Ollama warm-up error url=${baseUrl} model=${model}${info.code ? ` code=${info.code}` : ''} detail=${info.detail}`
       );
     }
-  } catch {
-    console.info('[Chatbot AI] Ollama warm-up skipped (service not reachable yet)');
   } finally {
     clearTimeout(timer);
   }
@@ -128,23 +272,46 @@ export async function requestOllamaCompletion(params: {
     });
 
     if (!response.ok) {
+      const detail = await extractSafeHttpErrorDetail(response);
+      console.warn(
+        `[Chatbot AI] Ollama completion HTTP error status=${response.status} url=${baseUrl} model=${model}${detail ? ` detail=${detail}` : ''}`
+      );
       throw new RecoverableProviderError({
         provider: 'ollama',
         isTimeout: false,
-        reason: `HTTP ${response.status}`,
+        reason: detail ? `HTTP ${response.status} (${detail})` : `HTTP ${response.status}`,
       });
     }
 
     const payload = (await response.json()) as {
-      message?: { content?: string };
+      error?: string;
+      message?: { content?: string; thinking?: string };
       response?: string;
     };
-    const content = payload.message?.content ?? payload.response;
-    if (typeof content !== 'string' || !content.trim()) {
+    if (typeof payload.error === 'string' && payload.error.trim()) {
+      const safeErr = sanitizeDiagnosticText(payload.error);
+      console.warn(
+        `[Chatbot AI] Ollama completion model error url=${baseUrl} model=${model} detail=${safeErr}`
+      );
       throw new RecoverableProviderError({
         provider: 'ollama',
         isTimeout: false,
-        reason: 'Empty response content',
+        reason: `Model error: ${safeErr}`,
+      });
+    }
+
+    const content = payload.message?.content ?? payload.response;
+    if (typeof content !== 'string' || !content.trim()) {
+      const hasThinkingOnly = Boolean(payload.message?.thinking?.trim());
+      console.warn(
+        `[Chatbot AI] Ollama completion returned empty content url=${baseUrl} model=${model} thinkingOnly=${hasThinkingOnly}`
+      );
+      throw new RecoverableProviderError({
+        provider: 'ollama',
+        isTimeout: false,
+        reason: hasThinkingOnly
+          ? 'Empty response content (thinking only)'
+          : 'Empty response content',
       });
     }
 
@@ -153,11 +320,36 @@ export async function requestOllamaCompletion(params: {
     if (error instanceof RecoverableProviderError) {
       throw error;
     }
-    const isTimeout = isAbortLikeError(error);
+    const info = classifyFetchError(error);
+    if (info.kind === 'timeout') {
+      console.warn(
+        `[Chatbot AI] Ollama completion timed out after ${timeoutMs}ms url=${baseUrl} model=${model} detail=${info.detail}`
+      );
+      throw new RecoverableProviderError({
+        provider: 'ollama',
+        isTimeout: true,
+        reason: `Request timed out after ${timeoutMs}ms`,
+      });
+    }
+    if (info.kind === 'connection_refused') {
+      console.warn(
+        `[Chatbot AI] Ollama completion connection refused url=${baseUrl} model=${model} code=${info.code} detail=${info.detail}`
+      );
+      throw new RecoverableProviderError({
+        provider: 'ollama',
+        isTimeout: false,
+        reason: `Connection refused (${info.code})`,
+      });
+    }
+    console.warn(
+      `[Chatbot AI] Ollama completion error url=${baseUrl} model=${model}${info.code ? ` code=${info.code}` : ''} detail=${info.detail}`
+    );
     throw new RecoverableProviderError({
       provider: 'ollama',
-      isTimeout,
-      reason: isTimeout ? 'Request timed out' : 'Service unreachable',
+      isTimeout: false,
+      reason: info.code
+        ? `Service unreachable (${info.code}: ${info.detail})`
+        : `Service unreachable (${info.detail})`,
     });
   } finally {
     clearTimeout(timer);

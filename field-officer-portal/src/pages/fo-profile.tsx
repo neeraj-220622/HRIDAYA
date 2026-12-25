@@ -830,7 +830,7 @@ export function OfficerProfilePage() {
                   </button>
 
                   {sessionStatusMsg && (
-                    <p className="inline-flex items-center gap-1.5 font-semibold text-emerald-800">
+                    <p className="inline-flex items-center gap-1.5 font-semibold text-[var(--hridaya-success-icon)]">
                       <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
                       {sessionStatusMsg}
                     </p>
@@ -865,7 +865,7 @@ export function OfficerProfilePage() {
               <textarea required minLength={10} maxLength={2000} rows={4} value={ticketMessage} onChange={(e) => setTicketMessage(e.target.value)} className="rounded-xl border border-[#EBD4C6] bg-white px-3 py-2 text-sm" />
             </label>
             {ticketError && <p role="alert" className="text-xs text-[#A8382A]">{ticketError}</p>}
-            {ticketSuccess && <p role="status" className="text-xs text-emerald-800">{ticketSuccess}</p>}
+            {ticketSuccess && <p role="status" className="text-xs font-medium text-[var(--hridaya-success-icon)]">{ticketSuccess}</p>}
             <button disabled={ticketSubmitting} className="w-fit rounded-full bg-[#3A2016] px-5 py-2 text-xs font-semibold text-[#FCF4EE] disabled:opacity-60">{ticketSubmitting ? 'Sending…' : 'Send support request'}</button>
           </form>
           {tickets.length > 0 && <div className="mt-5 border-t border-[#EBD4C6] pt-4"><h3 className="text-xs font-bold text-[#3A2016]">Recent support requests</h3><ul className="mt-2 space-y-2">{tickets.slice(0, 5).map((ticket) => <li key={ticket.id} className="rounded-xl bg-[#F6E8DF] p-3 text-xs"><div className="flex justify-between gap-2"><strong>{ticket.subject}</strong><span>{ticket.status.replace('_', ' ')}</span></div><p className="mt-1 text-[#8A6A5C]">{ticket.category}</p>{ticket.adminNotes && <p className="mt-1">Admin response: {ticket.adminNotes}</p>}</li>)}</ul></div>}

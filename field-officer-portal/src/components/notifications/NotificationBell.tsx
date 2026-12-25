@@ -24,11 +24,11 @@ function getDotColor(toastType: NotificationToastType, isRead: boolean): string 
   if (isRead) return 'bg-transparent';
   switch (toastType) {
     case 'SUCCESS':
-      return 'bg-emerald-600';
+      return 'bg-[#8B5A3C]';
     case 'WARNING':
-      return 'bg-amber-600';
+      return 'bg-[#C26A3F]';
     case 'ERROR':
-      return 'bg-rose-600';
+      return 'bg-[#9E4435]';
     default:
       return 'bg-[#B85F38]';
   }

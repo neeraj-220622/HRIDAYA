@@ -19,9 +19,15 @@ process.env.MITHI_TTS_URL = 'http://127.0.0.1:8001';
 
 import { createApp } from '../src/app';
 import {
+  generateCompletionWithFallback,
+  requestOllamaCompletion,
+  warmUpOllamaModel,
+} from '../src/features/chatbot/aiProvider.service';
+import {
   enforceChatbotRateLimit,
   generateChatbotReply,
   resetChatbotRateLimiter,
+  sanitizeAndValidateModelOutput,
 } from '../src/features/chatbot/chatbot.service';
 import {
   MAX_CHAT_MESSAGE_LENGTH,
@@ -3245,5 +3251,286 @@ describe('HRIDAYA AI Assistant Navigation, Guidance, Form Updates & State Manage
     assert.equal(llmNavDenied.action, 'NONE');
     assert.equal(llmNavDenied.route, null);
     assert.match(llmNavDenied.message, /permission/i);
+  });
+});
+
+describe('Ollama diagnostics, thinking stripping & HRIDAYA anti-hallucination', () => {
+  test('warmUpOllamaModel uses configured URL/model, sends keep_alive=30m, and logs success', async () => {
+    const infoLogs: string[] = [];
+    const warnLogs: string[] = [];
+    const origInfo = console.info;
+    const origWarn = console.warn;
+    console.info = (...args: unknown[]) => infoLogs.push(args.map(String).join(' '));
+    console.warn = (...args: unknown[]) => warnLogs.push(args.map(String).join(' '));
+
+    let capturedUrl = '';
+    let capturedBody: Record<string, unknown> = {};
+    globalThis.fetch = (async (input, init) => {
+      capturedUrl = String(input);
+      capturedBody = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+      return new Response(JSON.stringify({ done: true, done_reason: 'load' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }) as typeof fetch;
+
+    try {
+      await warmUpOllamaModel();
+    } finally {
+      console.info = origInfo;
+      console.warn = origWarn;
+    }
+
+    assert.equal(capturedUrl, 'http://127.0.0.1:11434/api/generate');
+    assert.equal(capturedBody.model, 'qwen3:4b');
+    assert.equal(capturedBody.keep_alive, '30m');
+    assert.equal(capturedBody.stream, false);
+    assert.equal(warnLogs.length, 0);
+    assert.ok(
+      infoLogs.some((l) =>
+        l.includes('Ollama warm-up started url=http://127.0.0.1:11434 model=qwen3:4b')
+      )
+    );
+    assert.ok(
+      infoLogs.some(
+        (l) =>
+          l.includes('Ollama warm-up succeeded url=http://127.0.0.1:11434 model=qwen3:4b') &&
+          l.includes('duration=')
+      )
+    );
+  });
+
+  test('warmUpOllamaModel logs connection refused, timeout, and HTTP errors safely without crashing startup', async () => {
+    const warnLogs: string[] = [];
+    const origInfo = console.info;
+    const origWarn = console.warn;
+    console.info = () => undefined;
+    console.warn = (...args: unknown[]) => warnLogs.push(args.map(String).join(' '));
+
+    try {
+      // 1. ECONNREFUSED wrapped inside fetch cause
+      globalThis.fetch = (async () => {
+        const cause = Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:11434'), {
+          code: 'ECONNREFUSED',
+        });
+        throw Object.assign(new TypeError('fetch failed'), { cause });
+      }) as typeof fetch;
+      await warmUpOllamaModel();
+
+      // 2. AbortError timeout
+      globalThis.fetch = (async () => {
+        throw Object.assign(new Error('The operation was aborted'), {
+          name: 'AbortError',
+        });
+      }) as typeof fetch;
+      await warmUpOllamaModel();
+
+      // 3. Non-2xx HTTP error with model-not-found body
+      globalThis.fetch = (async () =>
+        new Response(JSON.stringify({ error: "model 'qwen3:4b' not found" }), {
+          status: 404,
+          headers: { 'Content-Type': 'application/json' },
+        })) as typeof fetch;
+      await warmUpOllamaModel();
+    } finally {
+      console.info = origInfo;
+      console.warn = origWarn;
+    }
+
+    assert.ok(
+      warnLogs.some(
+        (l) =>
+          l.includes('connection refused') &&
+          l.includes('url=http://127.0.0.1:11434') &&
+          l.includes('ECONNREFUSED')
+      )
+    );
+    assert.ok(
+      warnLogs.some(
+        (l) =>
+          l.includes('timed out') &&
+          l.includes('url=http://127.0.0.1:11434') &&
+          l.includes('model=qwen3:4b')
+      )
+    );
+    assert.ok(
+      warnLogs.some(
+        (l) =>
+          l.includes('HTTP 404') &&
+          l.includes('url=http://127.0.0.1:11434') &&
+          l.includes("model 'qwen3:4b' not found")
+      )
+    );
+  });
+
+  test('requestOllamaCompletion uses think=false, format=json, keep_alive=30m and falls back to Groq cleanly on failure without logging PII/keys', async () => {
+    const loggedLines: string[] = [];
+    const origInfo = console.info;
+    const origWarn = console.warn;
+    console.info = (...args: unknown[]) => loggedLines.push(args.map(String).join(' '));
+    console.warn = (...args: unknown[]) => loggedLines.push(args.map(String).join(' '));
+
+    let ollamaBody: Record<string, unknown> = {};
+    let groqCalled = false;
+    globalThis.fetch = (async (input, init) => {
+      const url = String(input);
+      if (url.includes('/api/chat')) {
+        ollamaBody = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+        return new Response(
+          JSON.stringify({
+            message: { content: '', thinking: 'secret internal reasoning' },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url.includes('api.groq.com')) {
+        groqCalled = true;
+        return new Response(
+          JSON.stringify({
+            choices: [
+              {
+                message: {
+                  content: JSON.stringify({
+                    message: 'HRIDAYA connects donors with verified orphanages and old-age homes.',
+                    language: 'en',
+                    intent: 'general_query',
+                    action: 'ANSWER',
+                    route: null,
+                  }),
+                },
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      throw new Error(`Unexpected fetch URL: ${url}`);
+    }) as typeof fetch;
+
+    try {
+      const result = await generateCompletionWithFallback({
+        messages: [
+          { role: 'system', content: 'System prompt' },
+          { role: 'user', content: 'SECRET_USER_MESSAGE_PII_CHECK' },
+        ],
+      });
+      assert.equal(ollamaBody.think, false);
+      assert.equal(ollamaBody.format, 'json');
+      assert.equal(ollamaBody.keep_alive, '30m');
+      assert.equal(groqCalled, true);
+      assert.equal(result.provider, 'groq');
+      assert.ok(result.content.includes('HRIDAYA'));
+    } finally {
+      console.info = origInfo;
+      console.warn = origWarn;
+    }
+
+    const joinedLogs = loggedLines.join('\n');
+    assert.ok(!joinedLogs.includes('SECRET_USER_MESSAGE_PII_CHECK'));
+    assert.ok(!joinedLogs.includes('test-groq-api-key-not-real'));
+    assert.ok(!joinedLogs.includes('secret internal reasoning'));
+
+    // Also verify direct requestOllamaCompletion succeeds on valid primary JSON
+    globalThis.fetch = (async () =>
+      new Response(
+        JSON.stringify({
+          message: { content: '{"message":"OK"}' },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )) as typeof fetch;
+    const directRes = await requestOllamaCompletion({
+      messages: [{ role: 'user', content: 'Hi' }],
+    });
+    assert.equal(directRes, '{"message":"OK"}');
+  });
+
+  test('sanitizeAndValidateModelOutput strips paired and unclosed <think> tags and surrounding prose', () => {
+    const pairedResult = sanitizeAndValidateModelOutput({
+      rawText:
+        '<think>Internal step-by-step chain of thought</think>\n```json\n{"message":"HRIDAYA connects donors and verified homes.","language":"en","intent":"general_query","action":"ANSWER","route":null}\n```',
+      role: 'DONOR',
+      intentCategory: 'GENERAL_QUERY',
+      targetLanguage: 'en',
+      provider: 'ollama',
+    });
+    assert.equal(
+      pairedResult.message,
+      'HRIDAYA connects donors and verified homes.'
+    );
+    assert.ok(!pairedResult.message.includes('think'));
+    assert.ok(!pairedResult.message.includes('chain of thought'));
+
+    const unclosedResult = sanitizeAndValidateModelOutput({
+      rawText: '<think>Truncated unclosed reasoning without json output',
+      role: 'DONOR',
+      intentCategory: 'GENERAL_QUERY',
+      targetLanguage: 'en',
+      provider: 'ollama',
+    });
+    assert.ok(!unclosedResult.message.includes('Truncated'));
+    assert.ok(!unclosedResult.message.includes('<think>'));
+    assert.ok(unclosedResult.message.length > 0);
+  });
+
+  test('Explain HRIDAYA prompt contains authoritative platform context and anti-hallucination rules across languages', async () => {
+    let capturedMessages: Array<{ role: string; content: string }> = [];
+    globalThis.fetch = (async (_input, init) => {
+      const body = JSON.parse(String(init?.body ?? '{}')) as {
+        messages?: Array<{ role: string; content: string }>;
+      };
+      capturedMessages = body.messages ?? [];
+      return new Response(
+        JSON.stringify({
+          message: {
+            content: JSON.stringify({
+              message:
+                'HRIDAYA — A Little From You is a needs-driven donation and resource coordination platform connecting donors, community groups, and restaurants with verified orphanages and old-age homes.',
+              language: 'en',
+              intent: 'general_query',
+              action: 'ANSWER',
+              route: null,
+            }),
+          },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    }) as typeof fetch;
+
+    const reply = await generateChatbotReply({
+      userId: 'hridaya-explain-en',
+      role: 'DONOR',
+      input: { message: 'Explain HRIDAYA', history: [] },
+    });
+
+    const systemPrompt = capturedMessages[0]?.content ?? '';
+    assert.ok(systemPrompt.includes('HRIDAYA — A Little From You'));
+    assert.ok(systemPrompt.includes('NOT an HR software company'));
+    assert.ok(systemPrompt.includes('Verified Orphanages'));
+    assert.ok(systemPrompt.includes('Field Verification Officers'));
+    assert.ok(
+      systemPrompt.includes('NEVER claim HRIDAYA independently verified')
+    );
+    assert.equal(reply.action, 'ANSWER');
+    assert.equal(reply.route, null);
+    assert.ok(!/hr\s+software|employee\s+management/i.test(reply.message));
+
+    // Confirm multilingual navigation + guided food donation flow remain intact
+    const teNav = await generateChatbotReply({
+      userId: 'hridaya-te-nav',
+      role: 'RESTAURANT_REPRESENTATIVE',
+      input: { message: 'నా హిస్టరీ పేజ్ కి వెళ్ళు', history: [] },
+    });
+    assert.equal(teNav.action, 'NAVIGATE');
+    assert.equal(teNav.route, '/restaurant/history');
+    assert.equal(teNav.language, 'te');
+
+    const hiNav = await generateChatbotReply({
+      userId: 'hridaya-hi-nav',
+      role: 'DONOR',
+      input: { message: 'मेरी प्रोफाइल दिखाओ', history: [] },
+    });
+    assert.equal(hiNav.action, 'NAVIGATE');
+    assert.equal(hiNav.route, '/donor?tab=profile');
+    assert.equal(hiNav.language, 'hi');
   });
 });

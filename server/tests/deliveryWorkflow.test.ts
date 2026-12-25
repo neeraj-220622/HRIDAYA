@@ -28,7 +28,8 @@ async function postStage(
   targetType: 'donation' | 'food-offer',
   targetId: string,
   stage: string,
-  token: string
+  token: string,
+  travelConfirmed = stage === 'PICKUP_INITIATED' || stage === 'OUT_FOR_DELIVERY'
 ) {
   const server = http.createServer(app);
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -41,7 +42,7 @@ async function postStage(
         'Content-Type': 'application/json',
         Authorization: `Bearer ${token}`,
       },
-      body: JSON.stringify({ stage }),
+      body: JSON.stringify({ stage, travelConfirmed }),
     });
     const data = await res.json();
     return { status: res.status, data };
@@ -267,6 +268,10 @@ test('Delivery tracking Case A & Case B workflows across Donor, Restaurant, and 
   };
 
   try {
+    // Negative: travelConfirmed=false must be rejected with 400
+    const missingTravelCheck = await postStage('donation', pickupDonationId.toString(), 'PICKUP_INITIATED', instToken, false);
+    assert.equal(missingTravelCheck.status, 400);
+
     // Negative: cannot initiate pickup before acceptance
     const preAccept = await postStage('donation', pendingDonationId.toString(), 'PICKUP_INITIATED', instToken);
     assert.equal(preAccept.status, 409);

@@ -390,6 +390,8 @@ function serializeDonation(doc: DonationDocument) {
     institutionName: doc.institutionName,
     institutionAddress: doc.institutionAddress,
     quantity: doc.quantity,
+    receivedQuantity: doc.receivedQuantity ?? undefined,
+    receiptConfirmedAt: doc.receiptConfirmedAt?.toISOString?.() ?? undefined,
     unit: doc.unit,
     contributionType: effectiveType,
     donationType: effectiveType,
@@ -399,8 +401,16 @@ function serializeDonation(doc: DonationDocument) {
     status: normalizedStatus,
     method: doc.method,
     preferredDeliveryMethod: doc.preferredDeliveryMethod ?? undefined,
-    scheduledDateLabel: doc.scheduledDateLabel,
-    scheduledTimeSlot: doc.scheduledTimeSlot ?? undefined,
+    scheduledDateLabel: doc.pickupCoordination?.confirmedDetails?.scheduledDate
+      ? doc.pickupCoordination.confirmedDetails.scheduledDate
+      : doc.pickupCoordination
+        ? 'Not scheduled yet'
+        : doc.scheduledDateLabel || 'Not scheduled yet',
+    scheduledTimeSlot: doc.pickupCoordination?.confirmedDetails?.scheduledTimeSlot
+      ? doc.pickupCoordination.confirmedDetails.scheduledTimeSlot
+      : doc.pickupCoordination
+        ? undefined
+        : doc.scheduledTimeSlot ?? undefined,
     submittedAtLabel: doc.submittedAtLabel,
     receivedAtLabel: confirmedDateLabel,
     receiptRemarks: doc.receiptRemarks ?? doc.receiptNotes ?? undefined,
@@ -1245,6 +1255,9 @@ export async function createDonation(
         institution.address.district ?? institution.address.city ?? ''
       }`.replace(/^,\s*/, '');
 
+      const deliveryPreference =
+        input.preferredDeliveryMethod ?? 'DELIVER_BY_DONOR';
+
       const [createdDonation] = await Donation.create(
         [
           {
@@ -1267,7 +1280,8 @@ export async function createDonation(
             communityId: verifiedCommunity?._id ?? null,
             communityName: verifiedCommunity?.name ?? null,
             status: 'SUBMITTED',
-            method: 'DELIVER_BY_DONOR',
+            method: deliveryPreference,
+            preferredDeliveryMethod: deliveryPreference,
             scheduledDateLabel: 'Not scheduled yet',
             submittedAtLabel: formatTodayLabel(),
             note: input.note ?? null,

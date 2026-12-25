@@ -59,7 +59,7 @@ export function NeedProgressBar({
     need.status === 'FULFILLED'
       ? 'bg-[#3A2016]'
       : need.status === 'EXPIRED'
-        ? 'bg-amber-600'
+        ? 'bg-[#C26A3F]'
         : need.status === 'CLOSED'
           ? 'bg-[#A68B7E]'
           : 'bg-[#B85F38]';

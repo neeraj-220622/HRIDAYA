@@ -24,6 +24,19 @@ import {
   streamInstitutionDocument,
   streamRestaurantDocument,
 } from './a-admin.controller';
+import {
+  assignImpactPartnerHandler,
+  createUtilisationCorrectionHandler,
+  getAdminUtilisationDetailHandler,
+  listAdminConcernsHandler,
+  listAdminUtilisationHandler,
+  listImpactPartnersHandler,
+  reviewAdminConcernHandler,
+  reviewAdminUtilisationHandler,
+  reviewImpactFindingsHandler,
+  reviewImpactPartnerHandler,
+  streamImpactEvidenceBufferHandler,
+} from '../institution/i-impacttrack.controller';
 
 const router = Router();
 
@@ -57,5 +70,17 @@ router.get('/donations', getDonations);
 router.get('/food-offers', getFoodOffers);
 router.get('/complaints', getComplaints);
 router.get('/reports', getReports);
+
+router.get('/utilisation-reports', listAdminUtilisationHandler);
+router.get('/utilisation-reports/:reportId', getAdminUtilisationDetailHandler);
+router.post('/utilisation-reports/:reportId/review', reviewAdminUtilisationHandler);
+router.post('/utilisation-reports/:reportId/corrections', createUtilisationCorrectionHandler);
+router.post('/utilisation-reports/:reportId/verification-assignments', assignImpactPartnerHandler);
+router.post('/verification-assignments/:assignmentId/review-findings', reviewImpactFindingsHandler);
+router.get('/utilisation-evidence/:evidenceId', streamImpactEvidenceBufferHandler);
+router.get('/verification-partners', listImpactPartnersHandler);
+router.patch('/verification-partners/:partnerId/review', reviewImpactPartnerHandler);
+router.get('/utilisation-concerns', listAdminConcernsHandler);
+router.patch('/utilisation-concerns/:concernId/review', reviewAdminConcernHandler);
 
 export default router;

@@ -5,6 +5,7 @@ import {
   HandHeart,
   HeartHandshake,
   LayoutDashboard,
+  ShieldCheck,
   Menu,
   Package,
   User,
@@ -25,6 +26,7 @@ const PRIMARY_TABS = [
   { to: '/users', label: 'Users', icon: Users },
   { to: '/donations', label: 'Operations', icon: HandHeart, aliases: ['/needs'] },
   { to: '/reports', label: 'Analytics', icon: BarChart3 },
+  { to: '/impacttrack', label: 'ImpactTrack', icon: ShieldCheck },
 ] as const;
 
 const MOBILE_MORE_LINKS = [

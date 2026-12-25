@@ -286,6 +286,9 @@ export async function submitDonationApi(draft: SubmitDonationDraft): Promise<{
           ...(draft.needItemId ? { needItemId: draft.needItemId } : {}),
           ...(draft.unit ? { unit: draft.unit } : {}),
           quantity: draft.quantity,
+          ...(draft.preferredDeliveryMethod
+            ? { preferredDeliveryMethod: draft.preferredDeliveryMethod }
+            : {}),
           contributionType: draft.contributionType,
           communityId: draft.communityId,
           note: draft.note,

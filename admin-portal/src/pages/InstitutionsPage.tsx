@@ -1344,7 +1344,7 @@ export function InstitutionsPage() {
                     <dl className="mt-2 space-y-1.5">
                       <div className="flex items-center justify-between">
                         <dt>Verified</dt>
-                        <dd className="font-bold text-emerald-800">
+                        <dd className="font-bold text-[var(--hridaya-success-icon)]">
                           {activeReport.summaryCounts.verified} / {activeReport.summaryCounts.total}
                         </dd>
                       </div>

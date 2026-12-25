@@ -174,10 +174,10 @@ export function EmailVerificationCard({
     return (
       <div
         role="status"
-        className="space-y-4 rounded-2xl border border-emerald-200 bg-emerald-50/90 p-5"
+        className="space-y-4 rounded-2xl border border-[var(--hridaya-success-border)] bg-[var(--hridaya-success-bg)] p-5"
       >
         <div className="flex items-start gap-3">
-          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-emerald-800">
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--hridaya-success-chip)] text-[var(--hridaya-success-icon)]">
             <CheckCircle2 className="h-5 w-5" aria-hidden="true" />
           </span>
           <div>

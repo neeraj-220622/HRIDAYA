@@ -57,17 +57,20 @@ const DONATION_STATUS_STYLES: Record<
   },
   CANCELLED: {
     label: 'Cancelled',
-    className: 'bg-rose-50 text-rose-800 border-rose-200',
+    className:
+      'bg-[var(--hridaya-error-bg)] text-[var(--hridaya-error-text)] border-[var(--hridaya-error-border)]',
     icon: Ban,
   },
   REJECTED: {
     label: 'Declined',
-    className: 'bg-[#FDECEA] text-[#A8382A] border-[#A8382A]/30',
+    className:
+      'bg-[var(--hridaya-error-bg)] text-[var(--hridaya-error-text)] border-[var(--hridaya-error-border)]',
     icon: XCircle,
   },
   EXPIRED: {
     label: 'Expired',
-    className: 'bg-amber-50 text-amber-900 border-amber-300',
+    className:
+      'bg-[var(--hridaya-warning-bg)] text-[var(--hridaya-warning-text)] border-[var(--hridaya-warning-border)]',
     icon: Clock,
   },
 };

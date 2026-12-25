@@ -62,7 +62,7 @@ export function CardRefreshButton({
       {errorMessage && (
         <span
           role="alert"
-          className="inline-flex items-center gap-1 text-[11px] font-medium text-rose-700"
+          className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--hridaya-error-icon)]"
         >
           <AlertCircle className="h-3 w-3 shrink-0" aria-hidden="true" />
           <span>{errorMessage}</span>

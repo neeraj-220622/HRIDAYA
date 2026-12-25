@@ -8,6 +8,7 @@ import {
   Layers,
   MapPin,
   Sparkles,
+  Truck,
   Users,
 } from 'lucide-react';
 import { Button } from '../../components/common/Button';
@@ -15,6 +16,7 @@ import { CardRefreshButton } from '../../components/common/CardRefreshButton';
 import { Input } from '../../components/common/Input';
 import { formatDonorDistance } from './d-donor.service';
 import type {
+  DeliveryMethod,
   DonationContributionType,
   DonorCommunityPreview,
   DonorNeedPreview,
@@ -81,6 +83,7 @@ export function NeedDetailPanel({
   const [quantityInput, setQuantityInput] = useState<string>(
     String(Math.min(10, Math.max(1, activeMaxQuantity)))
   );
+  const [deliveryMethod, setDeliveryMethod] = useState<DeliveryMethod | null>(null);
   const [note, setNote] = useState<string>('');
   const [quantityError, setQuantityError] = useState<string | undefined>();
   const [formError, setFormError] = useState<string | null>(null);
@@ -146,6 +149,13 @@ export function NeedDetailPanel({
       return;
     }
 
+    if (!deliveryMethod) {
+      setFormError(
+        'Please select a delivery method (I Will Deliver Myself or Institution Will Pick Up).'
+      );
+      return;
+    }
+
     setQuantityError(undefined);
     setIsSubmitting(true);
     try {
@@ -154,6 +164,7 @@ export function NeedDetailPanel({
         needId: need.id,
         ...(selectedItem ? { needItemId: selectedItem.id, unit: selectedItem.unit } : {}),
         quantity: parsedQuantity,
+        preferredDeliveryMethod: deliveryMethod,
         contributionType,
         communityId:
           contributionType === 'COMMUNITY' ? selectedCommunityId : undefined,
@@ -497,6 +508,49 @@ export function NeedDetailPanel({
               if (quantityError) setQuantityError(undefined);
             }}
           />
+
+          <div>
+            <span className="block text-xs font-semibold tracking-wide text-[#8A6A5C]">
+              Delivery method *
+            </span>
+            <div className="mt-1.5 grid grid-cols-1 gap-2 rounded-2xl border border-[#EBD4C6] bg-[#F6E8DF] p-1 sm:grid-cols-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setDeliveryMethod('DELIVER_BY_DONOR');
+                  setFormError(null);
+                }}
+                className={`inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold transition-colors ${
+                  deliveryMethod === 'DELIVER_BY_DONOR'
+                    ? 'bg-[#3A2016] text-[#FCF4EE]'
+                    : 'text-[#8A6A5C] hover:text-[#3A2016]'
+                }`}
+              >
+                <Truck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                I Will Deliver Myself
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setDeliveryMethod('PICKUP_BY_INSTITUTION');
+                  setFormError(null);
+                }}
+                className={`inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold transition-colors ${
+                  deliveryMethod === 'PICKUP_BY_INSTITUTION'
+                    ? 'bg-[#3A2016] text-[#FCF4EE]'
+                    : 'text-[#8A6A5C] hover:text-[#3A2016]'
+                }`}
+              >
+                <Building2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                Institution Will Pick Up
+              </button>
+            </div>
+            {!deliveryMethod && (
+              <p className="mt-1 text-[11px] text-[#8A6A5C]">
+                Select one option before submitting your contribution.
+              </p>
+            )}
+          </div>
 
           <Input
             label="Coordination note (optional)"

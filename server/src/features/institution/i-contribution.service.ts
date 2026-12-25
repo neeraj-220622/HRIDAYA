@@ -264,7 +264,16 @@ function toSafeContributionDto(
     acceptedAt: toNullableIsoString(doc.acceptedAt),
     rejectedAt: toNullableIsoString(doc.rejectedAt),
     rejectionReason: doc.rejectionReason?.trim() || null,
-    pickupDetails: mapPickupDetails(doc.pickupDetails),
+    pickupDetails:
+      mapPickupDetails(doc.pickupDetails) ??
+      (doc.pickupCoordination?.confirmedDetails
+        ? {
+            method: doc.pickupCoordination.confirmedDetails.method ?? null,
+            scheduledDate: doc.pickupCoordination.confirmedDetails.scheduledDate ?? null,
+            timeWindow: doc.pickupCoordination.confirmedDetails.scheduledTimeSlot ?? null,
+            notes: doc.pickupCoordination.confirmedDetails.instructions ?? null,
+          }
+        : null),
     pickupCoordination: serializePickupCoordination(
       'donation',
       id,
@@ -670,6 +679,19 @@ export const contributionStore = {
         institutionId: params.institutionObjectId,
         status: params.expectedStatus,
         receiptConfirmedAt: null,
+        'pickupCoordination.status': {
+          $nin: [
+            'PICKUP_INITIATED',
+            'PICKUP_IN_PROGRESS',
+            'PICKED_UP',
+            'OUT_FOR_DELIVERY',
+            'DELIVERED',
+            'COMPLETED',
+          ],
+        },
+        'pickupCoordination.pickedUpAt': null,
+        'pickupCoordination.deliveredAt': null,
+        'pickupCoordination.completedAt': null,
       },
       { $set: { status: 'CANCELLED', cancelledAt: new Date(), updatedAt: new Date() } },
       { returnDocument: 'after', ...(params.session ? { session: params.session } : {}) }
@@ -801,6 +823,9 @@ export const contributionStore = {
         $set: {
           status: 'RECEIPT_CONFIRMED',
           receivedQuantity: params.receivedQuantity,
+          utilisationReservedQuantity: 0,
+          utilisationConsumedQuantity: 0,
+          utilisationReservations: [],
           receiptNotes: params.receiptNotes ?? null,
           receiptConfirmedAt: now,
           receiptConfirmedByUserId: params.confirmerUserId,
@@ -1370,9 +1395,31 @@ export async function cancelInstitutionContribution(
     throw new AppError('You do not have permission to manage this contribution', 403, 'CONTRIBUTION_ACCESS_DENIED');
   }
   const currentStatus = normalizeStatus(existing.status, existing);
-  const cancellableStatuses = new Set(['SUBMITTED', 'ACCEPTED', 'PICKUP_ARRANGED', 'IN_TRANSIT', 'DELIVERED']);
-  if (!cancellableStatuses.has(currentStatus) || existing.receiptConfirmedAt) {
-    throw new AppError('This contribution can no longer be cancelled', 409, 'INVALID_CONTRIBUTION_TRANSITION');
+  const cancellableStatuses = new Set(['SUBMITTED', 'ACCEPTED', 'PICKUP_ARRANGED']);
+  const coordStatus = (existing.pickupCoordination?.status ?? '').toUpperCase();
+  const handoverStartedStatuses = new Set([
+    'PICKUP_INITIATED',
+    'PICKUP_IN_PROGRESS',
+    'PICKED_UP',
+    'OUT_FOR_DELIVERY',
+    'DELIVERED',
+    'COMPLETED',
+  ]);
+  const hasHandoverStarted =
+    handoverStartedStatuses.has(coordStatus) ||
+    Boolean(
+      existing.pickupCoordination?.pickedUpAt ||
+        existing.pickupCoordination?.deliveredAt ||
+        existing.pickupCoordination?.completedAt
+    );
+  if (!cancellableStatuses.has(currentStatus) || existing.receiptConfirmedAt || hasHandoverStarted) {
+    throw new AppError(
+      hasHandoverStarted || existing.status === 'IN_TRANSIT' || currentStatus === 'DELIVERED'
+        ? 'Contribution cannot be cancelled after physical handover has started'
+        : 'This contribution can no longer be cancelled',
+      409,
+      'INVALID_CONTRIBUTION_TRANSITION'
+    );
   }
   const needId = existing.needId ? resolveIdString(existing.needId) : '';
   const needItemId = existing.needItemId ? resolveIdString(existing.needItemId) : null;

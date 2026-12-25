@@ -105,7 +105,7 @@ function RequestHistoryGroupCard({
                 </span>
               )}
               {group.expiredAt && !group.closedAt && (
-                <span className="font-semibold text-amber-800">
+                <span className="font-semibold text-[var(--hridaya-warning-icon)]">
                   Expired: {formatContributionDate(group.expiredAt, true)}
                 </span>
               )}

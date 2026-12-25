@@ -30,6 +30,31 @@
   --hridaya-accent: #C26A3F;
   --hridaya-error: #A8382A;
   --hridaya-shadow: 0 2px 10px rgba(80, 40, 20, 0.08);
+
+  /* Semantic feedback tokens derived from HRIDAYA palette */
+  --hridaya-success-bg: #FCF4EE;
+  --hridaya-success-border: #C9A791;
+  --hridaya-success-text: #3A2016;
+  --hridaya-success-icon: #8B5A3C;
+  --hridaya-success-chip: #EFE2D5;
+
+  --hridaya-warning-bg: #F9EBE0;
+  --hridaya-warning-border: #E2B089;
+  --hridaya-warning-text: #3A2016;
+  --hridaya-warning-icon: #B85F38;
+  --hridaya-warning-chip: #F2D9C9;
+
+  --hridaya-error-bg: #F6E3DD;
+  --hridaya-error-border: #C98C7C;
+  --hridaya-error-text: #4A1D16;
+  --hridaya-error-icon: #9E4435;
+  --hridaya-error-chip: #EDD0C7;
+
+  --hridaya-info-bg: #F4E9DF;
+  --hridaya-info-border: #D8C1B1;
+  --hridaya-info-text: #3A2016;
+  --hridaya-info-icon: #B85F38;
+  --hridaya-info-chip: #EBD9CA;
 }
 
 html {

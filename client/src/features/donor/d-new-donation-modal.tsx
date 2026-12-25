@@ -118,6 +118,7 @@ export function NewDonationModal({
   );
   const [selectedNeedItemId, setSelectedNeedItemId] = useState<string>('');
   const [needQuantityInput, setNeedQuantityInput] = useState<string>('5');
+  const [needMethod, setNeedMethod] = useState<DeliveryMethod | null>(null);
   const [needQuantityError, setNeedQuantityError] = useState<string | undefined>();
 
   // Option B: Direct Donation Offer
@@ -456,6 +457,7 @@ export function NewDonationModal({
       setStep('choice');
     }
     submitKeyRef.current = createKey();
+    setNeedMethod(null);
     setNeedQuantityError(undefined);
     setDirectQuantityError(undefined);
     setFormError(null);
@@ -556,6 +558,12 @@ export function NewDonationModal({
       );
       return;
     }
+    if (!needMethod) {
+      setFormError(
+        'Please select a delivery method (I Will Deliver Myself or Institution Will Pick Up).'
+      );
+      return;
+    }
 
     setNeedQuantityError(undefined);
     setIsSubmitting(true);
@@ -567,6 +575,7 @@ export function NewDonationModal({
           ? { needItemId: selectedNeedItem.id, unit: selectedNeedItem.unit }
           : {}),
         quantity: parsedQuantity,
+        preferredDeliveryMethod: needMethod,
         contributionType,
         communityId:
           contributionType === 'COMMUNITY' ? selectedCommunityId : undefined,
@@ -1019,6 +1028,49 @@ export function NewDonationModal({
                 }}
               />
 
+              <div>
+                <span className="block text-xs font-semibold tracking-wide text-[#8A6A5C]">
+                  Delivery method *
+                </span>
+                <div className="mt-1.5 grid grid-cols-1 gap-2 rounded-2xl border border-[#EBD4C6] bg-[#F6E8DF] p-1 sm:grid-cols-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNeedMethod('DELIVER_BY_DONOR');
+                      setFormError(null);
+                    }}
+                    className={`inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold transition-colors ${
+                      needMethod === 'DELIVER_BY_DONOR'
+                        ? 'bg-[#3A2016] text-[#FCF4EE]'
+                        : 'text-[#8A6A5C] hover:text-[#3A2016]'
+                    }`}
+                  >
+                    <Truck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    I Will Deliver Myself
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNeedMethod('PICKUP_BY_INSTITUTION');
+                      setFormError(null);
+                    }}
+                    className={`inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold transition-colors ${
+                      needMethod === 'PICKUP_BY_INSTITUTION'
+                        ? 'bg-[#3A2016] text-[#FCF4EE]'
+                        : 'text-[#8A6A5C] hover:text-[#3A2016]'
+                    }`}
+                  >
+                    <Building2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    Institution Will Pick Up
+                  </button>
+                </div>
+                {!needMethod && (
+                  <p className="mt-1 text-[11px] text-[#8A6A5C]">
+                    Select one option before submitting your contribution.
+                  </p>
+                )}
+              </div>
+
               <Input
                 label="Delivery note (optional)"
                 type="text"
@@ -1198,7 +1250,7 @@ export function NewDonationModal({
                     }`}
                   >
                     <Truck className="h-3.5 w-3.5" aria-hidden="true" />
-                    I Will Deliver
+                    I Will Deliver Myself
                   </button>
                   <button
                     type="button"
@@ -1210,7 +1262,7 @@ export function NewDonationModal({
                     }`}
                   >
                     <Building2 className="h-3.5 w-3.5" aria-hidden="true" />
-                    Institution Pickup
+                    Institution Will Pick Up
                   </button>
                 </div>
               </div>
@@ -1243,6 +1295,49 @@ export function NewDonationModal({
                   onChange={handlePhotoChange}
                   className="sr-only"
                 />
+              </div>
+
+              <div>
+                <span className="block text-xs font-semibold tracking-wide text-[#8A6A5C]">
+                  Delivery method *
+                </span>
+                <div className="mt-1.5 grid grid-cols-1 gap-2 rounded-2xl border border-[#EBD4C6] bg-[#F6E8DF] p-1 sm:grid-cols-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNeedMethod('DELIVER_BY_DONOR');
+                      setFormError(null);
+                    }}
+                    className={`inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold transition-colors ${
+                      needMethod === 'DELIVER_BY_DONOR'
+                        ? 'bg-[#3A2016] text-[#FCF4EE]'
+                        : 'text-[#8A6A5C] hover:text-[#3A2016]'
+                    }`}
+                  >
+                    <Truck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    I Will Deliver Myself
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNeedMethod('PICKUP_BY_INSTITUTION');
+                      setFormError(null);
+                    }}
+                    className={`inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold transition-colors ${
+                      needMethod === 'PICKUP_BY_INSTITUTION'
+                        ? 'bg-[#3A2016] text-[#FCF4EE]'
+                        : 'text-[#8A6A5C] hover:text-[#3A2016]'
+                    }`}
+                  >
+                    <Building2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    Institution Will Pick Up
+                  </button>
+                </div>
+                {!needMethod && (
+                  <p className="mt-1 text-[11px] text-[#8A6A5C]">
+                    Select one option before submitting your contribution.
+                  </p>
+                )}
               </div>
 
               <Input

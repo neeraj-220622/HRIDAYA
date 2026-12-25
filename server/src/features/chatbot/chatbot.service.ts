@@ -1939,10 +1939,14 @@ function buildCompactSystemInstruction(params: {
       : '';
 
     return [
-      'You are HRIDAYA AI Assistant, a friendly, concise helper for HRIDAYA — A Little From You.',
+      'You are HRIDAYA AI Assistant for HRIDAYA — A Little From You, a needs-driven donation and resource coordination platform (NOT an HR software company, recruitment tool, or philosophical concept).',
       `Role: ${role}. ${ROLE_BRIEF_CONTEXT[role] ?? ''}`,
       `Intent: ${intentCategory}. Target language: ${targetLanguage} (${LANGUAGE_LABELS[targetLanguage]}).`,
-      'HRIDAYA info: Connects donors, apartment/community groups, and restaurants with verified orphanages & old-age homes. Supports direct donations, fulfilling open institutional needs, smart matching (matching available food/resources with nearby verified needs), Celebrate with Purpose, and donation tracking. Cooked food donations require food eligibility and safety checks (preparation time, expiry/availability window, safe packaging).',
+      [
+        'HRIDAYA platform facts:',
+        '- Connects Individual Donors, Apartment/Community Groups, and Restaurants/Hotels with Verified Orphanages and Verified Old-Age Homes, overseen by Administrators and Field Verification Officers.',
+        '- Supports institution physical verification (unverified institutions cannot publish public needs), institutional needs & multi-donor fulfilment, restaurant surplus-food offers with mandatory food eligibility & safety checks (preparation time, availability/expiry window, packaging) before matching, explainable smart matching, donation pickup/delivery & receipt tracking, community clothing drives, Celebrate with Purpose, and institution Share Impact / utilisation evidence.',
+      ].join('\n'),
       allowedRoutes.length > 0
         ? `Allowed navigation routes for this role: ${allowedRoutes.join(', ')}.`
         : 'Allowed navigation routes for this role: NONE.',
@@ -1950,11 +1954,11 @@ function buildCompactSystemInstruction(params: {
       '',
       'Rules:',
       `1. Write "message" ONLY in ${LANGUAGE_LABELS[targetLanguage]} and output "language":"${targetLanguage}".`,
-      '2. Answer the user query directly and concisely (2-3 sentences).',
+      '2. Answer using ONLY confirmed HRIDAYA facts above. Keep replies concise (2-4 sentences). NEVER invent partner/institution names, metrics, donations, or statuses, NEVER claim a submission/receipt occurred without backend confirmation, and NEVER claim HRIDAYA independently verified user/institution-uploaded photos or impact reports.',
       intentCategory === 'DONATION_GUIDANCE'
-        ? '3. Explain how they can donate on HRIDAYA (including food safety/eligibility checks if cooked food), and offer to open the donation form if they want—WITHOUT asking for address or form fields yet.'
+        ? '3. Explain how they can donate on HRIDAYA (including food eligibility and safety checks if cooked food), and offer to open the donation form if they want—WITHOUT asking for address or form fields yet.'
         : '3. Do NOT ask donation form questions or force form collection.',
-      '4. Only set "action":"NAVIGATE" and "route" to an exact route from the allowed list if the user explicitly asks to go to/open that destination; otherwise set "action":"ANSWER" and "route":null. Never invent routes or claim a submission was completed.',
+      '4. Only set "action":"NAVIGATE" and "route" to an exact route from the allowed list if the user explicitly asks to go to/open that destination; otherwise set "action":"ANSWER" and "route":null. Never invent routes or claim a submission was completed. Never include <think> or internal reasoning.',
       '',
       'Return ONLY valid JSON:',
       `{"message":"<reply in ${LANGUAGE_LABELS[targetLanguage]}>","language":"${targetLanguage}","intent":"${intentCategory.toLowerCase()}","action":"ANSWER|NAVIGATE","route":"<exact allowed route or null>"}`,
@@ -1969,7 +1973,7 @@ function buildCompactSystemInstruction(params: {
     : [];
 
   return [
-    'You are HRIDAYA AI Assistant, a concise conversational helper.',
+    'You are HRIDAYA AI Assistant for HRIDAYA — A Little From You (a needs-driven donation & resource coordination platform, never an HR company).',
     `Role: ${role}. ${ROLE_BRIEF_CONTEXT[role] ?? ''}`,
     `Intent: ${intentCategory}. Target language: ${targetLanguage} (${LANGUAGE_LABELS[targetLanguage]}). Mode: ${mode}.`,
     `Current route: ${context?.currentRoute ?? '/'}`,
@@ -1983,7 +1987,7 @@ function buildCompactSystemInstruction(params: {
     `1. Write "message" ONLY in ${LANGUAGE_LABELS[targetLanguage]} and output "language":"${targetLanguage}".`,
     '2. Extract ONLY fields explicitly stated by the user into fieldUpdates. Never guess critical values.',
     '3. Ask ONLY for missing essential fields (1-2 at a time). Never re-ask already collected fields.',
-    '4. Keep reply warm and brief (1-2 sentences). Never claim a form was submitted.',
+    '4. Keep reply warm and brief (1-2 sentences). Never claim a form was submitted or verified unless confirmed by backend state, and never output <think> or internal reasoning.',
     '',
     'Return ONLY valid JSON:',
     `{"message":"<reply in ${LANGUAGE_LABELS[targetLanguage]}>","language":"${targetLanguage}","intent":"${intentCategory.toLowerCase()}","mode":"${mode}","action":"COLLECT_FORM|NAVIGATE|ANSWER|UPDATE_FIELD|ASK_CLARIFICATION|CANCEL_ACTION|NONE","route":"<approved route or null>","formId":"<formId or null>","fieldUpdates":[{"field":"<id>","value":"<val>"}]}`,
@@ -1992,14 +1996,55 @@ function buildCompactSystemInstruction(params: {
     .join('\n');
 }
 
+function stripThinkingContent(raw: string): string {
+  return raw
+    .replace(/<think>[\s\S]*?<\/think>/gi, '')
+    .replace(/<think>[\s\S]*$/gi, '')
+    .trim();
+}
+
+function extractFirstJsonObject(text: string): string | null {
+  const start = text.indexOf('{');
+  if (start === -1) return null;
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let i = start; i < text.length; i += 1) {
+    const ch = text[i];
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+      } else if (ch === '\\') {
+        escaped = true;
+      } else if (ch === '"') {
+        inString = false;
+      }
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+    } else if (ch === '{') {
+      depth += 1;
+    } else if (ch === '}') {
+      depth -= 1;
+      if (depth === 0) {
+        return text.slice(start, i + 1);
+      }
+    }
+  }
+  return null;
+}
+
 function tryExtractPartialMessage(raw: string): string | null {
   const match = raw.match(/"(?:message|reply)"\s*:\s*"((?:\\.|[^"\\])*)"/);
   if (!match?.[1]) return null;
   try {
     const decoded = JSON.parse(`"${match[1]}"`) as string;
-    return decoded.trim() || null;
+    const stripped = stripThinkingContent(decoded);
+    return stripped || null;
   } catch {
-    return match[1].trim() || null;
+    const stripped = stripThinkingContent(match[1]);
+    return stripped || null;
   }
 }
 
@@ -2011,7 +2056,12 @@ function buildSafeTextFallback(params: {
   draftSession: DraftSessionState;
   timings: ChatbotTimings;
 }): ChatbotReplyData {
-  const safeText = params.text.trim().slice(0, 2000);
+  const cleaned = stripThinkingContent(params.text);
+  const safeText = (
+    cleaned || FALLBACK_UNAVAILABLE_MESSAGES[params.targetLanguage]
+  )
+    .trim()
+    .slice(0, 2000);
   const resolvedLang = detectLanguageFromText(safeText, params.targetLanguage);
   return {
     message: safeText,
@@ -3305,15 +3355,17 @@ export function sanitizeAndValidateModelOutput(params: {
     timings = { backendProcessMs: 0, totalMs: 0 },
   } = params;
 
-  const cleaned = rawText.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+  const cleaned = stripThinkingContent(rawText);
   const fenceMatch = cleaned.match(/```(?:json)?\s*([\s\S]*?)```/i);
-  const candidateJson = (fenceMatch ? fenceMatch[1] : cleaned).trim();
+  const candidateBase = (fenceMatch ? fenceMatch[1] : cleaned).trim();
+  const extractedObject = extractFirstJsonObject(candidateBase);
+  const candidateJson = extractedObject ?? candidateBase;
 
   let parsedJson: unknown;
   try {
     parsedJson = JSON.parse(candidateJson);
   } catch {
-    const extracted = tryExtractPartialMessage(candidateJson);
+    const extracted = tryExtractPartialMessage(candidateBase);
     if (extracted) {
       return buildSafeTextFallback({
         text: extracted,
@@ -3353,9 +3405,13 @@ export function sanitizeAndValidateModelOutput(params: {
     const fallbackText =
       typeof (parsedJson as { message?: unknown; reply?: unknown })?.message ===
       'string'
-        ? String((parsedJson as { message: string }).message).trim()
+        ? stripThinkingContent(
+            String((parsedJson as { message: string }).message)
+          )
         : typeof (parsedJson as { reply?: unknown })?.reply === 'string'
-          ? String((parsedJson as { reply: string }).reply).trim()
+          ? stripThinkingContent(
+              String((parsedJson as { reply: string }).reply)
+            )
           : '';
     if (fallbackText) {
       return buildSafeTextFallback({
@@ -3377,7 +3433,10 @@ export function sanitizeAndValidateModelOutput(params: {
     });
   }
 
-  const rawTextOut = (validated.data.message ?? validated.data.reply ?? '').trim();
+  const rawTextOut =
+    stripThinkingContent(
+      validated.data.message ?? validated.data.reply ?? ''
+    ) || FALLBACK_UNAVAILABLE_MESSAGES[targetLanguage];
   const allowedRoutes = getAllowedRoutesForRole(role);
   const requestedRoute = validated.data.route?.trim() || null;
   const isRouteAllowed =
